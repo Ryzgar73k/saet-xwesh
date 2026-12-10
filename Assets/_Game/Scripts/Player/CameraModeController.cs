@@ -145,6 +145,13 @@ namespace MobileTacticalFPS.Player
                 ApplyMode(resolved, forceNotify: true);
         }
 
+        public void SetRotation(float yawDegrees, float pitchDegrees)
+        {
+            _yaw = yawDegrees;
+            _pitch = Mathf.Clamp(pitchDegrees, minPitch, maxPitch);
+            ApplyPivotRotation();
+        }
+
         public void SetFovOverride(float fov)
         {
             _targetFovOverride = fov;

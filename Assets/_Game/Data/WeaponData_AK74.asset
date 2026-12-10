@@ -15,12 +15,21 @@ MonoBehaviour:
   weaponId: ak74
   displayName: AK-74
   category: 2
+  archetype: 0
   fireMode: 1
   fireRate: 10
   damage: 30
   range: 180
   magazineSize: 30
+  infiniteReserve: 1
+  startingReserveAmmo: 120
   reloadDuration: 1.55
+  projectileSpeed: 46
+  projectileGravityDrop: 2.4
+  explosionRadius: 8
+  explosionDamage: 120
+  explosionForce: 12
+  explosionUpwardImpulse: 11
   recoilKick: {x: 1.25, y: 0.45}
   viewmodelRecoilBack: 0.045
   viewmodelRecoilUp: 2.5

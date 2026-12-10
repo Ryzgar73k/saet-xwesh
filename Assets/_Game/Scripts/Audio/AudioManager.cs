@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace MobileTacticalFPS.Audio
+{
+    /// <summary>
+    /// Lightweight pooled AudioSource manager for mobile FPS/TPS SFX.
+    /// Zero runtime allocations during firefights and explosions.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class AudioManager : MonoBehaviour
+    {
+        [Header("Pool")]
+        [SerializeField, Min(4)] private int poolSize = 10;
+
+        [Header("Default SFX Library")]
+        [SerializeField] private AudioClip rifleShotClip;
+        [SerializeField] private AudioClip pistolShotClip;
+        [SerializeField] private AudioClip rpgLaunchClip;
+        [SerializeField] private AudioClip explosionClip;
+        [SerializeField] private AudioClip minePlantClip;
+        [SerializeField] private AudioClip mineBeepClip;
+
+        private readonly List<AudioSource> _pool = new List<AudioSource>();
+        private int _nextIndex;
+
+        public static AudioManager Instance { get; private set; }
+
+        public AudioClip RifleShotClip => rifleShotClip;
+        public AudioClip PistolShotClip => pistolShotClip;
+        public AudioClip RpgLaunchClip => rpgLaunchClip;
+        public AudioClip ExplosionClip => explosionClip;
+        public AudioClip MinePlantClip => minePlantClip;
+        public AudioClip MineBeepClip => mineBeepClip;
+
+        private void Awake()
+        {
+            if (Instance && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            Instance = this;
+            BuildPool();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this)
+                Instance = null;
+        }
+
+        private void BuildPool()
+        {
+            _pool.Clear();
+            for (int i = 0; i < poolSize; i++)
+            {
+                GameObject go = new GameObject($"SFX_Voice_{i:00}");
+                go.transform.SetParent(transform, false);
+                AudioSource src = go.AddComponent<AudioSource>();
+                src.playOnAwake = false;
+                src.loop = false;
+                src.rolloffMode = AudioRolloffMode.Linear;
+                src.minDistance = 4f;
+                src.maxDistance = 120f;
+                _pool.Add(src);
+            }
+        }
+
+        public void PlayAt(AudioClip clip, Vector3 worldPos, float volume = 0.85f, float pitchJitter = 0.05f, float spatialBlend = 0.85f)
+        {
+            if (!clip || _pool.Count == 0)
+                return;
+
+            AudioSource src = NextSource();
+            src.transform.position = worldPos;
+            src.clip = clip;
+            src.volume = Mathf.Clamp01(volume);
+            src.pitch = 1f + UnityEngine.Random.Range(-pitchJitter, pitchJitter);
+            src.spatialBlend = Mathf.Clamp01(spatialBlend);
+            src.Play();
+        }
+
+        public void PlayUi(AudioClip clip, float volume = 0.75f)
+        {
+            if (!clip || _pool.Count == 0)
+                return;
+
+            AudioSource src = NextSource();
+            src.transform.position = transform.position;
+            src.clip = clip;
+            src.volume = Mathf.Clamp01(volume);
+            src.pitch = 1f;
+            src.spatialBlend = 0f;
+            src.Play();
+        }
+
+        private AudioSource NextSource()
+        {
+            // Prefer an idle voice first; fallback to round-robin.
+            for (int i = 0; i < _pool.Count; i++)
+            {
+                int idx = (_nextIndex + i) % _pool.Count;
+                if (!_pool[idx].isPlaying)
+                {
+                    _nextIndex = (idx + 1) % _pool.Count;
+                    return _pool[idx];
+                }
+            }
+
+            AudioSource fallback = _pool[_nextIndex];
+            _nextIndex = (_nextIndex + 1) % _pool.Count;
+            return fallback;
+        }
+    }
+}

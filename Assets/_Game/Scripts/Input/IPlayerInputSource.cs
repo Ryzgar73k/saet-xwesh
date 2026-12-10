@@ -18,6 +18,7 @@ namespace MobileTacticalFPS.Input
         bool AimHeld { get; }
         bool ReloadPressed { get; }
         bool InteractPressed { get; }
+        bool DetonatePressed { get; }
         bool SwitchWeaponNextPressed { get; }
         int RequestedWeaponSlot { get; }
         bool CameraTogglePressed { get; }

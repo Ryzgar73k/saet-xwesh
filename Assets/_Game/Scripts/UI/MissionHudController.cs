@@ -1,0 +1,177 @@
+using MobileTacticalFPS.Mission;
+using MobileTacticalFPS.Weapons;
+using TMPro;
+using UnityEngine;
+
+namespace MobileTacticalFPS.UI
+{
+    /// <summary>
+    /// Pure uGUI mission status bar + end-of-mission result panel (Restart / Next Level).
+    /// Zero OnGUI.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class MissionHudController : MonoBehaviour
+    {
+        [Header("Gameplay References")]
+        [SerializeField] private MissionManager missionManager;
+        [SerializeField] private MinePlantingController mineController;
+        [SerializeField] private WeaponController weaponController;
+
+        [Header("Top Objective Bar")]
+        [SerializeField] private TMP_Text missionTitleText;
+        [SerializeField] private TMP_Text objectiveProgressText;
+        [SerializeField] private TMP_Text resourceText;
+
+        [Header("Result Panel")]
+        [SerializeField] private GameObject resultPanel;
+        [SerializeField] private TMP_Text resultTitleText;
+        [SerializeField] private TMP_Text resultReasonText;
+        [SerializeField] private UnityEngine.UI.Button restartButton;
+        [SerializeField] private UnityEngine.UI.Button nextLevelButton;
+
+        private void Awake()
+        {
+            if (!missionManager) missionManager = FindAnyObjectByType<MissionManager>();
+            if (!mineController) mineController = FindAnyObjectByType<MinePlantingController>();
+            if (!weaponController) weaponController = FindAnyObjectByType<WeaponController>();
+
+            if (resultPanel)
+                resultPanel.SetActive(false);
+
+            if (restartButton)
+                restartButton.onClick.AddListener(OnRestartClicked);
+            if (nextLevelButton)
+                nextLevelButton.onClick.AddListener(OnNextLevelClicked);
+        }
+
+        private void OnEnable()
+        {
+            if (missionManager)
+            {
+                missionManager.MissionStateChanged += HandleMissionStateChanged;
+                missionManager.ProgressChanged += HandleProgressChanged;
+            }
+
+            if (mineController)
+                mineController.MineStateChanged += RefreshResourceText;
+            if (weaponController)
+                weaponController.WeaponStateChanged += HandleWeaponChanged;
+        }
+
+        private void OnDisable()
+        {
+            if (missionManager)
+            {
+                missionManager.MissionStateChanged -= HandleMissionStateChanged;
+                missionManager.ProgressChanged -= HandleProgressChanged;
+            }
+
+            if (mineController)
+                mineController.MineStateChanged -= RefreshResourceText;
+            if (weaponController)
+                weaponController.WeaponStateChanged -= HandleWeaponChanged;
+        }
+
+        private void Start()
+        {
+            if (missionManager)
+            {
+                if (missionTitleText && missionManager.Config)
+                    missionTitleText.text = missionManager.Config.displayTitle.ToUpperInvariant();
+
+                HandleProgressChanged(missionManager.DefeatedTargets, missionManager.TotalTargets);
+                if (missionManager.State != MissionState.InProgress)
+                    HandleMissionStateChanged(missionManager.State, missionManager.FailureReason);
+            }
+
+            RefreshResourceText();
+        }
+
+        private void HandleProgressChanged(int defeated, int total)
+        {
+            if (objectiveProgressText)
+                objectiveProgressText.text = $"HEDEFLER: {defeated} / {total}";
+        }
+
+        private void HandleWeaponChanged(FpsGame.Weapons.WeaponItem item, int ammo, int mag, bool reloading)
+        {
+            RefreshResourceText();
+        }
+
+        private void RefreshResourceText()
+        {
+            if (!resourceText)
+                return;
+
+            if (mineController && mineController.IsMineEquipped)
+            {
+                resourceText.text = $"MAYIN: {mineController.RemainingMines} (KURULU: {mineController.PlantedMineCount})";
+                return;
+            }
+
+            if (mineController && mineController.PlantedMineCount > 0)
+            {
+                resourceText.text = $"KURULU MAYIN: {mineController.PlantedMineCount}  [F / PATLAT]";
+                return;
+            }
+
+            if (weaponController)
+            {
+                int rockets = weaponController.GetTotalLimitedAntiArmorAmmo();
+                if (rockets > 0 || (missionManager && missionManager.Config && missionManager.Config.levelId == "level_02"))
+                {
+                    resourceText.text = $"ROKET: {rockets}";
+                    return;
+                }
+            }
+
+            resourceText.text = missionManager && missionManager.Config
+                ? missionManager.Config.objectiveSummary
+                : string.Empty;
+        }
+
+        private void HandleMissionStateChanged(MissionState state, string reason)
+        {
+            if (!resultPanel)
+                return;
+
+            if (state == MissionState.InProgress)
+            {
+                resultPanel.SetActive(false);
+                return;
+            }
+
+            resultPanel.SetActive(true);
+            bool won = state == MissionState.Completed;
+
+            if (resultTitleText)
+            {
+                resultTitleText.text = won ? "GÖREV TAMAMLANDI" : "GÖREV BAŞARISIZ";
+                resultTitleText.color = won
+                    ? new Color(0.3f, 0.95f, 0.45f, 1f)
+                    : new Color(1f, 0.35f, 0.3f, 1f);
+            }
+
+            if (resultReasonText)
+                resultReasonText.text = reason;
+
+            if (nextLevelButton)
+            {
+                bool hasNext = won && missionManager && missionManager.Config &&
+                               !string.IsNullOrEmpty(missionManager.Config.nextSceneName) &&
+                               Application.CanStreamedLevelBeLoaded(missionManager.Config.nextSceneName);
+                nextLevelButton.gameObject.SetActive(hasNext);
+            }
+        }
+
+        private void OnRestartClicked()
+        {
+            missionManager?.RestartLevel();
+        }
+
+        private void OnNextLevelClicked()
+        {
+            missionManager?.LoadNextLevel();
+        }
+    }
+}

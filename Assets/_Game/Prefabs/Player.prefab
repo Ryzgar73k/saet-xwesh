@@ -577,6 +577,9 @@ MonoBehaviour:
   cameraController: {fileID: 2324297828752226203}
   playerMotor: {fileID: 6544412604946711772}
   tpsMuzzleFallback: {fileID: 452055567801270833}
+  muzzleFlashPrefab: {fileID: 8148217147074994731, guid: 34f1a23a1ee699541b98b113ff7d92ad, type: 3}
+  rocketTrailPrefab: {fileID: 9111230778174429648, guid: 3b6e3d99227e47d439118910cad3fd2d, type: 3}
+  rocketExplosionPrefab: {fileID: 6166185224727053794, guid: b30075b8af4a24c40aa98c501713ed0f, type: 3}
   hitMask:
     serializedVersion: 2
     m_Bits: 4294967295

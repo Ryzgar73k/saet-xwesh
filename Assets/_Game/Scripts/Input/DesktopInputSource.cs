@@ -34,6 +34,7 @@ namespace MobileTacticalFPS.Input
         public bool AimHeld { get; private set; }
         public bool ReloadPressed { get; private set; }
         public bool InteractPressed { get; private set; }
+        public bool DetonatePressed { get; private set; }
         public bool SwitchWeaponNextPressed { get; private set; }
         public int RequestedWeaponSlot { get; private set; }
         public bool CameraTogglePressed { get; private set; }
@@ -90,6 +91,7 @@ namespace MobileTacticalFPS.Input
 
                 if (kb.rKey.wasPressedThisFrame) ReloadPressed = true;
                 if (kb.eKey.wasPressedThisFrame) InteractPressed = true;
+                if (kb.fKey.wasPressedThisFrame) DetonatePressed = true;
                 if (kb.vKey.wasPressedThisFrame) CameraTogglePressed = true;
                 if (kb.qKey.wasPressedThisFrame) SwitchWeaponNextPressed = true;
 
@@ -168,6 +170,7 @@ namespace MobileTacticalFPS.Input
             FirePressed = false;
             ReloadPressed = false;
             InteractPressed = false;
+            DetonatePressed = false;
             SwitchWeaponNextPressed = false;
             RequestedWeaponSlot = 0;
             CameraTogglePressed = false;

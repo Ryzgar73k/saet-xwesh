@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using FpsGame.Weapons;
+using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Input;
 using MobileTacticalFPS.Player;
@@ -10,18 +11,30 @@ using UnityEngine;
 namespace MobileTacticalFPS.Weapons
 {
     /// <summary>
-    /// Armless procedural weapon controller: handles hitscan firing, tracer LineRenderer,
-    /// muzzle flash, magazine/reload state, ADS offset & FOV, and look sway / movement bob.
+    /// Armless procedural weapon controller supporting Hitscan rifles/pistols and RocketLauncher (RPG-7).
+    /// Handles reserve ammo, single-shot rocket reload (hiding loaded rocket mesh), muzzle VFX/SFX,
+    /// tracer LineRenderer, ADS offset & FOV, and look sway / movement bob.
     /// </summary>
     [DisallowMultipleComponent]
     public class WeaponController : MonoBehaviour
     {
+        private sealed class AmmoBucket
+        {
+            public int InMag;
+            public int Reserve;
+        }
+
         [Header("References")]
         [SerializeField] private MonoBehaviour inputSourceBehaviour;
         [SerializeField] private WeaponSwitcher weaponSwitcher;
         [SerializeField] private CameraModeController cameraController;
         [SerializeField] private PlayerMotor playerMotor;
         [SerializeField] private Transform tpsMuzzleFallback;
+
+        [Header("VFX Prefabs")]
+        [SerializeField] private GameObject muzzleFlashPrefab;
+        [SerializeField] private GameObject rocketTrailPrefab;
+        [SerializeField] private GameObject rocketExplosionPrefab;
 
         [Header("Hitscan & Effects")]
         [SerializeField] private LayerMask hitMask = ~0;
@@ -37,7 +50,7 @@ namespace MobileTacticalFPS.Weapons
         [SerializeField] private float bobAmplitude = 0.012f;
         [SerializeField] private float proceduralSmooth = 14f;
 
-        private readonly Dictionary<string, int> _ammoByWeaponId = new Dictionary<string, int>();
+        private readonly Dictionary<string, AmmoBucket> _ammoByWeaponId = new Dictionary<string, AmmoBucket>();
         private IPlayerInputSource _inputSource;
         private LineRenderer _tracerLine;
         private Material _tracerMaterial;
@@ -54,7 +67,9 @@ namespace MobileTacticalFPS.Weapons
         public bool IsReloading => _reloadRoutine != null;
         public bool IsAiming { get; private set; }
         public int CurrentAmmo { get; private set; }
+        public int CurrentReserveAmmo { get; private set; }
         public int MagazineSize { get; private set; }
+        public bool CurrentHasInfiniteReserve { get; private set; }
 
         public event Action<WeaponItem, int, int, bool> WeaponStateChanged;
         public event Action<DamageInfo> TargetHitConfirmed;
@@ -89,6 +104,7 @@ namespace MobileTacticalFPS.Weapons
 
         private void Start()
         {
+            InitializeAllBuckets();
             if (weaponSwitcher && weaponSwitcher.CurrentWeapon)
                 SyncAmmoForWeapon(weaponSwitcher.CurrentWeapon);
         }
@@ -104,7 +120,15 @@ namespace MobileTacticalFPS.Weapons
 
             WeaponData data = current.Data;
 
-            if (_inputSource != null && _inputSource.ReloadPressed && !IsReloading && CurrentAmmo < MagazineSize)
+            if (data.archetype == WeaponArchetype.Mine || data.archetype == WeaponArchetype.Melee)
+            {
+                IsAiming = false;
+                cameraController?.ClearFovOverride();
+                UpdateProceduralViewmodel(current, data, Time.deltaTime);
+                return;
+            }
+
+            if (_inputSource != null && _inputSource.ReloadPressed && !IsReloading && CanReload(data))
             {
                 StartReload(current);
             }
@@ -127,7 +151,7 @@ namespace MobileTacticalFPS.Weapons
             {
                 if (CurrentAmmo > 0)
                     FireOnce(current, data);
-                else
+                else if (CanReload(data))
                     StartReload(current);
             }
 
@@ -140,18 +164,60 @@ namespace MobileTacticalFPS.Weapons
             if (!current || !current.Data || IsReloading || Time.time < _nextFireTime || CurrentAmmo <= 0)
                 return false;
 
+            if (current.Data.archetype == WeaponArchetype.Mine || current.Data.archetype == WeaponArchetype.Melee)
+                return false;
+
             FireOnce(current, current.Data);
             return true;
+        }
+
+        /// <summary>
+        /// Total remaining rounds/rockets across all limited-ammo rocket/explosive weapons.
+        /// Used by MissionManager to detect ammo exhaustion.
+        /// </summary>
+        public bool HasLimitedAntiArmorWeapon()
+        {
+            if (!weaponSwitcher)
+                return false;
+
+            foreach (WeaponItem w in weaponSwitcher.Weapons)
+            {
+                if (w && w.Data && w.Data.archetype == WeaponArchetype.RocketLauncher && !w.Data.infiniteReserve)
+                    return true;
+            }
+            return false;
+        }
+
+        public int GetTotalLimitedAntiArmorAmmo()
+        {
+            InitializeAllBuckets();
+            if (!weaponSwitcher)
+                return 0;
+
+            int total = 0;
+            foreach (WeaponItem w in weaponSwitcher.Weapons)
+            {
+                if (!w || !w.Data)
+                    continue;
+
+                if (w.Data.archetype == WeaponArchetype.RocketLauncher && !w.Data.infiniteReserve)
+                {
+                    AmmoBucket bucket = GetOrCreateBucket(w.WeaponId, w.Data);
+                    total += bucket.InMag + bucket.Reserve;
+                }
+            }
+            return total;
         }
 
         private void FireOnce(WeaponItem item, WeaponData data)
         {
             _nextFireTime = Time.time + (1f / Mathf.Max(0.1f, data.fireRate));
 
-            CurrentAmmo = Mathf.Max(0, CurrentAmmo - 1);
-            _ammoByWeaponId[item.WeaponId] = CurrentAmmo;
+            AmmoBucket bucket = GetOrCreateBucket(item.WeaponId, data);
+            bucket.InMag = Mathf.Max(0, bucket.InMag - 1);
+            CurrentAmmo = bucket.InMag;
+            CurrentReserveAmmo = bucket.Reserve;
 
-            // Recoil on viewmodel & camera
             _recoilPosOffset += new Vector3(0f, 0.006f, -data.viewmodelRecoilBack);
             _recoilPitchOffset -= data.viewmodelRecoilUp;
 
@@ -161,54 +227,162 @@ namespace MobileTacticalFPS.Weapons
                 cameraController.AddRecoil(data.recoilKick.x, yawJitter);
             }
 
-            // Center-screen hitscan ray
             Camera cam = cameraController && cameraController.ActiveCamera
                 ? cameraController.ActiveCamera
                 : Camera.main;
 
-            if (cam)
+            Vector3 muzzlePos = ResolveMuzzleOrigin(item, cam);
+
+            if (data.archetype == WeaponArchetype.RocketLauncher)
             {
-                Ray ray = new Ray(cam.transform.position, cam.transform.forward);
-                Vector3 endPoint = ray.origin + ray.direction * data.range;
-
-                RaycastHit[] hits = Physics.RaycastAll(ray, data.range, hitMask, QueryTriggerInteraction.Ignore);
-                Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-
-                foreach (RaycastHit hit in hits)
-                {
-                    if (!hit.collider || hit.collider.transform.IsChildOf(transform))
-                        continue;
-
-                    endPoint = hit.point;
-                    IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
-                    if (damageable != null)
-                    {
-                        DamageInfo dmg = new DamageInfo
-                        {
-                            Amount = data.damage,
-                            HitPoint = hit.point,
-                            HitNormal = hit.normal,
-                            Direction = ray.direction,
-                            Source = gameObject,
-                            Type = DamageType.Bullet
-                        };
-                        damageable.TakeDamage(dmg);
-                        TargetHitConfirmed?.Invoke(dmg);
-                    }
-                    break;
-                }
-
-                Vector3 tracerStart = ResolveTracerOrigin(item, cam);
-                ShowTracer(tracerStart, endPoint);
+                FireRocket(item, data, cam, muzzlePos);
+                SetLoadedRocketMeshVisible(item, CurrentAmmo > 0);
+            }
+            else
+            {
+                FireHitscan(data, cam, muzzlePos);
             }
 
+            if (muzzleFlashPrefab)
+                Instantiate(muzzleFlashPrefab, muzzlePos, cam ? cam.transform.rotation : transform.rotation);
+
+            PlayFireSfx(data, muzzlePos);
             NotifyWeaponState(item);
 
-            if (CurrentAmmo <= 0)
+            if (CurrentAmmo <= 0 && CanReload(data))
                 StartReload(item);
         }
 
-        private Vector3 ResolveTracerOrigin(WeaponItem item, Camera cam)
+        private void FireHitscan(WeaponData data, Camera cam, Vector3 muzzlePos)
+        {
+            if (!cam)
+                return;
+
+            Ray ray = new Ray(cam.transform.position, cam.transform.forward);
+            Vector3 endPoint = ray.origin + ray.direction * data.range;
+
+            RaycastHit[] hits = Physics.RaycastAll(ray, data.range, hitMask, QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+            foreach (RaycastHit hit in hits)
+            {
+                if (!hit.collider || hit.collider.transform.IsChildOf(transform))
+                    continue;
+
+                endPoint = hit.point;
+                IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
+                if (damageable != null)
+                {
+                    DamageInfo dmg = new DamageInfo
+                    {
+                        Amount = data.damage,
+                        HitPoint = hit.point,
+                        HitNormal = hit.normal,
+                        Direction = ray.direction,
+                        Source = gameObject,
+                        Type = DamageType.Bullet
+                    };
+                    damageable.TakeDamage(dmg);
+                    TargetHitConfirmed?.Invoke(dmg);
+                }
+                break;
+            }
+
+            ShowTracer(muzzlePos, endPoint);
+        }
+
+        private void FireRocket(WeaponItem item, WeaponData data, Camera cam, Vector3 muzzlePos)
+        {
+            Vector3 aimOrigin = cam ? cam.transform.position : muzzlePos;
+            Vector3 aimDir = cam ? cam.transform.forward : transform.forward;
+
+            // Aim point convergence from center of screen
+            Vector3 targetPoint = aimOrigin + aimDir * data.range;
+            RaycastHit[] hits = Physics.RaycastAll(aimOrigin, aimDir, data.range, hitMask, QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (RaycastHit hit in hits)
+            {
+                if (!hit.collider || hit.collider.transform.IsChildOf(transform))
+                    continue;
+                targetPoint = hit.point;
+                break;
+            }
+
+            Vector3 spawnPos = cam && cameraController && cameraController.CurrentMode == CameraViewMode.FirstPerson
+                ? muzzlePos
+                : aimOrigin + aimDir * 0.9f;
+            Vector3 launchDir = (targetPoint - spawnPos).sqrMagnitude > 1f
+                ? (targetPoint - spawnPos).normalized
+                : aimDir;
+
+            GameObject rocketGo = CreateRocketVisualObject(spawnPos, Quaternion.LookRotation(launchDir, Vector3.up));
+            RocketProjectile proj = rocketGo.AddComponent<RocketProjectile>();
+            proj.HitConfirmed += HandleRocketHitConfirmed;
+            proj.Launch(
+                launchDir,
+                data.projectileSpeed,
+                data.projectileGravityDrop,
+                data.explosionRadius,
+                data.explosionDamage,
+                data.explosionForce,
+                data.explosionUpwardImpulse,
+                transform,
+                hitMask,
+                rocketExplosionPrefab,
+                AudioManager.Instance ? AudioManager.Instance.ExplosionClip : null);
+        }
+
+        private GameObject CreateRocketVisualObject(Vector3 pos, Quaternion rot)
+        {
+            GameObject root = new GameObject("RPG_RocketProjectile");
+            root.transform.SetPositionAndRotation(pos, rot);
+
+            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            body.name = "WarheadMesh";
+            Destroy(body.GetComponent<Collider>());
+            body.transform.SetParent(root.transform, false);
+            body.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            body.transform.localScale = new Vector3(0.11f, 0.28f, 0.11f);
+
+            Renderer r = body.GetComponent<Renderer>();
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (r && shader)
+            {
+                Material mat = new Material(shader);
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(0.25f, 0.3f, 0.2f, 1f));
+                r.sharedMaterial = mat;
+            }
+
+            if (rocketTrailPrefab)
+            {
+                GameObject trail = Instantiate(rocketTrailPrefab, root.transform);
+                trail.transform.localPosition = new Vector3(0f, 0f, -0.28f);
+                trail.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+            }
+
+            return root;
+        }
+
+        private void HandleRocketHitConfirmed(DamageInfo dmg)
+        {
+            TargetHitConfirmed?.Invoke(dmg);
+        }
+
+        private void PlayFireSfx(WeaponData data, Vector3 pos)
+        {
+            AudioManager audio = AudioManager.Instance;
+            if (!audio)
+                return;
+
+            AudioClip clip = data.archetype == WeaponArchetype.RocketLauncher
+                ? audio.RpgLaunchClip
+                : (data.category == WeaponCategory.Secondary ? audio.PistolShotClip : audio.RifleShotClip);
+
+            if (clip)
+                audio.PlayAt(clip, pos, 0.85f, 0.05f, 0.4f);
+        }
+
+        private Vector3 ResolveMuzzleOrigin(WeaponItem item, Camera cam)
         {
             if (cameraController && cameraController.CurrentMode == CameraViewMode.FirstPerson && item.MuzzlePoint)
                 return item.MuzzlePoint.position;
@@ -216,12 +390,24 @@ namespace MobileTacticalFPS.Weapons
             if (tpsMuzzleFallback)
                 return tpsMuzzleFallback.position;
 
-            return cam.transform.position + cam.transform.right * 0.18f - cam.transform.up * 0.12f + cam.transform.forward * 0.5f;
+            return cam ? cam.transform.position + cam.transform.right * 0.18f - cam.transform.up * 0.12f + cam.transform.forward * 0.5f : transform.position;
+        }
+
+        private bool CanReload(WeaponData data)
+        {
+            if (!data || CurrentAmmo >= data.magazineSize)
+                return false;
+
+            if (data.infiniteReserve)
+                return true;
+
+            AmmoBucket bucket = GetOrCreateBucket(data.weaponId, data);
+            return bucket.Reserve > 0;
         }
 
         private void StartReload(WeaponItem item)
         {
-            if (_reloadRoutine != null || !item || !item.Data)
+            if (_reloadRoutine != null || !item || !item.Data || !CanReload(item.Data))
                 return;
 
             _reloadRoutine = StartCoroutine(ReloadRoutine(item));
@@ -233,9 +419,29 @@ namespace MobileTacticalFPS.Weapons
             float duration = Mathf.Max(0.2f, item.Data.reloadDuration);
             yield return new WaitForSeconds(duration);
 
-            MagazineSize = item.Data.magazineSize;
-            CurrentAmmo = MagazineSize;
-            _ammoByWeaponId[item.WeaponId] = CurrentAmmo;
+            WeaponData data = item.Data;
+            AmmoBucket bucket = GetOrCreateBucket(item.WeaponId, data);
+
+            if (data.infiniteReserve)
+            {
+                bucket.InMag = data.magazineSize;
+            }
+            else
+            {
+                int needed = Mathf.Max(0, data.magazineSize - bucket.InMag);
+                int transfer = Mathf.Min(needed, bucket.Reserve);
+                bucket.InMag += transfer;
+                bucket.Reserve -= transfer;
+            }
+
+            MagazineSize = data.magazineSize;
+            CurrentAmmo = bucket.InMag;
+            CurrentReserveAmmo = bucket.Reserve;
+            CurrentHasInfiniteReserve = data.infiniteReserve;
+
+            if (data.archetype == WeaponArchetype.RocketLauncher)
+                SetLoadedRocketMeshVisible(item, CurrentAmmo > 0);
+
             _reloadRoutine = null;
             NotifyWeaponState(item);
         }
@@ -254,25 +460,66 @@ namespace MobileTacticalFPS.Weapons
             SyncAmmoForWeapon(current);
         }
 
+        private void InitializeAllBuckets()
+        {
+            if (!weaponSwitcher)
+                return;
+
+            foreach (WeaponItem w in weaponSwitcher.Weapons)
+            {
+                if (w && w.Data)
+                    GetOrCreateBucket(w.WeaponId, w.Data);
+            }
+        }
+
+        private AmmoBucket GetOrCreateBucket(string weaponId, WeaponData data)
+        {
+            if (!_ammoByWeaponId.TryGetValue(weaponId, out AmmoBucket bucket))
+            {
+                bucket = new AmmoBucket
+                {
+                    InMag = data.magazineSize,
+                    Reserve = data.infiniteReserve ? data.startingReserveAmmo : Mathf.Max(0, data.startingReserveAmmo)
+                };
+                _ammoByWeaponId[weaponId] = bucket;
+            }
+            return bucket;
+        }
+
         private void SyncAmmoForWeapon(WeaponItem item)
         {
             if (!item || !item.Data)
             {
                 MagazineSize = 0;
                 CurrentAmmo = 0;
+                CurrentReserveAmmo = 0;
+                CurrentHasInfiniteReserve = true;
                 NotifyWeaponState(item);
                 return;
             }
 
-            MagazineSize = item.Data.magazineSize;
-            if (!_ammoByWeaponId.TryGetValue(item.WeaponId, out int stored))
-            {
-                stored = MagazineSize;
-                _ammoByWeaponId[item.WeaponId] = stored;
-            }
+            WeaponData data = item.Data;
+            AmmoBucket bucket = GetOrCreateBucket(item.WeaponId, data);
 
-            CurrentAmmo = stored;
+            MagazineSize = data.magazineSize;
+            CurrentAmmo = bucket.InMag;
+            CurrentReserveAmmo = bucket.Reserve;
+            CurrentHasInfiniteReserve = data.infiniteReserve;
+
+            if (data.archetype == WeaponArchetype.RocketLauncher)
+                SetLoadedRocketMeshVisible(item, CurrentAmmo > 0);
+
             NotifyWeaponState(item);
+        }
+
+        private static void SetLoadedRocketMeshVisible(WeaponItem item, bool visible)
+        {
+            if (!item) return;
+            foreach (Transform t in item.GetComponentsInChildren<Transform>(true))
+            {
+                if (string.Equals(t.name, "Rocket", StringComparison.OrdinalIgnoreCase))
+                    t.gameObject.SetActive(visible);
+            }
         }
 
         private void UpdateProceduralViewmodel(WeaponItem item, WeaponData data, float deltaTime)
@@ -331,21 +578,16 @@ namespace MobileTacticalFPS.Weapons
             if (shader)
             {
                 _tracerMaterial = new Material(shader);
-                if (_tracerMaterial.HasProperty("_BaseColor"))
-                    _tracerMaterial.SetColor("_BaseColor", tracerColor);
-                if (_tracerMaterial.HasProperty("_Color"))
-                    _tracerMaterial.SetColor("_Color", tracerColor);
+                if (_tracerMaterial.HasProperty("_BaseColor")) _tracerMaterial.SetColor("_BaseColor", tracerColor);
+                if (_tracerMaterial.HasProperty("_Color")) _tracerMaterial.SetColor("_Color", tracerColor);
                 _tracerLine.sharedMaterial = _tracerMaterial;
             }
         }
 
         private void ShowTracer(Vector3 start, Vector3 end)
         {
-            if (!_tracerLine)
-                return;
-
-            if (_tracerRoutine != null)
-                StopCoroutine(_tracerRoutine);
+            if (!_tracerLine) return;
+            if (_tracerRoutine != null) StopCoroutine(_tracerRoutine);
             _tracerRoutine = StartCoroutine(TracerRoutine(start, end));
         }
 
@@ -362,12 +604,9 @@ namespace MobileTacticalFPS.Weapons
         private void ResolveInputSource()
         {
             if (inputSourceBehaviour is IPlayerInputSource assigned)
-            {
                 _inputSource = assigned;
-                return;
-            }
-
-            _inputSource = GetComponent<IPlayerInputSource>();
+            else
+                _inputSource = GetComponent<IPlayerInputSource>();
         }
 
         private void NotifyWeaponState(WeaponItem item)
@@ -377,8 +616,7 @@ namespace MobileTacticalFPS.Weapons
 
         private void OnDestroy()
         {
-            if (_tracerMaterial)
-                Destroy(_tracerMaterial);
+            if (_tracerMaterial) Destroy(_tracerMaterial);
         }
     }
 }

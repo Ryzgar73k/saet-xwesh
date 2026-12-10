@@ -15,12 +15,21 @@ MonoBehaviour:
   weaponId: m1911
   displayName: M1911
   category: 3
+  archetype: 0
   fireMode: 0
   fireRate: 6
   damage: 35
   range: 120
   magazineSize: 12
+  infiniteReserve: 1
+  startingReserveAmmo: 120
   reloadDuration: 1.2
+  projectileSpeed: 46
+  projectileGravityDrop: 2.4
+  explosionRadius: 8
+  explosionDamage: 120
+  explosionForce: 12
+  explosionUpwardImpulse: 11
   recoilKick: {x: 1.75, y: 0.3}
   viewmodelRecoilBack: 0.055
   viewmodelRecoilUp: 4

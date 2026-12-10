@@ -1,0 +1,205 @@
+using System.Collections.Generic;
+using FpsGame.Gameplay;
+using MobileTacticalFPS.Audio;
+using MobileTacticalFPS.Combat;
+using MobileTacticalFPS.Player;
+using UnityEngine;
+
+namespace MobileTacticalFPS.Weapons
+{
+    /// <summary>
+    /// Ballistic RPG-7 projectile with continuous SphereCast collision detection
+    /// (prevents tunneling through moving vehicles), smoke trail, explosion VFX/SFX,
+    /// area damage (IDamageable), vehicle blast impulse, and camera shake.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class RocketProjectile : MonoBehaviour
+    {
+        private static readonly HashSet<RocketProjectile> ActiveRockets = new HashSet<RocketProjectile>();
+        public static int ActiveCount => ActiveRockets.Count;
+
+        [SerializeField] private float collisionRadius = 0.18f;
+        [SerializeField] private float maxLifetime = 6f;
+
+        private Vector3 _velocity;
+        private float _gravityDrop = 2.4f;
+        private float _explosionRadius = 8f;
+        private float _explosionDamage = 120f;
+        private float _explosionForce = 12f;
+        private float _explosionUpward = 11f;
+        private float _spawnTime;
+        private Transform _ownerRoot;
+        private GameObject _explosionVfxPrefab;
+        private AudioClip _explosionClip;
+        private LayerMask _hitMask = ~0;
+        private bool _detonated;
+
+        public event System.Action<DamageInfo> HitConfirmed;
+
+        private void OnEnable()
+        {
+            ActiveRockets.Add(this);
+        }
+
+        private void OnDisable()
+        {
+            ActiveRockets.Remove(this);
+        }
+
+        public void Launch(
+            Vector3 direction,
+            float speed,
+            float gravityDrop,
+            float explosionRadius,
+            float explosionDamage,
+            float explosionForce,
+            float explosionUpward,
+            Transform ownerRoot,
+            LayerMask hitMask,
+            GameObject explosionVfxPrefab,
+            AudioClip explosionClip)
+        {
+            _velocity = direction.normalized * Mathf.Max(5f, speed);
+            _gravityDrop = Mathf.Max(0f, gravityDrop);
+            _explosionRadius = Mathf.Max(0.5f, explosionRadius);
+            _explosionDamage = Mathf.Max(1f, explosionDamage);
+            _explosionForce = Mathf.Max(0f, explosionForce);
+            _explosionUpward = Mathf.Max(0f, explosionUpward);
+            _ownerRoot = ownerRoot;
+            _hitMask = hitMask;
+            _explosionVfxPrefab = explosionVfxPrefab;
+            _explosionClip = explosionClip;
+            _spawnTime = Time.time;
+
+            if (_velocity.sqrMagnitude > 0.01f)
+                transform.rotation = Quaternion.LookRotation(_velocity.normalized, Vector3.up);
+        }
+
+        private void Update()
+        {
+            if (_detonated)
+                return;
+
+            if (Time.time - _spawnTime >= maxLifetime)
+            {
+                Detonate(transform.position, Vector3.up);
+                return;
+            }
+
+            float dt = Time.deltaTime;
+            _velocity.y -= _gravityDrop * dt;
+
+            Vector3 step = _velocity * dt;
+            float dist = step.magnitude;
+            if (dist > 0.0001f)
+            {
+                Vector3 dir = step / dist;
+                if (_velocity.sqrMagnitude > 0.01f)
+                    transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
+
+                RaycastHit[] hits = Physics.SphereCastAll(transform.position, collisionRadius, dir, dist, _hitMask, QueryTriggerInteraction.Ignore);
+                System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+                foreach (RaycastHit hit in hits)
+                {
+                    if (!hit.collider)
+                        continue;
+                    if (_ownerRoot && hit.collider.transform.IsChildOf(_ownerRoot))
+                        continue;
+
+                    Detonate(hit.point, hit.normal);
+                    return;
+                }
+
+                transform.position += step;
+            }
+        }
+
+        public void Detonate(Vector3 point, Vector3 normal)
+        {
+            if (_detonated)
+                return;
+            _detonated = true;
+
+            // 1. Apply damage & impulse to all ConvoyVehicles using collider distance
+            HashSet<IDamageable> damagedTargets = new HashSet<IDamageable>();
+            ConvoyVehicle[] vehicles = FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Exclude);
+            foreach (ConvoyVehicle vehicle in vehicles)
+            {
+                if (!vehicle)
+                    continue;
+
+                float dist = vehicle.DistanceToPoint(point);
+                if (dist > _explosionRadius)
+                    continue;
+
+                float falloff = Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(1f - dist / _explosionRadius));
+                DamageInfo dmg = new DamageInfo
+                {
+                    Amount = _explosionDamage * falloff,
+                    HitPoint = point,
+                    HitNormal = normal,
+                    Direction = (vehicle.transform.position - point).normalized,
+                    Source = _ownerRoot ? _ownerRoot.gameObject : gameObject,
+                    Type = DamageType.Rocket
+                };
+
+                vehicle.TakeDamage(dmg);
+                damagedTargets.Add(vehicle);
+                HitConfirmed?.Invoke(dmg);
+            }
+
+            // 2. Any non-vehicle IDamageable or loose Rigidbody within explosionRadius
+            Collider[] cols = Physics.OverlapSphere(point, _explosionRadius, _hitMask, QueryTriggerInteraction.Ignore);
+            HashSet<Rigidbody> pushedBodies = new HashSet<Rigidbody>();
+            foreach (Collider col in cols)
+            {
+                if (!col)
+                    continue;
+
+                IDamageable dmgTarget = col.GetComponentInParent<IDamageable>();
+                if (dmgTarget != null && damagedTargets.Add(dmgTarget))
+                {
+                    DamageInfo dmg = new DamageInfo
+                    {
+                        Amount = _explosionDamage,
+                        HitPoint = point,
+                        HitNormal = normal,
+                        Direction = (col.transform.position - point).normalized,
+                        Source = _ownerRoot ? _ownerRoot.gameObject : gameObject,
+                        Type = DamageType.Rocket
+                    };
+                    dmgTarget.TakeDamage(dmg);
+                    HitConfirmed?.Invoke(dmg);
+                }
+
+                Rigidbody rb = col.attachedRigidbody;
+                if (rb && !rb.isKinematic && pushedBodies.Add(rb) && !col.GetComponentInParent<ConvoyVehicle>())
+                {
+                    rb.AddExplosionForce(_explosionForce, point, _explosionRadius, 1.5f, ForceMode.VelocityChange);
+                }
+            }
+
+            // 3. VFX, SFX, and Camera Shake
+            if (_explosionVfxPrefab)
+                Instantiate(_explosionVfxPrefab, point + normal * 0.1f, Quaternion.identity);
+
+            AudioManager audio = AudioManager.Instance;
+            AudioClip clip = _explosionClip ? _explosionClip : (audio ? audio.ExplosionClip : null);
+            if (audio && clip)
+                audio.PlayAt(clip, point, 1f, 0.05f, 0.75f);
+
+            CameraModeController camCtrl = _ownerRoot
+                ? _ownerRoot.GetComponent<CameraModeController>()
+                : FindAnyObjectByType<CameraModeController>();
+            if (camCtrl)
+            {
+                float playerDist = Vector3.Distance(camCtrl.transform.position, point);
+                float shakeScale = Mathf.Clamp01(1f - playerDist / (_explosionRadius * 7f));
+                camCtrl.AddExplosionShake(0.45f * Mathf.Max(0.25f, shakeScale), 0.35f);
+            }
+
+            Destroy(gameObject);
+        }
+    }
+}

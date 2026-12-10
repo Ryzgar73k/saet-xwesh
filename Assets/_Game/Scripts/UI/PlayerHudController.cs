@@ -20,6 +20,7 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private WeaponSwitcher weaponSwitcher;
         [SerializeField] private CameraModeController cameraController;
         [SerializeField] private PlayerMotor playerMotor;
+        [SerializeField] private MinePlantingController mineController;
 
         [Header("HUD Elements")]
         [SerializeField] private RectTransform crosshairRoot;
@@ -52,6 +53,9 @@ namespace MobileTacticalFPS.UI
 
             if (cameraController)
                 cameraController.CameraModeChanged += HandleCameraModeChanged;
+
+            if (mineController)
+                mineController.MineStateChanged += HandleMineStateChanged;
         }
 
         private void OnDisable()
@@ -64,6 +68,9 @@ namespace MobileTacticalFPS.UI
 
             if (cameraController)
                 cameraController.CameraModeChanged -= HandleCameraModeChanged;
+
+            if (mineController)
+                mineController.MineStateChanged -= HandleMineStateChanged;
         }
 
         private void Start()
@@ -92,13 +99,44 @@ namespace MobileTacticalFPS.UI
             crosshairRoot.sizeDelta = new Vector2(next, next);
         }
 
+        private void HandleMineStateChanged()
+        {
+            if (weaponSwitcher && weaponSwitcher.CurrentWeapon && weaponController)
+                HandleWeaponStateChanged(weaponSwitcher.CurrentWeapon, weaponController.CurrentAmmo, weaponController.MagazineSize, weaponController.IsReloading);
+        }
+
         private void HandleWeaponStateChanged(WeaponItem weapon, int currentAmmo, int magSize, bool reloading)
         {
             if (weaponNameText)
                 weaponNameText.text = weapon ? weapon.DisplayName.ToUpperInvariant() : "-";
 
-            if (ammoText)
-                ammoText.text = reloading ? "RELOADING..." : $"{currentAmmo} / {magSize}";
+            if (!ammoText)
+                return;
+
+            if (weapon && weapon.Data && weapon.Data.archetype == WeaponArchetype.Mine)
+            {
+                int rem = mineController ? mineController.RemainingMines : 0;
+                int planted = mineController ? mineController.PlantedMineCount : 0;
+                ammoText.text = planted > 0 ? $"KALAN: {rem} | KURULU: {planted}" : $"KALAN: {rem}";
+                return;
+            }
+
+            if (weapon && weapon.Data && weapon.Data.archetype == WeaponArchetype.Melee)
+            {
+                ammoText.text = "YAKIN DÖVÜŞ";
+                return;
+            }
+
+            if (reloading)
+            {
+                ammoText.text = "RELOADING...";
+                return;
+            }
+
+            if (weaponController && !weaponController.CurrentHasInfiniteReserve)
+                ammoText.text = $"{currentAmmo} / {weaponController.CurrentReserveAmmo}";
+            else
+                ammoText.text = $"{currentAmmo} / {magSize}";
         }
 
         private void HandleCameraModeChanged(CameraViewMode mode)

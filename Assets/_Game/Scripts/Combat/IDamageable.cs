@@ -6,7 +6,8 @@ namespace MobileTacticalFPS.Combat
     {
         Bullet = 0,
         Explosion = 1,
-        Melee = 2
+        Melee = 2,
+        Rocket = 3
     }
 
     public struct DamageInfo

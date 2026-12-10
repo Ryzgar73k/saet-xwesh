@@ -29,6 +29,7 @@ namespace MobileTacticalFPS.Input
         public bool AimHeld { get; private set; }
         public bool ReloadPressed { get; private set; }
         public bool InteractPressed { get; private set; }
+        public bool DetonatePressed { get; private set; }
         public bool SwitchWeaponNextPressed { get; private set; }
         public int RequestedWeaponSlot { get; private set; }
         public bool CameraTogglePressed { get; private set; }
@@ -74,11 +75,18 @@ namespace MobileTacticalFPS.Input
             AimHeld = (desktopInput && desktopInput.AimHeld) || (touchInput && touchInput.AimHeld);
             ReloadPressed = (desktopInput && desktopInput.ReloadPressed) || (touchInput && touchInput.ReloadPressed);
             InteractPressed = (desktopInput && desktopInput.InteractPressed) || (touchInput && touchInput.InteractPressed);
+            DetonatePressed = (desktopInput && desktopInput.DetonatePressed) || (touchInput && touchInput.DetonatePressed);
             SwitchWeaponNextPressed = (desktopInput && desktopInput.SwitchWeaponNextPressed) ||
                                       (touchInput && touchInput.SwitchWeaponNextPressed);
             RequestedWeaponSlot = desktopInput ? desktopInput.RequestedWeaponSlot : 0;
             CameraTogglePressed = (desktopInput && desktopInput.CameraTogglePressed) ||
                                   (touchInput && touchInput.CameraTogglePressed);
+        }
+
+        public void SetDetonateButtonVisible(bool visible)
+        {
+            if (touchInput)
+                touchInput.SetDetonateButtonVisible(visible);
         }
 
         public void SetTouchHudActive(bool active)

@@ -20,6 +20,7 @@ namespace MobileTacticalFPS.Input
         [SerializeField] private TouchButton switchWeaponButton;
         [SerializeField] private TouchButton cameraToggleButton;
         [SerializeField] private TouchButton interactButton;
+        [SerializeField] private TouchButton detonateButton;
 
         [Header("ADS Mode")]
         [SerializeField] private bool toggleAimOnTap = true;
@@ -36,6 +37,7 @@ namespace MobileTacticalFPS.Input
         public bool AimHeld { get; private set; }
         public bool ReloadPressed { get; private set; }
         public bool InteractPressed { get; private set; }
+        public bool DetonatePressed { get; private set; }
         public bool SwitchWeaponNextPressed { get; private set; }
         public int RequestedWeaponSlot => 0;
         public bool CameraTogglePressed { get; private set; }
@@ -55,8 +57,15 @@ namespace MobileTacticalFPS.Input
                 FireHeld = false;
                 FirePressed = false;
                 AimHeld = false;
+                DetonatePressed = false;
                 _touchAimToggled = false;
             }
+        }
+
+        public void SetDetonateButtonVisible(bool visible)
+        {
+            if (detonateButton)
+                detonateButton.gameObject.SetActive(visible);
         }
 
         private void Update()
@@ -98,6 +107,7 @@ namespace MobileTacticalFPS.Input
 
             ReloadPressed = reloadButton && reloadButton.ConsumePressed();
             InteractPressed = interactButton && interactButton.ConsumePressed();
+            DetonatePressed = detonateButton && detonateButton.gameObject.activeInHierarchy && detonateButton.ConsumePressed();
             SwitchWeaponNextPressed = switchWeaponButton && switchWeaponButton.ConsumePressed();
             CameraTogglePressed = cameraToggleButton && cameraToggleButton.ConsumePressed();
 
@@ -127,6 +137,7 @@ namespace MobileTacticalFPS.Input
             AimHeld = false;
             ReloadPressed = false;
             InteractPressed = false;
+            DetonatePressed = false;
             SwitchWeaponNextPressed = false;
             CameraTogglePressed = false;
         }
