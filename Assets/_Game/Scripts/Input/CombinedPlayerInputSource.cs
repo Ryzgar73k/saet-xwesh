@@ -89,6 +89,18 @@ namespace MobileTacticalFPS.Input
                 touchInput.SetDetonateButtonVisible(visible);
         }
 
+        public void SetInteractButtonVisible(bool visible, string label = null)
+        {
+            if (touchInput)
+                touchInput.SetInteractButtonVisible(visible, label);
+        }
+
+        public void SetEmplacementControlsHudState(bool mounted)
+        {
+            if (touchInput)
+                touchInput.SetMountedEmplacementHud(mounted);
+        }
+
         public void SetTouchHudActive(bool active)
         {
             showTouchHudInEditor = active;

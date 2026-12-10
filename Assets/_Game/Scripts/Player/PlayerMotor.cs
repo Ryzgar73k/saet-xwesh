@@ -42,8 +42,20 @@ namespace MobileTacticalFPS.Player
         public bool IsGrounded => _controller && _controller.isGrounded;
         public bool IsCrouching => _isCrouching;
         public bool IsSprinting { get; private set; }
+        public bool IsMovementLocked { get; private set; }
         public float PlanarSpeed => _planarVelocity.magnitude;
         public float CurrentHeight => _controller ? _controller.height : standingHeight;
+
+        public void SetMovementLocked(bool locked)
+        {
+            IsMovementLocked = locked;
+            if (locked)
+            {
+                _planarVelocity = Vector3.zero;
+                _verticalVelocity = 0f;
+                IsSprinting = false;
+            }
+        }
 
         private void Awake()
         {
@@ -55,6 +67,9 @@ namespace MobileTacticalFPS.Player
 
         private void Update()
         {
+            if (IsMovementLocked)
+                return;
+
             if (_inputSource == null)
                 ResolveInputSource();
 

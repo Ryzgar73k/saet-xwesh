@@ -15,7 +15,7 @@ MonoBehaviour:
   levelId: level_02
   displayTitle: "B\xF6l\xFCm 2: RPG Konvoy"
   sceneName: Level02_RpgConvoy
-  nextSceneName: 
+  nextSceneName: Level03_DroneDefense
   cameraPolicy: 2
   startingCameraMode: 0
   startingWeapons:

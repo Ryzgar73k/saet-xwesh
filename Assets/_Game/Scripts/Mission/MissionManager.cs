@@ -182,8 +182,13 @@ namespace MobileTacticalFPS.Mission
             bool hasAntiArmorAmmo = weaponController && weaponController.GetTotalLimitedAntiArmorAmmo() > 0;
             bool hasFlyingRockets = RocketProjectile.ActiveCount > 0;
 
-            bool usesLimitedGear = (mineController && mineController.StartingMines > 0) ||
-                                   (weaponController && weaponController.HasLimitedAntiArmorWeapon());
+            bool hasAirTargetsWithBulletOption = HasAliveAirTarget() &&
+                ((weaponController && weaponController.HasInfiniteHitscanWeapon()) ||
+                 FindAnyObjectByType<EmplacementWeapon>() != null);
+
+            bool usesLimitedGear = !hasAirTargetsWithBulletOption &&
+                                   ((mineController && mineController.StartingMines > 0) ||
+                                    (weaponController && weaponController.HasLimitedAntiArmorWeapon()));
 
             if (!usesLimitedGear || hasMineResources || hasAntiArmorAmmo || hasFlyingRockets)
             {
@@ -201,6 +206,16 @@ namespace MobileTacticalFPS.Mission
             {
                 SetState(MissionState.Failed, "Mühimmat ve mayınlar tükendi, hedef sağlam kaldı.");
             }
+        }
+
+        private bool HasAliveAirTarget()
+        {
+            foreach (IMissionTarget target in _targets)
+            {
+                if (target is MobileTacticalFPS.Gameplay.AirTarget && !target.IsDefeated && !target.HasEscaped)
+                    return true;
+            }
+            return false;
         }
 
         private bool HasAnyAntiArmorOrMineCapability()

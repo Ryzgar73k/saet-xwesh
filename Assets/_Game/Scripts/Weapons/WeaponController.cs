@@ -66,10 +66,42 @@ namespace MobileTacticalFPS.Weapons
 
         public bool IsReloading => _reloadRoutine != null;
         public bool IsAiming { get; private set; }
+        public bool IsExternallyLocked { get; private set; }
         public int CurrentAmmo { get; private set; }
         public int CurrentReserveAmmo { get; private set; }
         public int MagazineSize { get; private set; }
         public bool CurrentHasInfiniteReserve { get; private set; }
+
+        public void SetExternalLock(bool locked)
+        {
+            IsExternallyLocked = locked;
+            if (locked)
+            {
+                IsAiming = false;
+                if (_reloadRoutine != null)
+                {
+                    StopCoroutine(_reloadRoutine);
+                    _reloadRoutine = null;
+                }
+            }
+            else if (weaponSwitcher && weaponSwitcher.CurrentWeapon)
+            {
+                SyncAmmoForWeapon(weaponSwitcher.CurrentWeapon);
+            }
+        }
+
+        public bool HasInfiniteHitscanWeapon()
+        {
+            if (!weaponSwitcher)
+                return false;
+
+            foreach (WeaponItem w in weaponSwitcher.Weapons)
+            {
+                if (w && w.Data && w.Data.archetype == WeaponArchetype.Hitscan && w.Data.infiniteReserve)
+                    return true;
+            }
+            return false;
+        }
 
         public event Action<WeaponItem, int, int, bool> WeaponStateChanged;
         public event Action<DamageInfo> TargetHitConfirmed;
@@ -111,6 +143,9 @@ namespace MobileTacticalFPS.Weapons
 
         private void Update()
         {
+            if (IsExternallyLocked)
+                return;
+
             if (_inputSource == null)
                 ResolveInputSource();
 
@@ -161,7 +196,7 @@ namespace MobileTacticalFPS.Weapons
         public bool TryFirePublic()
         {
             WeaponItem current = weaponSwitcher ? weaponSwitcher.CurrentWeapon : null;
-            if (!current || !current.Data || IsReloading || Time.time < _nextFireTime || CurrentAmmo <= 0)
+            if (IsExternallyLocked || !current || !current.Data || IsReloading || Time.time < _nextFireTime || CurrentAmmo <= 0)
                 return false;
 
             if (current.Data.archetype == WeaponArchetype.Mine || current.Data.archetype == WeaponArchetype.Melee)

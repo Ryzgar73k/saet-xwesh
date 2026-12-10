@@ -60,6 +60,7 @@ namespace MobileTacticalFPS.Player
         private float _shakeDuration;
 
         private float _currentTpsDistance;
+        private Transform _externalMount;
 
         public CameraViewMode CurrentMode { get; private set; }
         public LevelCameraPolicy Policy => cameraPolicy;
@@ -68,6 +69,7 @@ namespace MobileTacticalFPS.Player
         public Transform WeaponHolder => weaponHolder;
         public float Yaw => _yaw;
         public float Pitch => _pitch;
+        public bool IsExternallyControlled => _externalMount != null;
 
         public event Action<CameraViewMode> CameraModeChanged;
 
@@ -100,6 +102,13 @@ namespace MobileTacticalFPS.Player
             if (_inputSource == null)
                 ResolveInputSource();
 
+            if (_externalMount)
+            {
+                UpdateRecoilAndShake(Time.deltaTime);
+                UpdateCameraFov(Time.deltaTime);
+                return;
+            }
+
             if (_inputSource != null && _inputSource.CameraTogglePressed && cameraPolicy == LevelCameraPolicy.Toggleable)
             {
                 ToggleCameraMode();
@@ -117,6 +126,38 @@ namespace MobileTacticalFPS.Player
             ApplyPivotRotation();
             UpdateCameraPose(Time.deltaTime);
             UpdateCameraFov(Time.deltaTime);
+        }
+
+        private void LateUpdate()
+        {
+            if (!_externalMount || !activeCamera)
+                return;
+
+            Vector3 shakeOffset = ComputeShakeOffset();
+            activeCamera.transform.SetPositionAndRotation(
+                _externalMount.position + shakeOffset,
+                _externalMount.rotation);
+        }
+
+        public void SetExternalMount(Transform mount, float fovOverride = -1f)
+        {
+            _externalMount = mount;
+
+            if (_externalMount)
+            {
+                if (weaponHolder) weaponHolder.gameObject.SetActive(false);
+                if (tpsBodyVisual) tpsBodyVisual.SetActive(false);
+                if (fovOverride > 0f)
+                    SetFovOverride(fovOverride);
+
+                if (activeCamera)
+                    activeCamera.transform.SetPositionAndRotation(_externalMount.position, _externalMount.rotation);
+            }
+            else
+            {
+                ClearFovOverride();
+                ApplyMode(CurrentMode, forceNotify: false);
+            }
         }
 
         public void SetCameraPolicy(LevelCameraPolicy policy)
@@ -263,18 +304,23 @@ namespace MobileTacticalFPS.Player
                 cameraPivot.localRotation = Quaternion.Euler(effectivePitch, 0f, 0f);
         }
 
+        private Vector3 ComputeShakeOffset()
+        {
+            if (_shakeTimer > 0f && _shakeDuration > 0f)
+            {
+                float decay = _shakeTimer / _shakeDuration;
+                return UnityEngine.Random.insideUnitSphere * (_shakeIntensity * decay);
+            }
+
+            return Vector3.zero;
+        }
+
         private void UpdateCameraPose(float deltaTime)
         {
             if (!activeCamera || !cameraPivot)
                 return;
 
-            Vector3 shakeOffset = Vector3.zero;
-            if (_shakeTimer > 0f && _shakeDuration > 0f)
-            {
-                float decay = _shakeTimer / _shakeDuration;
-                float amp = _shakeIntensity * decay;
-                shakeOffset = UnityEngine.Random.insideUnitSphere * amp;
-            }
+            Vector3 shakeOffset = ComputeShakeOffset();
 
             if (CurrentMode == CameraViewMode.FirstPerson)
             {

@@ -36,6 +36,7 @@ namespace MobileTacticalFPS.UI
         [SerializeField, Min(0.05f)] private float hitmarkerDuration = 0.14f;
 
         private Coroutine _hitmarkerRoutine;
+        private EmplacementWeapon _trackedEmplacement;
 
         private void Awake()
         {
@@ -84,19 +85,67 @@ namespace MobileTacticalFPS.UI
 
         private void Update()
         {
+            SyncEmplacementHud();
+
             if (!crosshairRoot)
                 return;
 
             bool isAiming = weaponController && weaponController.IsAiming;
-            bool isMoving = playerMotor && playerMotor.PlanarSpeed > 0.35f;
+            bool isMoving = !_trackedEmplacement && playerMotor && playerMotor.PlanarSpeed > 0.35f;
 
             float targetSize = isAiming
                 ? adsCrosshairSize
-                : (isMoving ? moveCrosshairSize : hipCrosshairSize);
+                : (isMoving ? moveCrosshairSize : (_trackedEmplacement ? 20f : hipCrosshairSize));
 
             Vector2 size = crosshairRoot.sizeDelta;
             float next = Mathf.Lerp(size.x, targetSize, 1f - Mathf.Exp(-14f * Time.deltaTime));
             crosshairRoot.sizeDelta = new Vector2(next, next);
+        }
+
+        private void SyncEmplacementHud()
+        {
+            EmplacementWeapon active = EmplacementWeapon.ActiveMounted;
+            if (active != _trackedEmplacement)
+            {
+                if (_trackedEmplacement)
+                {
+                    _trackedEmplacement.HeatChanged -= HandleEmplacementHeatChanged;
+                    _trackedEmplacement.TargetHitConfirmed -= HandleHitConfirmed;
+                }
+
+                _trackedEmplacement = active;
+                if (_trackedEmplacement)
+                {
+                    _trackedEmplacement.HeatChanged += HandleEmplacementHeatChanged;
+                    _trackedEmplacement.TargetHitConfirmed += HandleHitConfirmed;
+                    HandleEmplacementHeatChanged(_trackedEmplacement.HeatNormalized, _trackedEmplacement.IsOverheated);
+                }
+                else if (weaponSwitcher && weaponSwitcher.CurrentWeapon && weaponController)
+                {
+                    HandleWeaponStateChanged(
+                        weaponSwitcher.CurrentWeapon,
+                        weaponController.CurrentAmmo,
+                        weaponController.MagazineSize,
+                        weaponController.IsReloading);
+                }
+            }
+        }
+
+        private void HandleEmplacementHeatChanged(float heatNormalized, bool isOverheated)
+        {
+            if (!_trackedEmplacement)
+                return;
+
+            if (weaponNameText)
+                weaponNameText.text = _trackedEmplacement.WeaponDisplayName;
+
+            if (ammoText)
+            {
+                int pct = Mathf.RoundToInt(heatNormalized * 100f);
+                ammoText.text = isOverheated
+                    ? $"SOĞUYOR... ({pct}%)"
+                    : $"SINIRSIZ | ISI: {pct}%";
+            }
         }
 
         private void HandleMineStateChanged()

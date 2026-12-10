@@ -350,7 +350,7 @@ namespace MobileTacticalFPS.Weapons
             }
         }
 
-        private void SyncTouchDetonateButton()
+        public void SyncTouchDetonateButton()
         {
             if (_combinedInput)
                 _combinedInput.SetDetonateButtonVisible(_plantedMines.Count > 0);

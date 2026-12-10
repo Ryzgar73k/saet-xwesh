@@ -68,6 +68,30 @@ namespace MobileTacticalFPS.Input
                 detonateButton.gameObject.SetActive(visible);
         }
 
+        public void SetInteractButtonVisible(bool visible, string label = null)
+        {
+            if (!interactButton)
+                return;
+
+            interactButton.gameObject.SetActive(visible);
+            if (!string.IsNullOrEmpty(label))
+            {
+                TMPro.TMP_Text tmp = interactButton.GetComponentInChildren<TMPro.TMP_Text>(true);
+                if (tmp)
+                    tmp.text = label;
+            }
+        }
+
+        public void SetMountedEmplacementHud(bool mounted)
+        {
+            if (moveJoystick) moveJoystick.gameObject.SetActive(!mounted);
+            if (reloadButton) reloadButton.gameObject.SetActive(!mounted);
+            if (crouchButton) crouchButton.gameObject.SetActive(!mounted);
+            if (switchWeaponButton) switchWeaponButton.gameObject.SetActive(!mounted);
+            if (cameraToggleButton) cameraToggleButton.gameObject.SetActive(!mounted);
+            if (mounted && detonateButton) detonateButton.gameObject.SetActive(false);
+        }
+
         private void Update()
         {
             if (touchControlsRoot && !touchControlsRoot.activeInHierarchy)
@@ -105,13 +129,13 @@ namespace MobileTacticalFPS.Input
                 AimHeld = false;
             }
 
-            ReloadPressed = reloadButton && reloadButton.ConsumePressed();
-            InteractPressed = interactButton && interactButton.ConsumePressed();
+            ReloadPressed = reloadButton && reloadButton.gameObject.activeInHierarchy && reloadButton.ConsumePressed();
+            InteractPressed = interactButton && interactButton.gameObject.activeInHierarchy && interactButton.ConsumePressed();
             DetonatePressed = detonateButton && detonateButton.gameObject.activeInHierarchy && detonateButton.ConsumePressed();
-            SwitchWeaponNextPressed = switchWeaponButton && switchWeaponButton.ConsumePressed();
-            CameraTogglePressed = cameraToggleButton && cameraToggleButton.ConsumePressed();
+            SwitchWeaponNextPressed = switchWeaponButton && switchWeaponButton.gameObject.activeInHierarchy && switchWeaponButton.ConsumePressed();
+            CameraTogglePressed = cameraToggleButton && cameraToggleButton.gameObject.activeInHierarchy && cameraToggleButton.ConsumePressed();
 
-            CrouchTogglePressed = crouchButton && crouchButton.ConsumePressed();
+            CrouchTogglePressed = crouchButton && crouchButton.gameObject.activeInHierarchy && crouchButton.ConsumePressed();
             if (CrouchTogglePressed)
                 IsCrouching = !IsCrouching;
         }

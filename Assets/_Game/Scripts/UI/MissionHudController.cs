@@ -29,6 +29,13 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private UnityEngine.UI.Button restartButton;
         [SerializeField] private UnityEngine.UI.Button nextLevelButton;
 
+        [Header("Emplacement Bar (Optional)")]
+        [SerializeField] private GameObject heatBarRoot;
+        [SerializeField] private UnityEngine.UI.Image heatBarFill;
+        [SerializeField] private TMP_Text interactionPromptText;
+
+        private bool _wasMounted;
+
         private void Awake()
         {
             if (!missionManager) missionManager = FindAnyObjectByType<MissionManager>();
@@ -37,6 +44,10 @@ namespace MobileTacticalFPS.UI
 
             if (resultPanel)
                 resultPanel.SetActive(false);
+            if (heatBarRoot)
+                heatBarRoot.SetActive(false);
+            if (interactionPromptText)
+                interactionPromptText.gameObject.SetActive(false);
 
             if (restartButton)
                 restartButton.onClick.AddListener(OnRestartClicked);
@@ -85,6 +96,68 @@ namespace MobileTacticalFPS.UI
             }
 
             RefreshResourceText();
+        }
+
+        private void Update()
+        {
+            RefreshEmplacementStatus();
+        }
+
+        private void RefreshEmplacementStatus()
+        {
+            EmplacementWeapon mounted = EmplacementWeapon.ActiveMounted;
+            if (heatBarRoot)
+                heatBarRoot.SetActive(mounted != null);
+
+            if (mounted)
+            {
+                _wasMounted = true;
+                if (heatBarFill)
+                {
+                    heatBarFill.fillAmount = mounted.HeatNormalized;
+                    heatBarFill.color = mounted.IsOverheated
+                        ? new Color(1f, 0.22f, 0.15f, 1f)
+                        : Color.Lerp(new Color(0.95f, 0.78f, 0.18f, 1f), new Color(1f, 0.3f, 0.1f, 1f), mounted.HeatNormalized);
+                }
+
+                if (resourceText)
+                {
+                    int pct = Mathf.RoundToInt(mounted.HeatNormalized * 100f);
+                    resourceText.text = mounted.IsOverheated
+                        ? $"BIXI AŞIRI ISINDI! ({pct}%)"
+                        : $"BIXI MEVZİ | ISI: {pct}%";
+                }
+
+                if (interactionPromptText)
+                {
+                    interactionPromptText.gameObject.SetActive(true);
+                    interactionPromptText.text = "[E] MEVZİDEN ÇIK";
+                }
+                return;
+            }
+
+            if (_wasMounted)
+            {
+                _wasMounted = false;
+                RefreshResourceText();
+            }
+
+            if (interactionPromptText)
+            {
+                EmplacementWeapon nearby = null;
+                foreach (EmplacementWeapon emp in FindObjectsByType<EmplacementWeapon>(FindObjectsInactive.Exclude))
+                {
+                    if (emp && emp.IsPlayerInRange)
+                    {
+                        nearby = emp;
+                        break;
+                    }
+                }
+
+                interactionPromptText.gameObject.SetActive(nearby != null);
+                if (nearby != null)
+                    interactionPromptText.text = "[E] BIXI MEVZİYE GEÇ";
+            }
         }
 
         private void HandleProgressChanged(int defeated, int total)
