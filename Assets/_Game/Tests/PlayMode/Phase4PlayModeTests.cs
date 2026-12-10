@@ -1,0 +1,344 @@
+using System.Collections;
+using FpsGame.Gameplay;
+using FpsGame.Weapons;
+using MobileTacticalFPS.Combat;
+using MobileTacticalFPS.Gameplay;
+using MobileTacticalFPS.Mission;
+using MobileTacticalFPS.Player;
+using MobileTacticalFPS.Weapons;
+using NUnit.Framework;
+using TMPro;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+namespace MobileTacticalFPS.Tests
+{
+    public class Phase4PlayModeTests
+    {
+        [UnityTest]
+        public IEnumerator PlayerHealth_TakeDamageAndDie_UpdatesHudAndFailsMission()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("Level06_ConvoyInfantry", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+            yield return new WaitForFixedUpdate();
+
+            PlayerMotor motor = Object.FindAnyObjectByType<PlayerMotor>();
+            HealthComponent hp = motor ? motor.GetComponent<HealthComponent>() : null;
+            WeaponController wc = Object.FindAnyObjectByType<WeaponController>();
+            MissionManager mission = Object.FindAnyObjectByType<MissionManager>();
+            TMP_Text hpText = GameObject.Find("HPText")?.GetComponent<TMP_Text>();
+            CanvasGroup dmgOverlay = GameObject.Find("DamageOverlay")?.GetComponent<CanvasGroup>();
+
+            Assert.IsNotNull(hp);
+            Assert.IsNotNull(wc);
+            Assert.IsNotNull(mission);
+            Assert.IsNotNull(hpText);
+            Assert.IsNotNull(dmgOverlay);
+
+            Assert.AreEqual(100f, hp.MaxHealth, 0.01f);
+            Assert.AreEqual(100f, hp.CurrentHealth, 0.01f);
+            Assert.AreEqual("HP: 100", hpText.text);
+
+            hp.TakeDamage(new DamageInfo { Amount = 35f, HitPoint = motor.transform.position, Type = DamageType.Bullet });
+            yield return null;
+            Assert.AreEqual(65f, hp.CurrentHealth, 0.01f);
+            Assert.AreEqual("HP: 65", hpText.text);
+            Assert.Greater(dmgOverlay.alpha, 0.05f, "DamageOverlay should flash when taking damage.");
+            Assert.AreEqual(MissionState.InProgress, mission.State);
+
+            hp.TakeDamage(new DamageInfo { Amount = 80f, HitPoint = motor.transform.position, Type = DamageType.Bullet });
+            yield return null;
+
+            Assert.IsTrue(hp.IsDead);
+            Assert.AreEqual(MissionState.Failed, mission.State);
+            Assert.AreEqual("ETKİSİZ HALE GETİRİLDİN", mission.FailureReason);
+            Assert.IsTrue(motor.IsMovementLocked);
+            Assert.IsTrue(wc.IsExternallyLocked);
+
+            GameObject resultPanel = GameObject.Find("ResultPanel");
+            Assert.IsNotNull(resultPanel);
+            Assert.IsTrue(resultPanel.activeInHierarchy);
+            Assert.IsNotNull(GameObject.Find("MainMenuButton"));
+        }
+
+        [UnityTest]
+        public IEnumerator Level06_ConvoyAndSoldiers_NavMeshAndTakedown_CompletesMission()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("Level06_ConvoyInfantry", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+            yield return new WaitForFixedUpdate();
+
+            MissionManager mission = Object.FindAnyObjectByType<MissionManager>();
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            WeaponController weaponCtrl = Object.FindAnyObjectByType<WeaponController>();
+            WeaponSwitcher switcher = Object.FindAnyObjectByType<WeaponSwitcher>();
+            HealthComponent playerHp = Object.FindAnyObjectByType<PlayerMotor>()?.GetComponent<HealthComponent>();
+
+            Assert.IsNotNull(mission);
+            Assert.IsNotNull(camCtrl);
+            Assert.IsNotNull(weaponCtrl);
+            Assert.IsNotNull(switcher);
+            Assert.IsNotNull(playerHp);
+            Assert.AreEqual(7, mission.TotalTargets);
+
+            EnemySoldierAI[] soldiers = Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
+            ConvoyVehicle[] convoy = Object.FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
+            Assert.AreEqual(5, soldiers.Length);
+            Assert.AreEqual(2, convoy.Length);
+
+            foreach (EnemySoldierAI s in soldiers)
+            {
+                NavMeshAgent agent = s.GetComponent<NavMeshAgent>();
+                Assert.IsNotNull(agent);
+                Assert.IsTrue(agent.isOnNavMesh, $"Soldier {s.name} must be placed on baked NavMesh.");
+            }
+
+            // Step 1: Switch to AK-74 and eliminate enemy infantry first so advancing soldiers do not body-block RPG rockets
+            switcher.EquipBySlot(2);
+            yield return null;
+
+            foreach (EnemySoldierAI s in soldiers)
+            {
+                float timeout = 0f;
+                while (!s.IsDefeated && timeout < 6f)
+                {
+                    if (playerHp.CurrentHealth < 50f) playerHp.ResetHealth();
+                    AimAtWorldPoint(camCtrl, s.transform.position + Vector3.up * 1.15f);
+                    yield return null;
+                    weaponCtrl.TryFirePublic();
+                    timeout += 0.11f;
+                    yield return new WaitForSeconds(0.11f);
+                }
+                Assert.IsTrue(s.IsDefeated, $"Soldier {s.name} should be defeated.");
+                Assert.IsFalse(s.GetComponent<NavMeshAgent>().enabled, "Dead soldier NavMeshAgent should disable.");
+            }
+
+            // Step 2: Switch to RPG-7 and knock out both Hummers (rear -> front with measured velocity lead)
+            switcher.EquipBySlot(1);
+            yield return null;
+            System.Array.Sort(convoy, (a, b) => a.transform.position.x.CompareTo(b.transform.position.x));
+
+            foreach (ConvoyVehicle v in convoy)
+            {
+                float t = 0f;
+                while (!v.IsDefeated && t < 12f)
+                {
+                    if (weaponCtrl.CurrentAmmo > 0 && !weaponCtrl.IsReloading)
+                    {
+                        Vector3 p0 = v.transform.position;
+                        yield return new WaitForFixedUpdate();
+                        Vector3 measuredVel = (v.transform.position - p0) / Time.fixedDeltaTime;
+                        AimWithLead(camCtrl, v.transform.position + Vector3.up * 0.9f, measuredVel, 60f, 1.0f);
+                        yield return null;
+                        weaponCtrl.TryFirePublic();
+                        yield return new WaitForSeconds(1.1f);
+                        t += 1.1f;
+                    }
+                    else
+                    {
+                        t += Time.deltaTime;
+                        yield return null;
+                    }
+                }
+                Assert.IsTrue(v.IsDefeated, $"Convoy vehicle {v.name} should be defeated. HP={v.CurrentHealth}, pos={v.transform.position}");
+            }
+
+            Assert.AreEqual(7, mission.DefeatedTargets);
+            Assert.AreEqual(MissionState.Completed, mission.State);
+        }
+
+        [UnityTest]
+        public IEnumerator Level07_CombinedArms_ConvoyAndHelicopter_DefeatCompletesMission()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("Level07_CombinedArms", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+            yield return new WaitForFixedUpdate();
+
+            MissionManager mission = Object.FindAnyObjectByType<MissionManager>();
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            WeaponController weaponCtrl = Object.FindAnyObjectByType<WeaponController>();
+            WeaponSwitcher switcher = Object.FindAnyObjectByType<WeaponSwitcher>();
+
+            Assert.IsNotNull(mission);
+            Assert.AreEqual(4, mission.TotalTargets);
+
+            ConvoyVehicle[] vehicles = Object.FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
+            AirTarget heli = Object.FindAnyObjectByType<AirTarget>();
+            Assert.AreEqual(3, vehicles.Length);
+            Assert.IsNotNull(heli);
+
+            // RPG hits on all 3 convoy vehicles
+            switcher.EquipBySlot(1);
+            yield return null;
+            Assert.AreEqual(9, weaponCtrl.CurrentReserveAmmo, "L7 RPG should start with 1+9=10 rockets.");
+
+            // Target rear -> middle -> front with measured velocity lead so knocked-out wrecks never shield trailing vehicles
+            System.Array.Sort(vehicles, (a, b) => a.transform.position.x.CompareTo(b.transform.position.x));
+            foreach (ConvoyVehicle v in vehicles)
+            {
+                float guard = 0f;
+                while (!v.IsDefeated && guard < 15f)
+                {
+                    if (weaponCtrl.CurrentAmmo > 0 && !weaponCtrl.IsReloading)
+                    {
+                        Vector3 p0 = v.transform.position;
+                        yield return new WaitForFixedUpdate();
+                        Vector3 measuredVel = (v.transform.position - p0) / Time.fixedDeltaTime;
+                        AimWithLead(camCtrl, v.transform.position + Vector3.up * 0.85f, measuredVel, 60f, 1.0f);
+                        yield return null;
+                        weaponCtrl.TryFirePublic();
+                        yield return new WaitForSeconds(1.1f);
+                        guard += 1.1f;
+                    }
+                    else
+                    {
+                        guard += Time.deltaTime;
+                        yield return null;
+                    }
+                }
+                Assert.IsTrue(v.IsDefeated, $"L7 vehicle {v.name} should be defeated. HP={v.CurrentHealth}, pos={v.transform.position}");
+            }
+
+            // Defeat Escort Helicopter with AK-74 / RPG
+            switcher.EquipBySlot(2);
+            yield return null;
+            float heliTimer = 0f;
+            while (!heli.IsDefeated && heliTimer < 10f)
+            {
+                AimAtWorldPoint(camCtrl, heli.transform.position + Vector3.up * 1.2f);
+                weaponCtrl.TryFirePublic();
+                heliTimer += 0.11f;
+                yield return new WaitForSeconds(0.11f);
+            }
+
+            Assert.IsTrue(heli.IsDefeated, "L7 Helicopter should be defeated.");
+            Assert.AreEqual(4, mission.DefeatedTargets);
+            Assert.AreEqual(MissionState.Completed, mission.State);
+        }
+
+        [UnityTest]
+        public IEnumerator Level08_HangarRaid_IndoorOutdoorNavMesh_And8SoldiersCleared()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("Level08_HangarRaid", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+            yield return new WaitForFixedUpdate();
+
+            MissionManager mission = Object.FindAnyObjectByType<MissionManager>();
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            WeaponController weaponCtrl = Object.FindAnyObjectByType<WeaponController>();
+            WeaponSwitcher switcher = Object.FindAnyObjectByType<WeaponSwitcher>();
+            HealthComponent playerHp = Object.FindAnyObjectByType<PlayerMotor>()?.GetComponent<HealthComponent>();
+
+            Assert.IsNotNull(mission);
+            Assert.AreEqual(8, mission.TotalTargets);
+
+            // Verify unified courtyard -> hangar interior NavMesh connectivity
+            NavMeshPath path = new NavMeshPath();
+            bool foundPath = NavMesh.CalculatePath(new Vector3(0f, 0f, -11f), new Vector3(0f, 0f, 32f), NavMesh.AllAreas, path);
+            Assert.IsTrue(foundPath && path.status == NavMeshPathStatus.PathComplete, $"Courtyard-to-hangar interior NavMesh path must be complete (status={path.status}).");
+
+            EnemySoldierAI[] soldiers = Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
+            Assert.AreEqual(8, soldiers.Length);
+
+            // Verify 2x headshot multiplier on first soldier
+            EnemySoldierAI headshotTarget = soldiers[0];
+            float hpBefore = headshotTarget.CurrentHealth;
+            headshotTarget.TakeDamage(new DamageInfo
+            {
+                Amount = 30f,
+                HitPoint = headshotTarget.transform.position + Vector3.up * 1.56f,
+                Type = DamageType.Bullet
+            });
+            Assert.AreEqual(hpBefore - 60f, headshotTarget.CurrentHealth, 0.5f, "Headshot should apply 2x bullet damage.");
+
+            switcher.EquipBySlot(1);
+            yield return null;
+
+            foreach (EnemySoldierAI s in soldiers)
+            {
+                // Move player safely in front of soldier if obscured by hangar wall/crates so raycast hits cleanly
+                CharacterController cc = camCtrl.GetComponent<CharacterController>();
+                cc.enabled = false;
+                camCtrl.transform.position = s.transform.position - s.transform.forward * 4.5f;
+                cc.enabled = true;
+                yield return new WaitForFixedUpdate();
+
+                float timeout = 0f;
+                while (!s.IsDefeated && timeout < 6f)
+                {
+                    if (playerHp.CurrentHealth < 50f) playerHp.ResetHealth();
+                    AimAtWorldPoint(camCtrl, s.transform.position + Vector3.up * 1.15f);
+                    weaponCtrl.TryFirePublic();
+                    timeout += 0.11f;
+                    yield return new WaitForSeconds(0.11f);
+                }
+                Assert.IsTrue(s.IsDefeated, $"Hangar soldier {s.name} should be cleared.");
+            }
+
+            Assert.AreEqual(8, mission.DefeatedTargets);
+            Assert.AreEqual(MissionState.Completed, mission.State);
+
+            // L8 final mission: ResultPanel shows ANA MENÜ and hides SONRAKİ BÖLÜM
+            Assert.IsNull(GameObject.Find("NextLevelButton"), "Level 8 should hide NextLevelButton.");
+            Assert.IsNotNull(GameObject.Find("MainMenuButton"), "Level 8 result panel must expose MainMenuButton.");
+        }
+
+        [UnityTest]
+        public IEnumerator MainMenu_Has8LevelCards_AllBuildScenesExistAndMatch()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("MainMenu", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+
+            string[] expectedScenes =
+            {
+                "Level01_MineAmbush",
+                "Level02_RpgConvoy",
+                "Level03_DroneDefense",
+                "Level04_HelicopterDown",
+                "Level05_BixiAntiAir",
+                "Level06_ConvoyInfantry",
+                "Level07_CombinedArms",
+                "Level08_HangarRaid"
+            };
+
+            for (int i = 0; i < expectedScenes.Length; i++)
+            {
+                GameObject btnGo = GameObject.Find($"LevelButton_{i + 1:00}");
+                Assert.IsNotNull(btnGo, $"MainMenu button LevelButton_{i + 1:00} missing.");
+                Button btn = btnGo.GetComponent<Button>();
+                Assert.IsNotNull(btn);
+                Assert.IsTrue(btn.interactable, $"LevelButton_{i + 1:00} for {expectedScenes[i]} must be interactable.");
+                Assert.IsTrue(Application.CanStreamedLevelBeLoaded(expectedScenes[i]), $"Build settings must include {expectedScenes[i]}.");
+            }
+        }
+
+        private static void AimAtWorldPoint(CameraModeController camCtrl, Vector3 worldPoint)
+        {
+            Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;
+            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+            float pitch = -Mathf.Asin(Mathf.Clamp(dir.y, -0.99f, 0.99f)) * Mathf.Rad2Deg;
+            camCtrl.SetRotation(yaw, pitch);
+        }
+
+        private static void AimWithLead(CameraModeController camCtrl, Vector3 targetPos, Vector3 targetVelocity, float projectileSpeed, float gravityDrop)
+        {
+            float dist = Vector3.Distance(camCtrl.CameraPivot.position, targetPos);
+            float t = dist / Mathf.Max(1f, projectileSpeed);
+            Vector3 predicted = targetPos + targetVelocity * t + Vector3.up * (0.5f * gravityDrop * t * t);
+            AimAtWorldPoint(camCtrl, predicted);
+        }
+    }
+}

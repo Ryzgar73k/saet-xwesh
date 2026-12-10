@@ -12,6 +12,7 @@ namespace MobileTacticalFPS.Combat
 
         public float MaxHealth => maxHealth;
         public float CurrentHealth => _currentHealth;
+        public float HealthNormalized => maxHealth > 0f ? Mathf.Clamp01(_currentHealth / maxHealth) : 0f;
         public bool IsDead { get; private set; }
 
         public event Action<DamageInfo, float> OnDamaged;

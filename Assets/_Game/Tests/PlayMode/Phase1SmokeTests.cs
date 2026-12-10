@@ -109,7 +109,7 @@ namespace MobileTacticalFPS.Tests
 
             camCtrl.AddRecoil(1.5f, 0.2f);
             camCtrl.AddExplosionShake(0.15f, 0.2f);
-            yield return null;
+            yield return new WaitForSeconds(0.25f);
 
             // 5. Weapon fire -> IDamageable hit + Weapon switch
             WeaponSwitcher switcher = Object.FindAnyObjectByType<WeaponSwitcher>();
@@ -127,12 +127,10 @@ namespace MobileTacticalFPS.Tests
 
             // Aim camera center straight at Target_02_Cylinder
             Vector3 toTarget = (targetCylinder.transform.position - camCtrl.CameraPivot.position).normalized;
-            float pitchToTarget = -Mathf.Asin(toTarget.y) * Mathf.Rad2Deg;
-            camCtrl.ActiveCamera.transform.LookAt(targetCylinder.transform.position);
-            // Align player transform yaw so raycast hits directly
-            Vector3 flatForward = new Vector3(toTarget.x, 0f, toTarget.z).normalized;
-            motor.transform.rotation = Quaternion.LookRotation(flatForward, Vector3.up);
-            camCtrl.CameraPivot.localRotation = Quaternion.Euler(pitchToTarget, 0f, 0f);
+            float yawToTarget = Mathf.Atan2(toTarget.x, toTarget.z) * Mathf.Rad2Deg;
+            float pitchToTarget = -Mathf.Asin(Mathf.Clamp(toTarget.y, -0.99f, 0.99f)) * Mathf.Rad2Deg;
+            camCtrl.SetRotation(yawToTarget, pitchToTarget);
+            yield return null;
 
             bool fired = weaponCtrl.TryFirePublic();
             Assert.IsTrue(fired, "AK-74 should fire.");

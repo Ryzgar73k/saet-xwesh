@@ -392,6 +392,7 @@ GameObject:
   - component: {fileID: 2324297828752226203}
   - component: {fileID: 5441339593661103823}
   - component: {fileID: 4762853912828733841}
+  - component: {fileID: 5491136935104102684}
   m_Layer: 0
   m_Name: Player
   m_TagString: Player
@@ -592,6 +593,19 @@ MonoBehaviour:
   sprintBobFreq: 12
   bobAmplitude: 0.012
   proceduralSmooth: 14
+--- !u!114 &5491136935104102684
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3534550110078537295}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9f0b13557d6c82f488e0a28fe05e58c1, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Combat.HealthComponent
+  maxHealth: 100
 --- !u!1 &4884680923137589244
 GameObject:
   m_ObjectHideFlags: 0

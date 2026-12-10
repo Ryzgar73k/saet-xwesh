@@ -52,3 +52,4 @@ MonoBehaviour:
   minePlantClip: {fileID: 8300000, guid: 73a92dd9fe628b14f9d9255ba5941914, type: 3}
   mineBeepClip: {fileID: 8300000, guid: 2e04a90312d4ec048a1065d186af567b, type: 3}
   hmgShotClip: {fileID: 8300000, guid: 9a81c64f4a75bce4eba0496c07be5854, type: 3}
+  playerHitClip: {fileID: 8300000, guid: bbc8c0b2812449245aeaba288148758a, type: 3}

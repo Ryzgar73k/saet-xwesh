@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using MobileTacticalFPS.Audio;
+using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Input;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.Weapons;
@@ -33,6 +35,8 @@ namespace MobileTacticalFPS.Mission
         [SerializeField] private CombinedPlayerInputSource inputSource;
         [SerializeField] private WeaponController weaponController;
         [SerializeField] private MinePlantingController mineController;
+        [SerializeField] private PlayerMotor playerMotor;
+        [SerializeField] private HealthComponent playerHealth;
 
         private readonly List<IMissionTarget> _targets = new List<IMissionTarget>();
         private float _resourcesExhaustedAt = -1f;
@@ -56,6 +60,8 @@ namespace MobileTacticalFPS.Mission
             if (!inputSource) inputSource = FindAnyObjectByType<CombinedPlayerInputSource>();
             if (!weaponController) weaponController = FindAnyObjectByType<WeaponController>();
             if (!mineController) mineController = FindAnyObjectByType<MinePlantingController>();
+            if (!playerMotor) playerMotor = FindAnyObjectByType<PlayerMotor>();
+            if (!playerHealth && playerMotor) playerHealth = playerMotor.GetComponent<HealthComponent>();
 
             if (levelConfig && cameraController)
             {
@@ -69,11 +75,23 @@ namespace MobileTacticalFPS.Mission
         private void OnEnable()
         {
             SubscribeTargets(true);
+            if (playerHealth)
+            {
+                playerHealth.OnDamaged -= HandlePlayerDamaged;
+                playerHealth.OnDied -= HandlePlayerDied;
+                playerHealth.OnDamaged += HandlePlayerDamaged;
+                playerHealth.OnDied += HandlePlayerDied;
+            }
         }
 
         private void OnDisable()
         {
             SubscribeTargets(false);
+            if (playerHealth)
+            {
+                playerHealth.OnDamaged -= HandlePlayerDamaged;
+                playerHealth.OnDied -= HandlePlayerDied;
+            }
         }
 
         private void Start()
@@ -182,11 +200,11 @@ namespace MobileTacticalFPS.Mission
             bool hasAntiArmorAmmo = weaponController && weaponController.GetTotalLimitedAntiArmorAmmo() > 0;
             bool hasFlyingRockets = RocketProjectile.ActiveCount > 0;
 
-            bool hasAirTargetsWithBulletOption = HasAliveAirTarget() &&
+            bool hasBulletOptionForRemaining = HasBulletDamageableRemaining() &&
                 ((weaponController && weaponController.HasInfiniteHitscanWeapon()) ||
                  FindAnyObjectByType<EmplacementWeapon>() != null);
 
-            bool usesLimitedGear = !hasAirTargetsWithBulletOption &&
+            bool usesLimitedGear = !hasBulletOptionForRemaining &&
                                    ((mineController && mineController.StartingMines > 0) ||
                                     (weaponController && weaponController.HasLimitedAntiArmorWeapon()));
 
@@ -208,14 +226,20 @@ namespace MobileTacticalFPS.Mission
             }
         }
 
-        private bool HasAliveAirTarget()
+        private bool HasBulletDamageableRemaining()
         {
+            bool anyRemaining = false;
             foreach (IMissionTarget target in _targets)
             {
-                if (target is MobileTacticalFPS.Gameplay.AirTarget && !target.IsDefeated && !target.HasEscaped)
-                    return true;
+                if (target == null || target.IsDefeated || target.HasEscaped)
+                    continue;
+
+                anyRemaining = true;
+                // Ground armored vehicles require mines/rockets unless only air/infantry remain
+                if (target is FpsGame.Gameplay.ConvoyVehicle)
+                    return false;
             }
-            return false;
+            return anyRemaining;
         }
 
         private bool HasAnyAntiArmorOrMineCapability()
@@ -245,6 +269,31 @@ namespace MobileTacticalFPS.Mission
             MissionStateChanged?.Invoke(State, FailureReason);
         }
 
+        private void HandlePlayerDamaged(DamageInfo info, float remainingHp)
+        {
+            if (cameraController)
+                cameraController.AddExplosionShake(0.14f, 0.18f);
+
+            if (AudioManager.Instance && AudioManager.Instance.PlayerHitClip)
+                AudioManager.Instance.PlayUi(AudioManager.Instance.PlayerHitClip, 0.55f);
+        }
+
+        private void HandlePlayerDied(DamageInfo fatalInfo)
+        {
+            if (State != MissionState.InProgress)
+                return;
+
+            if (EmplacementWeapon.ActiveMounted)
+                EmplacementWeapon.ActiveMounted.Dismount();
+
+            if (playerMotor)
+                playerMotor.SetMovementLocked(true);
+            if (weaponController)
+                weaponController.SetExternalLock(true);
+
+            SetState(MissionState.Failed, "ETKİSİZ HALE GETİRİLDİN");
+        }
+
         public void RestartLevel()
         {
             Scene active = SceneManager.GetActiveScene();
@@ -261,6 +310,20 @@ namespace MobileTacticalFPS.Mission
             }
 
             RestartLevel();
+        }
+
+        public void LoadMainMenu()
+        {
+            if (inputSource)
+                inputSource.SetCursorLocked(false);
+            else
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+
+            if (Application.CanStreamedLevelBeLoaded("MainMenu"))
+                SceneManager.LoadScene("MainMenu");
         }
     }
 }

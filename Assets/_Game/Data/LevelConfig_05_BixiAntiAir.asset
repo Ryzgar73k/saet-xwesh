@@ -15,7 +15,7 @@ MonoBehaviour:
   levelId: level_05
   displayTitle: 'LEVEL 5: BIXI HAVA SAVUNMA'
   sceneName: Level05_BixiAntiAir
-  nextSceneName: 
+  nextSceneName: Level06_ConvoyInfantry
   cameraPolicy: 2
   startingCameraMode: 0
   startingWeapons:

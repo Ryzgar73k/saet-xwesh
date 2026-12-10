@@ -9,7 +9,8 @@
         "Unity.TextMeshPro",
         "UnityEngine.UI",
         "Unity.Splines",
-        "Unity.Mathematics"
+        "Unity.Mathematics",
+        "Unity.AI.Navigation"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

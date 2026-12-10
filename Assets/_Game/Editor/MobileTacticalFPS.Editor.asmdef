@@ -8,7 +8,9 @@
         "Unity.RenderPipelines.Universal.Runtime",
         "UnityEngine.UI",
         "Unity.Splines",
-        "Unity.Mathematics"
+        "Unity.Mathematics",
+        "Unity.AI.Navigation",
+        "Unity.ProBuilder"
     ],
     "includePlatforms": [
         "Editor"

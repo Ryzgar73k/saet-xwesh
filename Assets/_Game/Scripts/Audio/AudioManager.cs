@@ -22,6 +22,7 @@ namespace MobileTacticalFPS.Audio
         [SerializeField] private AudioClip minePlantClip;
         [SerializeField] private AudioClip mineBeepClip;
         [SerializeField] private AudioClip hmgShotClip;
+        [SerializeField] private AudioClip playerHitClip;
 
         private readonly List<AudioSource> _pool = new List<AudioSource>();
         private int _nextIndex;
@@ -35,6 +36,7 @@ namespace MobileTacticalFPS.Audio
         public AudioClip MinePlantClip => minePlantClip;
         public AudioClip MineBeepClip => mineBeepClip;
         public AudioClip HmgShotClip => hmgShotClip;
+        public AudioClip PlayerHitClip => playerHitClip;
 
         private void Awake()
         {

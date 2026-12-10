@@ -2,6 +2,7 @@ using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Weapons;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace MobileTacticalFPS.UI
 {
@@ -28,6 +29,8 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private TMP_Text resultReasonText;
         [SerializeField] private UnityEngine.UI.Button restartButton;
         [SerializeField] private UnityEngine.UI.Button nextLevelButton;
+        [SerializeField] private UnityEngine.UI.Button mainMenuButton;
+        [SerializeField] private UnityEngine.UI.Button topMenuButton;
 
         [Header("Emplacement Bar (Optional)")]
         [SerializeField] private GameObject heatBarRoot;
@@ -53,6 +56,10 @@ namespace MobileTacticalFPS.UI
                 restartButton.onClick.AddListener(OnRestartClicked);
             if (nextLevelButton)
                 nextLevelButton.onClick.AddListener(OnNextLevelClicked);
+            if (mainMenuButton)
+                mainMenuButton.onClick.AddListener(OnMainMenuClicked);
+            if (topMenuButton)
+                topMenuButton.onClick.AddListener(OnMainMenuClicked);
         }
 
         private void OnEnable()
@@ -101,6 +108,12 @@ namespace MobileTacticalFPS.UI
         private void Update()
         {
             RefreshEmplacementStatus();
+
+            Keyboard kb = Keyboard.current;
+            if (kb != null && (kb.mKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame))
+            {
+                OnMainMenuClicked();
+            }
         }
 
         private void RefreshEmplacementStatus()
@@ -249,6 +262,11 @@ namespace MobileTacticalFPS.UI
         private void OnNextLevelClicked()
         {
             missionManager?.LoadNextLevel();
+        }
+
+        private void OnMainMenuClicked()
+        {
+            missionManager?.LoadMainMenu();
         }
     }
 }

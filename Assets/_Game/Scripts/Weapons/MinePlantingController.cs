@@ -224,7 +224,7 @@ namespace MobileTacticalFPS.Weapons
             HashSet<Rigidbody> pushed = new HashSet<Rigidbody>();
             foreach (Collider col in hits)
             {
-                if (!col)
+                if (!col || col.transform.IsChildOf(transform))
                     continue;
 
                 IDamageable dmgTarget = col.GetComponentInParent<IDamageable>();

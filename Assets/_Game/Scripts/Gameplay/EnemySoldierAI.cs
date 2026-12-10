@@ -1,0 +1,567 @@
+using System;
+using System.Collections;
+using MobileTacticalFPS.Audio;
+using MobileTacticalFPS.Combat;
+using MobileTacticalFPS.Mission;
+using MobileTacticalFPS.Player;
+using UnityEngine;
+using UnityEngine.AI;
+
+namespace MobileTacticalFPS.Gameplay
+{
+    public enum EnemySoldierState
+    {
+        PatrolGuard = 0,
+        AlertAdvance = 1,
+        Attack = 2,
+        Dead = 3
+    }
+
+    /// <summary>
+    /// Mobile-friendly 4-state NavMesh infantry AI (PatrolGuard, AlertAdvance, Attack, Dead).
+    /// Performs line-of-sight raycasts (blocks shooting through cover/walls), controlled 2-3 round bursts
+    /// with tracer feedback, 2x headshot multiplier, and modular limb animation without heavy rigs.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class EnemySoldierAI : MonoBehaviour, IDamageable, IMissionTarget
+    {
+        [Header("Identity & Health")]
+        [SerializeField] private string targetDisplayName = "Düşman Asker";
+        [SerializeField, Min(1f)] private float maxHealth = 90f;
+        [SerializeField, Min(1f)] private float headshotMultiplier = 2f;
+        [SerializeField] private float headshotLocalY = 1.38f;
+
+        [Header("Perception & Combat")]
+        [SerializeField, Min(4f)] private float detectionRange = 40f;
+        [SerializeField, Range(30f, 360f)] private float fieldOfView = 150f;
+        [SerializeField, Min(1f)] private float proximityAlertRadius = 9f;
+        [SerializeField, Min(3f)] private float preferredAttackRange = 22f;
+        [SerializeField, Min(0.1f)] private float losCheckInterval = 0.2f;
+        [SerializeField, Min(0.1f)] private float pathUpdateInterval = 0.35f;
+        [SerializeField] private LayerMask sightAndShotMask = ~0;
+
+        [Header("Burst Fire (Mobile Balanced)")]
+        [SerializeField, Min(0f)] private float firstShotReactionDelay = 0.45f;
+        [SerializeField, Min(1)] private int shotsPerBurst = 3;
+        [SerializeField, Min(0.05f)] private float timeBetweenBurstShots = 0.14f;
+        [SerializeField, Min(0.2f)] private float burstCooldown = 1.35f;
+        [SerializeField, Min(1f)] private float damagePerShot = 7f;
+        [SerializeField, Min(0f)] private float shotSpreadDegrees = 3.8f;
+
+        [Header("Patrol")]
+        [SerializeField] private Transform[] patrolWaypoints;
+        [SerializeField, Min(0f)] private float waypointWaitSeconds = 1.2f;
+
+        [Header("Modular Rig & VFX")]
+        [SerializeField] private Transform visualRoot;
+        [SerializeField] private Transform eyePoint;
+        [SerializeField] private Transform muzzlePoint;
+        [SerializeField] private Transform leftArmPivot;
+        [SerializeField] private Transform rightArmPivot;
+        [SerializeField] private Transform leftLegPivot;
+        [SerializeField] private Transform rightLegPivot;
+        [SerializeField] private GameObject muzzleFlashPrefab;
+
+        private NavMeshAgent _agent;
+        private HealthComponent _playerHealth;
+        private Transform _playerTransform;
+        private LineRenderer _tracerLine;
+        private Material _tracerMat;
+        private Coroutine _tracerRoutine;
+
+        private float _currentHealth;
+        private float _nextLosCheckTime;
+        private float _nextPathUpdateTime;
+        private float _stateTimer;
+        private float _nextBurstTime;
+        private int _burstShotsRemaining;
+        private float _nextBurstShotTime;
+        private int _patrolIndex;
+        private float _patrolWaitTimer;
+        private float _walkCycle;
+        private bool _hasLineOfSight;
+        private bool _alerted;
+        private Vector3 _lastKnownPlayerPos;
+        private float _deathAnimProgress = 1f;
+        private bool _isCollapsing;
+
+        public string TargetDisplayName => targetDisplayName;
+        public EnemySoldierState CurrentState { get; private set; } = EnemySoldierState.PatrolGuard;
+        public float CurrentHealth => _currentHealth;
+        public float MaxHealth => maxHealth;
+        public bool IsDefeated => CurrentState == EnemySoldierState.Dead;
+        public bool HasEscaped => false;
+        public bool HasLineOfSight => _hasLineOfSight;
+        public int PatrolWaypointCount => patrolWaypoints != null ? patrolWaypoints.Length : 0;
+
+        public event Action<IMissionTarget> TargetDefeated;
+        public event Action<IMissionTarget> TargetEscaped;
+        public event Action<DamageInfo> Damaged;
+
+        private void Awake()
+        {
+            _currentHealth = maxHealth;
+            _agent = GetComponent<NavMeshAgent>();
+            if (!visualRoot) visualRoot = transform.Find("VisualRoot") ?? transform;
+            if (!eyePoint) eyePoint = transform.Find("VisualRoot/HeadPivot") ?? transform;
+            if (!muzzlePoint) muzzlePoint = transform.Find("VisualRoot/RightArmPivot/WeaponMuzzle") ?? transform;
+
+            CreateTracerLine();
+        }
+
+        private void Start()
+        {
+            ResolvePlayer();
+            if (patrolWaypoints != null && patrolWaypoints.Length > 0 && _agent && _agent.enabled && _agent.isOnNavMesh)
+            {
+                _agent.SetDestination(patrolWaypoints[0].position);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_tracerMat)
+                Destroy(_tracerMat);
+        }
+
+        private void Update()
+        {
+            if (CurrentState == EnemySoldierState.Dead)
+            {
+                UpdateDeathCollapse(Time.deltaTime);
+                return;
+            }
+
+            ResolvePlayer();
+            if (!_playerTransform || (_playerHealth && _playerHealth.IsDead))
+            {
+                SetState(EnemySoldierState.PatrolGuard);
+                UpdatePatrol(Time.deltaTime);
+                UpdateProceduralLimbs(Time.deltaTime, aiming: false);
+                return;
+            }
+
+            if (Time.time >= _nextLosCheckTime)
+            {
+                _nextLosCheckTime = Time.time + losCheckInterval;
+                EvaluatePerception();
+            }
+
+            switch (CurrentState)
+            {
+                case EnemySoldierState.PatrolGuard:
+                    UpdatePatrol(Time.deltaTime);
+                    UpdateProceduralLimbs(Time.deltaTime, aiming: false);
+                    break;
+                case EnemySoldierState.AlertAdvance:
+                    UpdateAdvance(Time.deltaTime);
+                    UpdateProceduralLimbs(Time.deltaTime, aiming: _hasLineOfSight);
+                    break;
+                case EnemySoldierState.Attack:
+                    UpdateAttack(Time.deltaTime);
+                    UpdateProceduralLimbs(Time.deltaTime, aiming: true);
+                    break;
+            }
+        }
+
+        public void SetPatrolWaypoints(Transform[] waypoints)
+        {
+            patrolWaypoints = waypoints;
+            _patrolIndex = 0;
+            if (CurrentState == EnemySoldierState.PatrolGuard && _agent && _agent.enabled && _agent.isOnNavMesh && waypoints != null && waypoints.Length > 0)
+            {
+                _agent.SetDestination(waypoints[0].position);
+            }
+        }
+
+        public void TriggerAlert(Vector3 threatPosition)
+        {
+            if (IsDefeated)
+                return;
+
+            _alerted = true;
+            _lastKnownPlayerPos = threatPosition;
+            if (CurrentState == EnemySoldierState.PatrolGuard)
+                SetState(EnemySoldierState.AlertAdvance);
+        }
+
+        public void TakeDamage(DamageInfo info)
+        {
+            if (IsDefeated || info.Amount <= 0f)
+                return;
+
+            float mult = 1f;
+            if (info.Type == DamageType.Bullet)
+            {
+                Vector3 localHit = transform.InverseTransformPoint(info.HitPoint);
+                if (localHit.y >= headshotLocalY)
+                    mult = headshotMultiplier;
+            }
+
+            _currentHealth = Mathf.Max(0f, _currentHealth - info.Amount * mult);
+            Damaged?.Invoke(info);
+
+            if (_currentHealth <= 0f)
+            {
+                Die();
+                return;
+            }
+
+            // Aggro onto attacker even from outside initial FOV
+            ResolvePlayer();
+            if (_playerTransform)
+                TriggerAlert(_playerTransform.position);
+            else if (info.Source)
+                TriggerAlert(info.Source.transform.position);
+        }
+
+        private void Die()
+        {
+            if (IsDefeated)
+                return;
+
+            CurrentState = EnemySoldierState.Dead;
+            _hasLineOfSight = false;
+            _burstShotsRemaining = 0;
+
+            if (_agent)
+            {
+                if (_agent.enabled && _agent.isOnNavMesh)
+                {
+                    _agent.isStopped = true;
+                    _agent.ResetPath();
+                }
+                _agent.enabled = false;
+            }
+
+            foreach (Collider col in GetComponentsInChildren<Collider>(true))
+                col.enabled = false;
+
+            _isCollapsing = true;
+            _deathAnimProgress = 0f;
+
+            TargetDefeated?.Invoke(this);
+        }
+
+        private void EvaluatePerception()
+        {
+            Vector3 playerEye = GetPlayerTargetPoint();
+            Vector3 origin = eyePoint ? eyePoint.position : (transform.position + Vector3.up * 1.55f);
+            Vector3 toPlayer = playerEye - origin;
+            float dist = toPlayer.magnitude;
+
+            if (dist > detectionRange)
+            {
+                _hasLineOfSight = false;
+                return;
+            }
+
+            Vector3 flatToPlayer = new Vector3(toPlayer.x, 0f, toPlayer.z);
+            float angle = flatToPlayer.sqrMagnitude > 0.01f
+                ? Vector3.Angle(transform.forward, flatToPlayer.normalized)
+                : 0f;
+
+            bool withinConeOrAlert = _alerted || dist <= proximityAlertRadius || angle <= fieldOfView * 0.5f;
+            if (!withinConeOrAlert)
+            {
+                _hasLineOfSight = false;
+                return;
+            }
+
+            _hasLineOfSight = HasClearRayToPlayer(origin, toPlayer.normalized, dist);
+            if (_hasLineOfSight)
+            {
+                _alerted = true;
+                _lastKnownPlayerPos = _playerTransform.position;
+
+                if (dist <= preferredAttackRange)
+                    SetState(EnemySoldierState.Attack);
+                else
+                    SetState(EnemySoldierState.AlertAdvance);
+            }
+            else if (_alerted && CurrentState == EnemySoldierState.Attack)
+            {
+                SetState(EnemySoldierState.AlertAdvance);
+            }
+        }
+
+        private bool HasClearRayToPlayer(Vector3 origin, Vector3 dir, float distance)
+        {
+            RaycastHit[] hits = Physics.RaycastAll(origin, dir, distance, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+            foreach (RaycastHit hit in hits)
+            {
+                if (!hit.collider)
+                    continue;
+                if (hit.collider.transform.IsChildOf(transform))
+                    continue;
+                if (_playerTransform && hit.collider.transform.IsChildOf(_playerTransform))
+                    return true;
+
+                // Blocked by solid world geometry, barricade, or vehicle
+                return false;
+            }
+
+            return true;
+        }
+
+        private void UpdatePatrol(float dt)
+        {
+            if (patrolWaypoints == null || patrolWaypoints.Length == 0 || !_agent || !_agent.enabled || !_agent.isOnNavMesh)
+                return;
+
+            if (!_agent.pathPending && _agent.remainingDistance <= Mathf.Max(0.4f, _agent.stoppingDistance + 0.25f))
+            {
+                _patrolWaitTimer += dt;
+                if (_patrolWaitTimer >= waypointWaitSeconds)
+                {
+                    _patrolWaitTimer = 0f;
+                    _patrolIndex = (_patrolIndex + 1) % patrolWaypoints.Length;
+                    if (patrolWaypoints[_patrolIndex])
+                        _agent.SetDestination(patrolWaypoints[_patrolIndex].position);
+                }
+            }
+        }
+
+        private void UpdateAdvance(float dt)
+        {
+            if (!_agent || !_agent.enabled || !_agent.isOnNavMesh)
+                return;
+
+            if (_agent.isStopped)
+                _agent.isStopped = false;
+
+            if (Time.time >= _nextPathUpdateTime)
+            {
+                _nextPathUpdateTime = Time.time + pathUpdateInterval;
+                Vector3 goal = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
+                _agent.SetDestination(goal);
+            }
+
+            FacePoint(_lastKnownPlayerPos, dt, 6f);
+        }
+
+        private void UpdateAttack(float dt)
+        {
+            if (_agent && _agent.enabled && _agent.isOnNavMesh && !_agent.isStopped)
+            {
+                _agent.isStopped = true;
+            }
+
+            Vector3 targetPos = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
+            FacePoint(targetPos, dt, 9f);
+
+            if (!_hasLineOfSight)
+                return;
+
+            if (Time.time < _stateTimer)
+                return;
+
+            if (_burstShotsRemaining <= 0)
+            {
+                if (Time.time >= _nextBurstTime)
+                {
+                    _burstShotsRemaining = shotsPerBurst;
+                    _nextBurstShotTime = Time.time;
+                }
+                return;
+            }
+
+            if (Time.time >= _nextBurstShotTime)
+            {
+                FireAtPlayer();
+                _burstShotsRemaining--;
+                if (_burstShotsRemaining > 0)
+                    _nextBurstShotTime = Time.time + timeBetweenBurstShots;
+                else
+                    _nextBurstTime = Time.time + burstCooldown + UnityEngine.Random.Range(0f, 0.35f);
+            }
+        }
+
+        private void FireAtPlayer()
+        {
+            if (!_playerTransform || (_playerHealth && _playerHealth.IsDead))
+                return;
+
+            Vector3 origin = muzzlePoint ? muzzlePoint.position : (transform.position + Vector3.up * 1.4f);
+            Vector3 playerTarget = GetPlayerTargetPoint();
+            Vector3 baseDir = (playerTarget - origin).normalized;
+
+            float sx = UnityEngine.Random.Range(-shotSpreadDegrees, shotSpreadDegrees);
+            float sy = UnityEngine.Random.Range(-shotSpreadDegrees, shotSpreadDegrees);
+            Vector3 shotDir = (Quaternion.Euler(sx, sy, 0f) * baseDir).normalized;
+
+            float maxDist = detectionRange + 15f;
+            Vector3 tracerEnd = origin + shotDir * maxDist;
+
+            RaycastHit[] hits = Physics.RaycastAll(origin, shotDir, maxDist, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+            foreach (RaycastHit hit in hits)
+            {
+                if (!hit.collider || hit.collider.transform.IsChildOf(transform))
+                    continue;
+
+                tracerEnd = hit.point;
+                if (_playerTransform && hit.collider.transform.IsChildOf(_playerTransform))
+                {
+                    if (_playerHealth)
+                    {
+                        _playerHealth.TakeDamage(new DamageInfo
+                        {
+                            Amount = damagePerShot,
+                            HitPoint = hit.point,
+                            HitNormal = hit.normal,
+                            Direction = shotDir,
+                            Source = gameObject,
+                            Type = DamageType.Bullet
+                        });
+                    }
+                }
+                break;
+            }
+
+            if (muzzleFlashPrefab && muzzlePoint)
+                Instantiate(muzzleFlashPrefab, origin, muzzlePoint.rotation);
+
+            if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
+                AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip, origin, 0.48f, 0.08f, 0.88f);
+
+            ShowTracer(origin, tracerEnd);
+        }
+
+        private void SetState(EnemySoldierState next)
+        {
+            if (CurrentState == next || CurrentState == EnemySoldierState.Dead)
+                return;
+
+            CurrentState = next;
+            if (next == EnemySoldierState.Attack)
+            {
+                _stateTimer = Time.time + firstShotReactionDelay;
+                _burstShotsRemaining = 0;
+                _nextBurstTime = Time.time;
+            }
+        }
+
+        private void UpdateProceduralLimbs(float dt, bool aiming)
+        {
+            float speed = (_agent && _agent.enabled) ? _agent.velocity.magnitude : 0f;
+            float swing = 0f;
+            if (speed > 0.15f)
+            {
+                _walkCycle += dt * Mathf.Max(4f, speed * 2.4f);
+                swing = Mathf.Sin(_walkCycle) * 28f;
+            }
+            else
+            {
+                _walkCycle = 0f;
+            }
+
+            if (leftLegPivot) leftLegPivot.localRotation = Quaternion.Euler(swing, 0f, 0f);
+            if (rightLegPivot) rightLegPivot.localRotation = Quaternion.Euler(-swing, 0f, 0f);
+
+            if (aiming)
+            {
+                if (rightArmPivot) rightArmPivot.localRotation = Quaternion.Slerp(rightArmPivot.localRotation, Quaternion.Euler(-74f, 0f, 0f), dt * 10f);
+                if (leftArmPivot) leftArmPivot.localRotation = Quaternion.Slerp(leftArmPivot.localRotation, Quaternion.Euler(-58f, 22f, 0f), dt * 10f);
+            }
+            else
+            {
+                if (rightArmPivot) rightArmPivot.localRotation = Quaternion.Slerp(rightArmPivot.localRotation, Quaternion.Euler(-swing * 0.55f, 0f, 0f), dt * 8f);
+                if (leftArmPivot) leftArmPivot.localRotation = Quaternion.Slerp(leftArmPivot.localRotation, Quaternion.Euler(swing * 0.55f, 0f, 0f), dt * 8f);
+            }
+        }
+
+        private void UpdateDeathCollapse(float dt)
+        {
+            if (!_isCollapsing || !visualRoot)
+                return;
+
+            _deathAnimProgress = Mathf.Min(1f, _deathAnimProgress + dt / 0.36f);
+            float ease = 1f - Mathf.Pow(1f - _deathAnimProgress, 3f);
+            visualRoot.localRotation = Quaternion.Euler(86f * ease, 0f, 0f);
+            visualRoot.localPosition = new Vector3(0f, Mathf.Lerp(0f, 0.14f, ease), 0f);
+
+            if (_deathAnimProgress >= 1f)
+                _isCollapsing = false;
+        }
+
+        private void FacePoint(Vector3 point, float dt, float speed)
+        {
+            Vector3 flat = point - transform.position;
+            flat.y = 0f;
+            if (flat.sqrMagnitude < 0.001f)
+                return;
+
+            Quaternion target = Quaternion.LookRotation(flat.normalized, Vector3.up);
+            transform.rotation = Quaternion.Slerp(transform.rotation, target, 1f - Mathf.Exp(-speed * dt));
+        }
+
+        private Vector3 GetPlayerTargetPoint()
+        {
+            return _playerTransform ? _playerTransform.position + Vector3.up * 1.25f : transform.position + transform.forward * 10f;
+        }
+
+        private void ResolvePlayer()
+        {
+            if (!_playerTransform)
+            {
+                PlayerMotor motor = FindAnyObjectByType<PlayerMotor>();
+                if (motor)
+                {
+                    _playerTransform = motor.transform;
+                    _playerHealth = motor.GetComponent<HealthComponent>();
+                }
+            }
+        }
+
+        private void CreateTracerLine()
+        {
+            GameObject go = new GameObject("EnemyTracerLine");
+            go.transform.SetParent(transform, false);
+            _tracerLine = go.AddComponent<LineRenderer>();
+            _tracerLine.enabled = false;
+            _tracerLine.positionCount = 2;
+            _tracerLine.startWidth = 0.03f;
+            _tracerLine.endWidth = 0.015f;
+            _tracerLine.useWorldSpace = true;
+            _tracerLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _tracerLine.receiveShadows = false;
+
+            Shader s = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            if (s)
+            {
+                _tracerMat = new Material(s);
+                Color c = new Color(1f, 0.42f, 0.16f, 0.92f);
+                _tracerMat.color = c;
+                _tracerLine.sharedMaterial = _tracerMat;
+            }
+            _tracerLine.startColor = new Color(1f, 0.72f, 0.2f, 0.95f);
+            _tracerLine.endColor = new Color(1f, 0.28f, 0.12f, 0.25f);
+        }
+
+        private void ShowTracer(Vector3 start, Vector3 end)
+        {
+            if (!_tracerLine)
+                return;
+
+            _tracerLine.SetPosition(0, start);
+            _tracerLine.SetPosition(1, end);
+            _tracerLine.enabled = true;
+
+            if (_tracerRoutine != null)
+                StopCoroutine(_tracerRoutine);
+            _tracerRoutine = StartCoroutine(HideTracerAfterDelay());
+        }
+
+        private IEnumerator HideTracerAfterDelay()
+        {
+            yield return new WaitForSeconds(0.06f);
+            if (_tracerLine)
+                _tracerLine.enabled = false;
+            _tracerRoutine = null;
+        }
+    }
+}
