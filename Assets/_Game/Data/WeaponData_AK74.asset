@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a2240e35a5b7d3d40af6adc8ad3e59ce, type: 3}
+  m_Name: WeaponData_AK74
+  m_EditorClassIdentifier: Assembly-CSharp::MobileTacticalFPS.Weapons.WeaponData
+  weaponId: ak74
+  displayName: AK-74
+  category: 2
+  fireMode: 1
+  fireRate: 10
+  damage: 30
+  range: 180
+  magazineSize: 30
+  reloadDuration: 1.55
+  recoilKick: {x: 1.25, y: 0.45}
+  viewmodelRecoilBack: 0.045
+  viewmodelRecoilUp: 2.5
+  adsPositionOffset: {x: 0, y: -0.145, z: 0.35}
+  adsFov: 52
+  adsSpeed: 14
+  aimAssistProfile:
+    enabled: 0
+    magnetismAngle: 0
+    slowdownRadius: 0
+    strength: 0

@@ -1,0 +1,384 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using FpsGame.Weapons;
+using MobileTacticalFPS.Combat;
+using MobileTacticalFPS.Input;
+using MobileTacticalFPS.Player;
+using UnityEngine;
+
+namespace MobileTacticalFPS.Weapons
+{
+    /// <summary>
+    /// Armless procedural weapon controller: handles hitscan firing, tracer LineRenderer,
+    /// muzzle flash, magazine/reload state, ADS offset & FOV, and look sway / movement bob.
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class WeaponController : MonoBehaviour
+    {
+        [Header("References")]
+        [SerializeField] private MonoBehaviour inputSourceBehaviour;
+        [SerializeField] private WeaponSwitcher weaponSwitcher;
+        [SerializeField] private CameraModeController cameraController;
+        [SerializeField] private PlayerMotor playerMotor;
+        [SerializeField] private Transform tpsMuzzleFallback;
+
+        [Header("Hitscan & Effects")]
+        [SerializeField] private LayerMask hitMask = ~0;
+        [SerializeField, Min(0.01f)] private float tracerDuration = 0.045f;
+        [SerializeField, Min(0.005f)] private float tracerWidth = 0.018f;
+        [SerializeField] private Color tracerColor = new Color(1f, 0.85f, 0.35f, 0.9f);
+
+        [Header("Procedural Sway & Bob")]
+        [SerializeField] private float swayAmount = 0.003f;
+        [SerializeField] private float maxSwayOffset = 0.035f;
+        [SerializeField] private float walkBobFreq = 8f;
+        [SerializeField] private float sprintBobFreq = 12f;
+        [SerializeField] private float bobAmplitude = 0.012f;
+        [SerializeField] private float proceduralSmooth = 14f;
+
+        private readonly Dictionary<string, int> _ammoByWeaponId = new Dictionary<string, int>();
+        private IPlayerInputSource _inputSource;
+        private LineRenderer _tracerLine;
+        private Material _tracerMaterial;
+        private Coroutine _tracerRoutine;
+        private Coroutine _reloadRoutine;
+
+        private float _nextFireTime;
+        private float _adsBlend;
+        private float _bobTimer;
+        private Vector3 _recoilPosOffset;
+        private float _recoilPitchOffset;
+        private Vector3 _smoothedSwayBob;
+
+        public bool IsReloading => _reloadRoutine != null;
+        public bool IsAiming { get; private set; }
+        public int CurrentAmmo { get; private set; }
+        public int MagazineSize { get; private set; }
+
+        public event Action<WeaponItem, int, int, bool> WeaponStateChanged;
+        public event Action<DamageInfo> TargetHitConfirmed;
+
+        private void Awake()
+        {
+            if (!weaponSwitcher) weaponSwitcher = GetComponent<WeaponSwitcher>();
+            if (!cameraController) cameraController = GetComponent<CameraModeController>();
+            if (!playerMotor) playerMotor = GetComponent<PlayerMotor>();
+
+            ResolveInputSource();
+            CreateTracerLine();
+        }
+
+        private void OnEnable()
+        {
+            if (weaponSwitcher)
+            {
+                weaponSwitcher.WeaponSwitchStarted += HandleWeaponSwitchStarted;
+                weaponSwitcher.WeaponChanged += HandleWeaponChanged;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (weaponSwitcher)
+            {
+                weaponSwitcher.WeaponSwitchStarted -= HandleWeaponSwitchStarted;
+                weaponSwitcher.WeaponChanged -= HandleWeaponChanged;
+            }
+        }
+
+        private void Start()
+        {
+            if (weaponSwitcher && weaponSwitcher.CurrentWeapon)
+                SyncAmmoForWeapon(weaponSwitcher.CurrentWeapon);
+        }
+
+        private void Update()
+        {
+            if (_inputSource == null)
+                ResolveInputSource();
+
+            WeaponItem current = weaponSwitcher ? weaponSwitcher.CurrentWeapon : null;
+            if (!current || !current.Data)
+                return;
+
+            WeaponData data = current.Data;
+
+            if (_inputSource != null && _inputSource.ReloadPressed && !IsReloading && CurrentAmmo < MagazineSize)
+            {
+                StartReload(current);
+            }
+
+            IsAiming = _inputSource != null && _inputSource.AimHeld && !IsReloading && (!weaponSwitcher || !weaponSwitcher.IsSwitching);
+
+            if (cameraController)
+            {
+                if (IsAiming && cameraController.CurrentMode == CameraViewMode.FirstPerson)
+                    cameraController.SetFovOverride(data.adsFov);
+                else
+                    cameraController.ClearFovOverride();
+            }
+
+            bool wantsFire = data.fireMode == FireMode.FullAuto
+                ? (_inputSource != null && _inputSource.FireHeld)
+                : (_inputSource != null && _inputSource.FirePressed);
+
+            if (wantsFire && !IsReloading && (!weaponSwitcher || !weaponSwitcher.IsSwitching) && Time.time >= _nextFireTime)
+            {
+                if (CurrentAmmo > 0)
+                    FireOnce(current, data);
+                else
+                    StartReload(current);
+            }
+
+            UpdateProceduralViewmodel(current, data, Time.deltaTime);
+        }
+
+        public bool TryFirePublic()
+        {
+            WeaponItem current = weaponSwitcher ? weaponSwitcher.CurrentWeapon : null;
+            if (!current || !current.Data || IsReloading || Time.time < _nextFireTime || CurrentAmmo <= 0)
+                return false;
+
+            FireOnce(current, current.Data);
+            return true;
+        }
+
+        private void FireOnce(WeaponItem item, WeaponData data)
+        {
+            _nextFireTime = Time.time + (1f / Mathf.Max(0.1f, data.fireRate));
+
+            CurrentAmmo = Mathf.Max(0, CurrentAmmo - 1);
+            _ammoByWeaponId[item.WeaponId] = CurrentAmmo;
+
+            // Recoil on viewmodel & camera
+            _recoilPosOffset += new Vector3(0f, 0.006f, -data.viewmodelRecoilBack);
+            _recoilPitchOffset -= data.viewmodelRecoilUp;
+
+            if (cameraController)
+            {
+                float yawJitter = UnityEngine.Random.Range(-data.recoilKick.y, data.recoilKick.y);
+                cameraController.AddRecoil(data.recoilKick.x, yawJitter);
+            }
+
+            // Center-screen hitscan ray
+            Camera cam = cameraController && cameraController.ActiveCamera
+                ? cameraController.ActiveCamera
+                : Camera.main;
+
+            if (cam)
+            {
+                Ray ray = new Ray(cam.transform.position, cam.transform.forward);
+                Vector3 endPoint = ray.origin + ray.direction * data.range;
+
+                RaycastHit[] hits = Physics.RaycastAll(ray, data.range, hitMask, QueryTriggerInteraction.Ignore);
+                Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+                foreach (RaycastHit hit in hits)
+                {
+                    if (!hit.collider || hit.collider.transform.IsChildOf(transform))
+                        continue;
+
+                    endPoint = hit.point;
+                    IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
+                    if (damageable != null)
+                    {
+                        DamageInfo dmg = new DamageInfo
+                        {
+                            Amount = data.damage,
+                            HitPoint = hit.point,
+                            HitNormal = hit.normal,
+                            Direction = ray.direction,
+                            Source = gameObject,
+                            Type = DamageType.Bullet
+                        };
+                        damageable.TakeDamage(dmg);
+                        TargetHitConfirmed?.Invoke(dmg);
+                    }
+                    break;
+                }
+
+                Vector3 tracerStart = ResolveTracerOrigin(item, cam);
+                ShowTracer(tracerStart, endPoint);
+            }
+
+            NotifyWeaponState(item);
+
+            if (CurrentAmmo <= 0)
+                StartReload(item);
+        }
+
+        private Vector3 ResolveTracerOrigin(WeaponItem item, Camera cam)
+        {
+            if (cameraController && cameraController.CurrentMode == CameraViewMode.FirstPerson && item.MuzzlePoint)
+                return item.MuzzlePoint.position;
+
+            if (tpsMuzzleFallback)
+                return tpsMuzzleFallback.position;
+
+            return cam.transform.position + cam.transform.right * 0.18f - cam.transform.up * 0.12f + cam.transform.forward * 0.5f;
+        }
+
+        private void StartReload(WeaponItem item)
+        {
+            if (_reloadRoutine != null || !item || !item.Data)
+                return;
+
+            _reloadRoutine = StartCoroutine(ReloadRoutine(item));
+        }
+
+        private IEnumerator ReloadRoutine(WeaponItem item)
+        {
+            NotifyWeaponState(item);
+            float duration = Mathf.Max(0.2f, item.Data.reloadDuration);
+            yield return new WaitForSeconds(duration);
+
+            MagazineSize = item.Data.magazineSize;
+            CurrentAmmo = MagazineSize;
+            _ammoByWeaponId[item.WeaponId] = CurrentAmmo;
+            _reloadRoutine = null;
+            NotifyWeaponState(item);
+        }
+
+        private void HandleWeaponSwitchStarted(WeaponItem from, WeaponItem to)
+        {
+            if (_reloadRoutine != null)
+            {
+                StopCoroutine(_reloadRoutine);
+                _reloadRoutine = null;
+            }
+        }
+
+        private void HandleWeaponChanged(WeaponItem previous, WeaponItem current)
+        {
+            SyncAmmoForWeapon(current);
+        }
+
+        private void SyncAmmoForWeapon(WeaponItem item)
+        {
+            if (!item || !item.Data)
+            {
+                MagazineSize = 0;
+                CurrentAmmo = 0;
+                NotifyWeaponState(item);
+                return;
+            }
+
+            MagazineSize = item.Data.magazineSize;
+            if (!_ammoByWeaponId.TryGetValue(item.WeaponId, out int stored))
+            {
+                stored = MagazineSize;
+                _ammoByWeaponId[item.WeaponId] = stored;
+            }
+
+            CurrentAmmo = stored;
+            NotifyWeaponState(item);
+        }
+
+        private void UpdateProceduralViewmodel(WeaponItem item, WeaponData data, float deltaTime)
+        {
+            if (weaponSwitcher && weaponSwitcher.IsSwitching)
+                return;
+
+            _adsBlend = Mathf.MoveTowards(_adsBlend, IsAiming ? 1f : 0f, data.adsSpeed * deltaTime);
+
+            Vector2 look = _inputSource != null ? _inputSource.LookDelta : Vector2.zero;
+            float swayScale = Mathf.Lerp(1f, 0.25f, _adsBlend);
+            Vector3 sway = new Vector3(
+                Mathf.Clamp(-look.x * swayAmount * swayScale, -maxSwayOffset, maxSwayOffset),
+                Mathf.Clamp(-look.y * swayAmount * swayScale, -maxSwayOffset, maxSwayOffset),
+                0f);
+
+            Vector3 bob = Vector3.zero;
+            if (playerMotor && playerMotor.IsGrounded && playerMotor.PlanarSpeed > 0.25f)
+            {
+                float freq = playerMotor.IsSprinting ? sprintBobFreq : walkBobFreq;
+                _bobTimer += deltaTime * freq;
+                float amp = bobAmplitude * Mathf.Lerp(1f, 0.2f, _adsBlend);
+                bob = new Vector3(Mathf.Cos(_bobTimer) * amp, -Mathf.Abs(Mathf.Sin(_bobTimer)) * amp, 0f);
+            }
+            else
+            {
+                _bobTimer = 0f;
+            }
+
+            _smoothedSwayBob = Vector3.Lerp(_smoothedSwayBob, sway + bob, 1f - Mathf.Exp(-proceduralSmooth * deltaTime));
+            _recoilPosOffset = Vector3.Lerp(_recoilPosOffset, Vector3.zero, 1f - Mathf.Exp(-14f * deltaTime));
+            _recoilPitchOffset = Mathf.Lerp(_recoilPitchOffset, 0f, 1f - Mathf.Exp(-14f * deltaTime));
+
+            Vector3 basePos = Vector3.Lerp(item.EquipLocalPosition, data.adsPositionOffset, _adsBlend);
+            Vector3 reloadDrop = IsReloading ? new Vector3(0f, -0.14f, -0.04f) : Vector3.zero;
+            Quaternion reloadTilt = IsReloading ? Quaternion.Euler(22f, -15f, 12f) : Quaternion.identity;
+
+            item.transform.localPosition = basePos + _smoothedSwayBob + _recoilPosOffset + reloadDrop;
+            item.transform.localRotation = item.EquipLocalRotation * Quaternion.Euler(_recoilPitchOffset, 0f, 0f) * reloadTilt;
+        }
+
+        private void CreateTracerLine()
+        {
+            GameObject go = new GameObject("BulletTracer");
+            go.transform.SetParent(transform, false);
+            _tracerLine = go.AddComponent<LineRenderer>();
+            _tracerLine.positionCount = 2;
+            _tracerLine.startWidth = tracerWidth;
+            _tracerLine.endWidth = tracerWidth * 0.4f;
+            _tracerLine.useWorldSpace = true;
+            _tracerLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _tracerLine.receiveShadows = false;
+            _tracerLine.enabled = false;
+
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            if (shader)
+            {
+                _tracerMaterial = new Material(shader);
+                if (_tracerMaterial.HasProperty("_BaseColor"))
+                    _tracerMaterial.SetColor("_BaseColor", tracerColor);
+                if (_tracerMaterial.HasProperty("_Color"))
+                    _tracerMaterial.SetColor("_Color", tracerColor);
+                _tracerLine.sharedMaterial = _tracerMaterial;
+            }
+        }
+
+        private void ShowTracer(Vector3 start, Vector3 end)
+        {
+            if (!_tracerLine)
+                return;
+
+            if (_tracerRoutine != null)
+                StopCoroutine(_tracerRoutine);
+            _tracerRoutine = StartCoroutine(TracerRoutine(start, end));
+        }
+
+        private IEnumerator TracerRoutine(Vector3 start, Vector3 end)
+        {
+            _tracerLine.SetPosition(0, start);
+            _tracerLine.SetPosition(1, end);
+            _tracerLine.enabled = true;
+            yield return new WaitForSeconds(tracerDuration);
+            _tracerLine.enabled = false;
+            _tracerRoutine = null;
+        }
+
+        private void ResolveInputSource()
+        {
+            if (inputSourceBehaviour is IPlayerInputSource assigned)
+            {
+                _inputSource = assigned;
+                return;
+            }
+
+            _inputSource = GetComponent<IPlayerInputSource>();
+        }
+
+        private void NotifyWeaponState(WeaponItem item)
+        {
+            WeaponStateChanged?.Invoke(item, CurrentAmmo, MagazineSize, IsReloading);
+        }
+
+        private void OnDestroy()
+        {
+            if (_tracerMaterial)
+                Destroy(_tracerMaterial);
+        }
+    }
+}

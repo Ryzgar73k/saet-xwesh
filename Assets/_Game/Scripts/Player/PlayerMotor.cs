@@ -1,0 +1,155 @@
+using MobileTacticalFPS.Input;
+using UnityEngine;
+
+namespace MobileTacticalFPS.Player
+{
+    /// <summary>
+    /// Lightweight Unity CharacterController locomotion for mobile/PC FPS-TPS.
+    /// Handles walk, sprint, crouch (with ceiling clearance check), gravity, and slope grounding.
+    /// Zero MotionCore dependency.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(CharacterController))]
+    public class PlayerMotor : MonoBehaviour
+    {
+        [Header("References")]
+        [SerializeField] private MonoBehaviour inputSourceBehaviour;
+
+        [Header("Speeds")]
+        [SerializeField, Min(0.5f)] private float walkSpeed = 4.5f;
+        [SerializeField, Min(0.5f)] private float sprintSpeed = 6.8f;
+        [SerializeField, Min(0.5f)] private float crouchSpeed = 2.6f;
+        [SerializeField, Min(1f)] private float groundAcceleration = 18f;
+        [SerializeField, Min(1f)] private float airAcceleration = 6f;
+
+        [Header("Crouch & Capsule")]
+        [SerializeField, Min(0.8f)] private float standingHeight = 1.8f;
+        [SerializeField, Min(0.5f)] private float crouchHeight = 1.1f;
+        [SerializeField, Min(1f)] private float crouchLerpSpeed = 12f;
+        [SerializeField] private LayerMask ceilingCheckMask = ~0;
+
+        [Header("Gravity")]
+        [SerializeField] private float gravity = -20f;
+        [SerializeField] private float groundedStickVelocity = -2f;
+
+        private CharacterController _controller;
+        private IPlayerInputSource _inputSource;
+        private Vector3 _planarVelocity;
+        private float _verticalVelocity;
+        private bool _isCrouching;
+        private float _capsuleRadius;
+
+        public bool IsGrounded => _controller && _controller.isGrounded;
+        public bool IsCrouching => _isCrouching;
+        public bool IsSprinting { get; private set; }
+        public float PlanarSpeed => _planarVelocity.magnitude;
+        public float CurrentHeight => _controller ? _controller.height : standingHeight;
+
+        private void Awake()
+        {
+            _controller = GetComponent<CharacterController>();
+            _capsuleRadius = _controller.radius;
+            ApplyHeightImmediate(standingHeight);
+            ResolveInputSource();
+        }
+
+        private void Update()
+        {
+            if (_inputSource == null)
+                ResolveInputSource();
+
+            UpdateCrouchState();
+            UpdateMovement(Time.deltaTime);
+            UpdateCapsuleHeight(Time.deltaTime);
+        }
+
+        private void ResolveInputSource()
+        {
+            if (inputSourceBehaviour is IPlayerInputSource assigned)
+            {
+                _inputSource = assigned;
+                return;
+            }
+
+            _inputSource = GetComponent<IPlayerInputSource>();
+        }
+
+        private void UpdateCrouchState()
+        {
+            if (_inputSource == null)
+                return;
+
+            bool desiredCrouch = _inputSource.IsCrouching;
+            if (!desiredCrouch && _isCrouching && !CanStandUp())
+            {
+                // Keep crouched while obstacle is overhead.
+                _isCrouching = true;
+                _inputSource.SetCrouching(true);
+                return;
+            }
+
+            _isCrouching = desiredCrouch;
+        }
+
+        private bool CanStandUp()
+        {
+            float clearance = standingHeight - _controller.height;
+            if (clearance <= 0.02f)
+                return true;
+
+            Vector3 origin = transform.position + Vector3.up * (_controller.height - _capsuleRadius);
+            float castDistance = clearance + 0.04f;
+            if (Physics.SphereCast(origin, _capsuleRadius * 0.9f, Vector3.up, out RaycastHit hit, castDistance, ceilingCheckMask, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider && !hit.collider.transform.IsChildOf(transform))
+                    return false;
+            }
+
+            return true;
+        }
+
+        private void UpdateMovement(float deltaTime)
+        {
+            Vector2 moveInput = _inputSource != null ? _inputSource.Move : Vector2.zero;
+            bool sprintInput = _inputSource != null && _inputSource.Sprint;
+
+            IsSprinting = sprintInput && !_isCrouching && moveInput.sqrMagnitude > 0.04f;
+
+            float targetSpeed = _isCrouching
+                ? crouchSpeed
+                : (IsSprinting ? sprintSpeed : walkSpeed);
+
+            Vector3 moveDir = transform.right * moveInput.x + transform.forward * moveInput.y;
+            if (moveDir.sqrMagnitude > 1f)
+                moveDir.Normalize();
+
+            Vector3 targetVelocity = moveDir * targetSpeed;
+            float accel = _controller.isGrounded ? groundAcceleration : airAcceleration;
+            _planarVelocity = Vector3.MoveTowards(_planarVelocity, targetVelocity, accel * deltaTime);
+
+            if (_controller.isGrounded && _verticalVelocity < 0f)
+                _verticalVelocity = groundedStickVelocity;
+            else
+                _verticalVelocity += gravity * deltaTime;
+
+            Vector3 totalMove = _planarVelocity + Vector3.up * _verticalVelocity;
+            _controller.Move(totalMove * deltaTime);
+        }
+
+        private void UpdateCapsuleHeight(float deltaTime)
+        {
+            float targetHeight = _isCrouching ? crouchHeight : standingHeight;
+            if (Mathf.Abs(_controller.height - targetHeight) < 0.002f)
+                return;
+
+            float nextHeight = Mathf.Lerp(_controller.height, targetHeight, 1f - Mathf.Exp(-crouchLerpSpeed * deltaTime));
+            ApplyHeightImmediate(nextHeight);
+        }
+
+        private void ApplyHeightImmediate(float height)
+        {
+            _controller.height = height;
+            _controller.center = new Vector3(0f, height * 0.5f, 0f);
+        }
+    }
+}

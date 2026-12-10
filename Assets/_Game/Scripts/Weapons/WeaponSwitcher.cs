@@ -1,42 +1,37 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using MobileTacticalFPS.Input;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace FpsGame.Weapons
 {
     /// <summary>
-    /// Manages the player's equipped weapons and switching via number keys (1-9), mouse scroll wheel,
-    /// and quick-switch (Q). Uses procedural lower/raise transitions by default, which can be disabled
-    /// once Mixamo animations are integrated.
+    /// Manages the player's equipped weapons and switching via IPlayerInputSource
+    /// or public API methods (mobile touch buttons & PC keys alike).
     /// </summary>
     [DisallowMultipleComponent]
     public class WeaponSwitcher : MonoBehaviour
     {
         [Header("References")]
-        [Tooltip("Parent transform holding WeaponItem children (usually under the FPS Camera).")]
+        [SerializeField] private MonoBehaviour inputSourceBehaviour;
         [SerializeField] private Transform weaponHolder;
-
-        [Tooltip("Loadout list. If empty at Start, WeaponItem components under WeaponHolder are collected automatically.")]
         [SerializeField] private List<WeaponItem> weapons = new List<WeaponItem>();
 
         [Header("Initial State")]
         [SerializeField, Min(0)] private int startingWeaponIndex = 0;
 
         [Header("Switch Input")]
-        [SerializeField] private bool enableNumberKeys = true;
-        [SerializeField] private bool enableScrollWheel = true;
-        [SerializeField] private bool enableQuickSwitchQ = true;
-        [SerializeField, Min(0.05f)] private float scrollCooldown = 0.15f;
+        [SerializeField] private bool enableInputSourceSwitching = true;
+        [SerializeField, Min(0.05f)] private float switchCooldown = 0.12f;
 
-        [Header("Transition (Animation-Free Mode)")]
-        [Tooltip("Smoothly lowers the old weapon and raises the new one. Turn off later if Mixamo animations handle transitions.")]
+        [Header("Transition (Procedural)")]
         [SerializeField] private bool useProceduralSwitchTransition = true;
 
+        private IPlayerInputSource _inputSource;
         private int _currentIndex = -1;
         private int _previousIndex = -1;
-        private float _nextScrollAllowedTime;
+        private float _nextSwitchAllowedTime;
         private Coroutine _switchRoutine;
 
         public IReadOnlyList<WeaponItem> Weapons => weapons;
@@ -44,17 +39,15 @@ namespace FpsGame.Weapons
         public int CurrentIndex => _currentIndex;
         public bool IsSwitching => _switchRoutine != null;
 
-        /// <summary>Fired when switching starts: (fromWeapon, toWeapon).</summary>
         public event Action<WeaponItem, WeaponItem> WeaponSwitchStarted;
-
-        /// <summary>Fired when the new weapon becomes active: (previousWeapon, newWeapon).</summary>
         public event Action<WeaponItem, WeaponItem> WeaponChanged;
 
         private void Awake()
         {
             if (!weaponHolder)
-                weaponHolder = transform.Find("CameraPivot/Main Camera/WeaponHolder");
+                weaponHolder = transform.Find("CameraPivot/WeaponHolder");
 
+            ResolveInputSource();
             RefreshWeaponsFromHolderIfEmpty();
         }
 
@@ -65,17 +58,38 @@ namespace FpsGame.Weapons
 
         private void Update()
         {
-            if (weapons.Count == 0)
+            if (!enableInputSourceSwitching || weapons.Count == 0)
                 return;
 
-            HandleNumberKeyInput();
-            HandleQuickSwitchInput();
-            HandleScrollInput();
+            if (_inputSource == null)
+                ResolveInputSource();
+
+            if (_inputSource == null || Time.unscaledTime < _nextSwitchAllowedTime)
+                return;
+
+            if (_inputSource.RequestedWeaponSlot > 0)
+            {
+                if (EquipBySlot(_inputSource.RequestedWeaponSlot))
+                    _nextSwitchAllowedTime = Time.unscaledTime + switchCooldown;
+            }
+            else if (_inputSource.SwitchWeaponNextPressed)
+            {
+                if (CycleWeapon(1))
+                    _nextSwitchAllowedTime = Time.unscaledTime + switchCooldown;
+            }
         }
 
-        /// <summary>
-        /// Collects child WeaponItems from WeaponHolder if the list is currently empty, sorted by SlotNumber.
-        /// </summary>
+        private void ResolveInputSource()
+        {
+            if (inputSourceBehaviour is IPlayerInputSource assigned)
+            {
+                _inputSource = assigned;
+                return;
+            }
+
+            _inputSource = GetComponent<IPlayerInputSource>();
+        }
+
         public void RefreshWeaponsFromHolderIfEmpty()
         {
             weapons.RemoveAll(w => w == null);
@@ -103,42 +117,6 @@ namespace FpsGame.Weapons
 
             int initialIndex = Mathf.Clamp(startingWeaponIndex, 0, weapons.Count - 1);
             EquipImmediate(initialIndex);
-        }
-
-        private void HandleNumberKeyInput()
-        {
-            if (!enableNumberKeys || Keyboard.current == null)
-                return;
-
-            int pressedSlot = GetPressedDigitSlot(Keyboard.current);
-            if (pressedSlot > 0)
-                EquipBySlot(pressedSlot);
-        }
-
-        private void HandleQuickSwitchInput()
-        {
-            if (!enableQuickSwitchQ || Keyboard.current == null)
-                return;
-
-            if (Keyboard.current.qKey.wasPressedThisFrame)
-                QuickSwitchPrevious();
-        }
-
-        private void HandleScrollInput()
-        {
-            if (!enableScrollWheel || Mouse.current == null || weapons.Count <= 1)
-                return;
-
-            if (Time.unscaledTime < _nextScrollAllowedTime)
-                return;
-
-            float scrollY = Mouse.current.scroll.ReadValue().y;
-            if (Mathf.Abs(scrollY) < 0.01f)
-                return;
-
-            _nextScrollAllowedTime = Time.unscaledTime + scrollCooldown;
-            int direction = scrollY > 0f ? -1 : 1;
-            CycleWeapon(direction);
         }
 
         public bool EquipBySlot(int slotNumber)
@@ -214,9 +192,6 @@ namespace FpsGame.Weapons
             return true;
         }
 
-        /// <summary>
-        /// Adds a new weapon at runtime (e.g., picking up RPG-7 or rifles in later story chapters).
-        /// </summary>
         public void AddWeapon(WeaponItem newWeapon, bool equipImmediately = false)
         {
             if (!newWeapon || weapons.Contains(newWeapon))
@@ -331,20 +306,6 @@ namespace FpsGame.Weapons
             _switchRoutine = null;
 
             WeaponChanged?.Invoke(oldWeapon, newWeapon);
-        }
-
-        private static int GetPressedDigitSlot(Keyboard keyboard)
-        {
-            if (keyboard.digit1Key.wasPressedThisFrame) return 1;
-            if (keyboard.digit2Key.wasPressedThisFrame) return 2;
-            if (keyboard.digit3Key.wasPressedThisFrame) return 3;
-            if (keyboard.digit4Key.wasPressedThisFrame) return 4;
-            if (keyboard.digit5Key.wasPressedThisFrame) return 5;
-            if (keyboard.digit6Key.wasPressedThisFrame) return 6;
-            if (keyboard.digit7Key.wasPressedThisFrame) return 7;
-            if (keyboard.digit8Key.wasPressedThisFrame) return 8;
-            if (keyboard.digit9Key.wasPressedThisFrame) return 9;
-            return 0;
         }
     }
 }
