@@ -186,71 +186,72 @@ namespace MobileTacticalFPS.Editor
 
         private static void CreateDronePrefab()
         {
-            Material hullMat = CreateOrUpdateUrpMat("Assets/_Game/Materials/Drone_Hull.mat", new Color(0.16f, 0.18f, 0.21f, 1f), 0.35f);
-            Material accentMat = CreateOrUpdateUrpMat("Assets/_Game/Materials/Drone_Beacon.mat", new Color(0.98f, 0.28f, 0.08f, 1f), 0.2f);
-            Material rotorMat = CreateOrUpdateUrpMat("Assets/_Game/Materials/Drone_Rotor.mat", new Color(0.72f, 0.74f, 0.78f, 1f), 0.45f);
-
-            Mesh hullMesh = BuildLowPolyDroneHullMesh();
-            AssetDatabase.CreateAsset(hullMesh, "Assets/_Game/Models/Mesh_Drone_Hull.asset");
-            Mesh rotorMesh = BuildFlatBladeMesh(0.72f, 0.09f);
-            AssetDatabase.CreateAsset(rotorMesh, "Assets/_Game/Models/Mesh_Drone_Rotor.asset");
-
+            GameObject droneFbx = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/QuadcopterDrone.fbx");
             GameObject root = new GameObject("Drone_LowPoly");
-            GameObject visual = new GameObject("HullVisual");
-            visual.transform.SetParent(root.transform, false);
-            visual.AddComponent<MeshFilter>().sharedMesh = hullMesh;
-            visual.AddComponent<MeshRenderer>().sharedMaterial = hullMat;
 
-            // High-visibility tactical orange belly sensor beacon
-            GameObject beacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            UnityEngine.Object.DestroyImmediate(beacon.GetComponent<Collider>());
-            beacon.name = "SensorBeacon";
-            beacon.transform.SetParent(root.transform, false);
-            beacon.transform.localPosition = new Vector3(0f, -0.18f, 0.22f);
-            beacon.transform.localScale = new Vector3(0.32f, 0.24f, 0.36f);
-            beacon.GetComponent<MeshRenderer>().sharedMaterial = accentMat;
-
-            // 4 X-arms + 4 separate spinning rotor children
-            Vector3[] armDirs =
-            {
-                new Vector3(-1f, 0f, 1f).normalized,
-                new Vector3(1f, 0f, 1f).normalized,
-                new Vector3(-1f, 0f, -1f).normalized,
-                new Vector3(1f, 0f, -1f).normalized
-            };
-            string[] rotorNames = { "Rotor_FL", "Rotor_FR", "Rotor_BL", "Rotor_BR" };
             Transform[] rotorTransforms = new Transform[4];
-
-            for (int i = 0; i < 4; i++)
+            if (droneFbx)
             {
-                GameObject arm = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                UnityEngine.Object.DestroyImmediate(arm.GetComponent<Collider>());
-                arm.name = $"Arm_{i + 1}";
-                arm.transform.SetParent(root.transform, false);
-                arm.transform.localPosition = armDirs[i] * 0.48f + Vector3.up * 0.05f;
-                arm.transform.localRotation = Quaternion.LookRotation(armDirs[i], Vector3.up);
-                arm.transform.localScale = new Vector3(0.08f, 0.06f, 0.92f);
-                arm.GetComponent<MeshRenderer>().sharedMaterial = hullMat;
+                GameObject model = (GameObject)PrefabUtility.InstantiatePrefab(droneFbx, root.transform);
+                model.name = "QuadcopterDroneModel";
+                // FBX nose (-Z) rotated 180° Y so nose (+Z) aligns with flight forward tangent
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                model.transform.localScale = Vector3.one * 1.25f;
 
-                GameObject hub = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-                UnityEngine.Object.DestroyImmediate(hub.GetComponent<Collider>());
-                hub.name = $"MotorPod_{i + 1}";
-                hub.transform.SetParent(root.transform, false);
-                Vector3 tip = armDirs[i] * 0.92f + Vector3.up * 0.10f;
-                hub.transform.localPosition = tip;
-                hub.transform.localScale = new Vector3(0.14f, 0.07f, 0.14f);
-                hub.GetComponent<MeshRenderer>().sharedMaterial = accentMat;
+                foreach (Collider c in model.GetComponentsInChildren<Collider>(true))
+                    UnityEngine.Object.DestroyImmediate(c);
 
-                GameObject rotorGo = new GameObject(rotorNames[i]);
-                rotorGo.transform.SetParent(root.transform, false);
-                rotorGo.transform.localPosition = tip + Vector3.up * 0.08f;
-                rotorGo.AddComponent<MeshFilter>().sharedMesh = rotorMesh;
-                rotorGo.AddComponent<MeshRenderer>().sharedMaterial = rotorMat;
-                rotorTransforms[i] = rotorGo.transform;
+                rotorTransforms[0] = FindChildRecursive(model.transform, "Rotor_FL");
+                rotorTransforms[1] = FindChildRecursive(model.transform, "Rotor_FR");
+                rotorTransforms[2] = FindChildRecursive(model.transform, "Rotor_BL");
+                rotorTransforms[3] = FindChildRecursive(model.transform, "Rotor_BR");
+            }
+            else
+            {
+                Material hullMat = CreateOrUpdateUrpMat("Assets/_Game/Materials/Drone_Hull.mat", new Color(0.16f, 0.18f, 0.21f, 1f), 0.35f);
+                Material accentMat = CreateOrUpdateUrpMat("Assets/_Game/Materials/Drone_Beacon.mat", new Color(0.98f, 0.28f, 0.08f, 1f), 0.2f);
+                Material rotorMat = CreateOrUpdateUrpMat("Assets/_Game/Materials/Drone_Rotor.mat", new Color(0.72f, 0.74f, 0.78f, 1f), 0.45f);
+
+                Mesh hullMesh = BuildLowPolyDroneHullMesh();
+                AssetDatabase.CreateAsset(hullMesh, "Assets/_Game/Models/Mesh_Drone_Hull.asset");
+                Mesh rotorMesh = BuildFlatBladeMesh(0.72f, 0.09f);
+                AssetDatabase.CreateAsset(rotorMesh, "Assets/_Game/Models/Mesh_Drone_Rotor.asset");
+
+                GameObject visual = new GameObject("HullVisual");
+                visual.transform.SetParent(root.transform, false);
+                visual.AddComponent<MeshFilter>().sharedMesh = hullMesh;
+                visual.AddComponent<MeshRenderer>().sharedMaterial = hullMat;
+
+                GameObject beacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                UnityEngine.Object.DestroyImmediate(beacon.GetComponent<Collider>());
+                beacon.name = "SensorBeacon";
+                beacon.transform.SetParent(root.transform, false);
+                beacon.transform.localPosition = new Vector3(0f, -0.18f, 0.22f);
+                beacon.transform.localScale = new Vector3(0.32f, 0.24f, 0.36f);
+                beacon.GetComponent<MeshRenderer>().sharedMaterial = accentMat;
+
+                string[] rotorNames = { "Rotor_FL", "Rotor_FR", "Rotor_BL", "Rotor_BR" };
+                Vector3[] armDirs =
+                {
+                    new Vector3(-1f, 0f, 1f).normalized,
+                    new Vector3(1f, 0f, 1f).normalized,
+                    new Vector3(-1f, 0f, -1f).normalized,
+                    new Vector3(1f, 0f, -1f).normalized
+                };
+                for (int i = 0; i < 4; i++)
+                {
+                    GameObject rotorGo = new GameObject(rotorNames[i]);
+                    rotorGo.transform.SetParent(root.transform, false);
+                    rotorGo.transform.localPosition = armDirs[i] * 0.92f + Vector3.up * 0.18f;
+                    rotorGo.AddComponent<MeshFilter>().sharedMesh = rotorMesh;
+                    rotorGo.AddComponent<MeshRenderer>().sharedMaterial = rotorMat;
+                    rotorTransforms[i] = rotorGo.transform;
+                }
             }
 
             SphereCollider sc = root.AddComponent<SphereCollider>();
-            sc.radius = 1.35f;
+            sc.radius = 1.45f;
 
             AirTarget air = root.AddComponent<AirTarget>();
             WireField(air, "targetDisplayName", "Keşif Dronu");
@@ -280,7 +281,7 @@ namespace MobileTacticalFPS.Editor
             WireRotors(air, rotorEntries);
 
             int tris = CountMeshTriangles(root);
-            Debug.Log($"[Phase3SetupBuilder] Created Drone_LowPoly.prefab (Procedural fallback, {tris} tris).");
+            Debug.Log($"[Phase3SetupBuilder] Created Drone_LowPoly.prefab (source={(droneFbx ? "QuadcopterDrone.fbx" : "Procedural")}, {tris} tris).");
 
             PrefabUtility.SaveAsPrefabAsset(root, DronePrefabPath);
             UnityEngine.Object.DestroyImmediate(root);
@@ -378,61 +379,101 @@ namespace MobileTacticalFPS.Editor
 
             GameObject root = new GameObject("BixiTurret");
 
-            // Sandbag/armor shield base placed slightly forward so barrel stays cleanly above/clear
+            // Bunker shield wall positioned cleanly at floor level in front of AA mount
             GameObject protPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(ProtectionPrefabPath);
             if (protPrefab)
             {
                 GameObject prot = (GameObject)PrefabUtility.InstantiatePrefab(protPrefab, root.transform);
                 prot.name = "BunkerShield";
-                Bounds protBounds = CalculateBounds(prot);
-                // Place front barrier shield at z = +1.15f and adjust if tall
-                prot.transform.localPosition = new Vector3(0f, -protBounds.min.y, 1.15f);
+                prot.transform.localScale = new Vector3(1.9f, 1.8f, 1.3f);
+                prot.transform.localPosition = new Vector3(0f, 0f, 1.15f);
                 prot.transform.localRotation = Quaternion.identity;
             }
 
-            // Tripod / AA pedestal stand
+            // Solid AA pedestal base seated from ground y=0 up to y=1.02m where M2 tripod feet rest flush
             GameObject pedestal = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             pedestal.name = "AAPedestal";
             pedestal.transform.SetParent(root.transform, false);
-            pedestal.transform.localPosition = new Vector3(0f, 0.72f, 0f);
-            pedestal.transform.localScale = new Vector3(0.22f, 0.72f, 0.22f);
+            pedestal.transform.localPosition = new Vector3(0f, 0.51f, 0f);
+            pedestal.transform.localScale = new Vector3(0.28f, 0.51f, 0.28f);
             pedestal.GetComponent<MeshRenderer>().sharedMaterial = darkMetalMat;
 
+            // Pintle height (y = 1.48m): YawPivot stays at pintle center so tripod swivels horizontally without pitching
             GameObject yawPivot = new GameObject("YawPivot");
             yawPivot.transform.SetParent(root.transform, false);
             yawPivot.transform.localPosition = new Vector3(0f, 1.48f, 0f);
+
+            GameObject m2Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(M2PrefabPath);
+            const float m2Scale = 1.25f;
+
+            if (m2Prefab)
+            {
+                // Non-pitching TripodBase built from M2_50cal: keep M2 legs + 1 pintle yoke, strip pitching Gun
+                GameObject tripodHolder = (GameObject)PrefabUtility.InstantiatePrefab(m2Prefab, yawPivot.transform);
+                PrefabUtility.UnpackPrefabInstance(tripodHolder, PrefabUnpackMode.OutermostRoot, InteractionMode.AutomatedAction);
+                tripodHolder.name = "M2_TripodBase";
+                tripodHolder.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                tripodHolder.transform.localScale = Vector3.one * m2Scale;
+                tripodHolder.transform.localPosition = new Vector3(0f, -0.49f, 0f);
+                Transform gunInTripod = FindChildRecursive(tripodHolder.transform, "Gun");
+                if (gunInTripod)
+                    UnityEngine.Object.DestroyImmediate(gunInTripod.gameObject);
+                foreach (Collider c in tripodHolder.GetComponentsInChildren<Collider>(true))
+                    UnityEngine.Object.DestroyImmediate(c);
+            }
 
             GameObject pitchPivot = new GameObject("PitchPivot");
             pitchPivot.transform.SetParent(yawPivot.transform, false);
             pitchPivot.transform.localPosition = Vector3.zero;
 
-            GameObject m2Prefab = AssetDatabase.LoadAssetAtPath<GameObject>(M2PrefabPath);
-            float forwardReach = 1.05f;
-            float rearSightZ = -0.58f;
+            Vector3 muzzleLocalPos = new Vector3(0f, 0.02f, 1.22f);
+            Vector3 sightLocalPos = new Vector3(0f, 0.24f, -0.96f);
+
             if (m2Prefab)
             {
-                GameObject gun = (GameObject)PrefabUtility.InstantiatePrefab(m2Prefab, pitchPivot.transform);
-                gun.name = "M2_HeavyMG";
-                foreach (Collider c in gun.GetComponentsInChildren<Collider>(true))
-                    UnityEngine.Object.DestroyImmediate(c);
+                // Extract ONLY the Gun sub-hierarchy (receiver, barrel, Bolt, Magazin, Slide, Trigger) into PitchPivot
+                GameObject tempM2 = (GameObject)PrefabUtility.InstantiatePrefab(m2Prefab, pitchPivot.transform);
+                PrefabUtility.UnpackPrefabInstance(tempM2, PrefabUnpackMode.OutermostRoot, InteractionMode.AutomatedAction);
+                Transform gunPart = FindChildRecursive(tempM2.transform, "Gun");
+                if (gunPart)
+                {
+                    gunPart.SetParent(pitchPivot.transform, false);
+                    gunPart.name = "M2_GunAssembly";
+                    gunPart.localPosition = Vector3.zero;
+                    gunPart.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                    gunPart.localScale = Vector3.one * m2Scale;
 
-                // In M2_50cal.prefab, Trigger is at +Z (+0.53), barrel points -Z -> rotate 180° Y so barrel points +Z!
-                gun.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-                gun.transform.localScale = Vector3.one * 1.15f;
-                Bounds b = CalculateBounds(gun);
-                gun.transform.localPosition = new Vector3(0f, -0.05f, 0.12f);
-                b = CalculateBounds(gun);
-                forwardReach = Mathf.Max(0.95f, b.max.z - pitchPivot.transform.position.z + 0.08f);
-                rearSightZ = Mathf.Min(-0.48f, b.min.z - pitchPivot.transform.position.z - 0.12f);
+                    UnityEngine.Object.DestroyImmediate(tempM2);
+                    foreach (Collider c in gunPart.GetComponentsInChildren<Collider>(true))
+                        UnityEngine.Object.DestroyImmediate(c);
+
+                    Bounds gb = CalculateBounds(gunPart.gameObject);
+                    float yShift = gb.center.y - pitchPivot.transform.position.y;
+                    gunPart.localPosition = new Vector3(0f, -yShift, 0f);
+                    gb = CalculateBounds(gunPart.gameObject);
+
+                    float relMaxY = gb.max.y - pitchPivot.transform.position.y;
+                    float relCenterY = gb.center.y - pitchPivot.transform.position.y;
+                    float relMaxZ = gb.max.z - pitchPivot.transform.position.z;
+                    float relMinZ = gb.min.z - pitchPivot.transform.position.z;
+
+                    muzzleLocalPos = new Vector3(0f, relCenterY + 0.04f, relMaxZ + 0.05f);
+                    sightLocalPos = new Vector3(0f, relMaxY + 0.14f, relMinZ - 0.36f);
+                    Debug.Log($"[Phase3SetupBuilder] M2 Gun bounds centered: min={gb.min}, max={gb.max}, muzzleLocal={muzzleLocalPos}, sightLocal={sightLocalPos}");
+                }
+                else
+                {
+                    UnityEngine.Object.DestroyImmediate(tempM2);
+                }
             }
 
             GameObject muzzlePoint = new GameObject("MuzzlePoint");
             muzzlePoint.transform.SetParent(pitchPivot.transform, false);
-            muzzlePoint.transform.localPosition = new Vector3(0f, 0.06f, forwardReach);
+            muzzlePoint.transform.localPosition = muzzleLocalPos;
 
             GameObject sightPoint = new GameObject("CameraSightPoint");
             sightPoint.transform.SetParent(pitchPivot.transform, false);
-            sightPoint.transform.localPosition = new Vector3(0f, 0.24f, rearSightZ);
+            sightPoint.transform.localPosition = sightLocalPos;
 
             GameObject dismountPoint = new GameObject("DismountPoint");
             dismountPoint.transform.SetParent(root.transform, false);

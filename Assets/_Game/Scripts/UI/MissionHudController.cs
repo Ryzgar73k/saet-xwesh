@@ -114,7 +114,11 @@ namespace MobileTacticalFPS.UI
                 _wasMounted = true;
                 if (heatBarFill)
                 {
-                    heatBarFill.fillAmount = mounted.HeatNormalized;
+                    RectTransform fillRt = heatBarFill.rectTransform;
+                    fillRt.anchorMin = Vector2.zero;
+                    fillRt.anchorMax = new Vector2(Mathf.Clamp01(mounted.HeatNormalized), 1f);
+                    fillRt.offsetMin = Vector2.zero;
+                    fillRt.offsetMax = Vector2.zero;
                     heatBarFill.color = mounted.IsOverheated
                         ? new Color(1f, 0.22f, 0.15f, 1f)
                         : Color.Lerp(new Color(0.95f, 0.78f, 0.18f, 1f), new Color(1f, 0.3f, 0.1f, 1f), mounted.HeatNormalized);
