@@ -36,3 +36,7 @@
 *.app
 .DS_Store
 Thumbs.db
+
+# Agent artifacts (screenshots gecici, kalicilar Docs/ altinda)
+AgentScreenshots/
+
