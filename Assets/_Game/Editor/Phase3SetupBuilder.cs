@@ -1017,31 +1017,10 @@ namespace MobileTacticalFPS.Editor
             lookImg.raycastTarget = true;
             TouchLookArea lookArea = lookGo.AddComponent<TouchLookArea>();
 
-            GameObject joyBg = CreateUiRect("VirtualJoystick", touchRoot.transform);
-            RectTransform joyRt = joyBg.GetComponent<RectTransform>();
-            joyRt.anchorMin = Vector2.zero;
-            joyRt.anchorMax = Vector2.zero;
-            joyRt.pivot = new Vector2(0.5f, 0.5f);
-            joyRt.anchoredPosition = new Vector2(210f, 210f);
-            joyRt.sizeDelta = new Vector2(240f, 240f);
-            Image joyBgImg = joyBg.AddComponent<Image>();
-            joyBgImg.color = new Color(1f, 1f, 1f, 0.16f);
-            joyBgImg.raycastTarget = true;
-
-            GameObject joyHandle = CreateUiRect("Handle", joyBg.transform);
-            RectTransform handleRt = joyHandle.GetComponent<RectTransform>();
-            handleRt.anchorMin = new Vector2(0.5f, 0.5f);
-            handleRt.anchorMax = new Vector2(0.5f, 0.5f);
-            handleRt.pivot = new Vector2(0.5f, 0.5f);
-            handleRt.sizeDelta = new Vector2(96f, 96f);
-            Image handleImg = joyHandle.AddComponent<Image>();
-            handleImg.color = new Color(1f, 1f, 1f, 0.55f);
-            handleImg.raycastTarget = false;
-            VirtualJoystick joystick = joyBg.AddComponent<VirtualJoystick>();
-            WireField(joystick, "background", joyRt);
-            WireField(joystick, "handle", handleRt);
+            VirtualJoystick joystick = TouchHudBuilder.CreateFloatingJoystick(touchRoot.transform);
 
             TouchButton fireBtn = CreateTouchButton("FireButton", touchRoot.transform, new Vector2(1f, 0f), new Vector2(-190f, 210f), new Vector2(180f, 180f), "FIRE", new Color(0.9f, 0.25f, 0.2f, 0.45f), true);
+            TouchHudBuilder.WireFireButtonDragLook(fireBtn, lookArea);
             TouchButton aimBtn = CreateTouchButton("AimButton", touchRoot.transform, new Vector2(1f, 0f), new Vector2(-390f, 230f), new Vector2(130f, 130f), "ADS", new Color(0.2f, 0.55f, 0.9f, 0.4f), false);
             TouchButton reloadBtn = CreateTouchButton("ReloadButton", touchRoot.transform, new Vector2(1f, 0f), new Vector2(-370f, 385f), new Vector2(120f, 100f), "RELOAD", new Color(0.25f, 0.25f, 0.25f, 0.45f), false);
             TouchButton crouchBtn = CreateTouchButton("CrouchButton", touchRoot.transform, new Vector2(1f, 0f), new Vector2(-190f, 420f), new Vector2(125f, 100f), "CROUCH", new Color(0.25f, 0.25f, 0.25f, 0.45f), false);
@@ -1588,7 +1567,7 @@ namespace MobileTacticalFPS.Editor
             img.raycastTarget = true;
 
             TouchButton btn = go.AddComponent<TouchButton>();
-            WireField(btn, "passDragToLook", passDragLook);
+            WireField(btn, "forwardDragToLook", passDragLook);
 
             TMP_Text txt = CreateHudText("Label", go.transform, new Vector2(0.5f, 0.5f), Vector2.zero, size - new Vector2(8f, 8f), label, 22f, TextAlignmentOptions.Center, Color.white);
             txt.raycastTarget = false;

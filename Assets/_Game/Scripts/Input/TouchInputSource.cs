@@ -43,6 +43,9 @@ namespace MobileTacticalFPS.Input
         public bool CameraTogglePressed { get; private set; }
 
         public bool IsHudVisible => touchControlsRoot && touchControlsRoot.activeSelf;
+        public VirtualJoystick MoveJoystick => moveJoystick;
+        public TouchLookArea LookArea => touchLookArea;
+        public TouchButton FireButton => fireButton;
 
         public void SetHudVisible(bool visible)
         {

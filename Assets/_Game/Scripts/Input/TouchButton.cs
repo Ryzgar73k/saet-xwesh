@@ -17,18 +17,27 @@ namespace MobileTacticalFPS.Input
 
         [Header("Optional Drag-to-Look (e.g., Fire Button)")]
         [SerializeField] private bool forwardDragToLook;
-        [SerializeField, Min(0.01f)] private float dragSensitivity = 0.22f;
+        [Tooltip("Fallback sensitivity used only when no TouchLookArea is assigned.")]
+        [SerializeField, Min(0.01f)] private float dragSensitivity = 0.30f;
+        [Tooltip("Look area that receives this button's drag deltas. Auto-found when omitted.")]
+        [SerializeField] private TouchLookArea lookArea;
 
         private int _activePointerId = int.MinValue;
         private bool _pressedThisFrame;
         private Vector2 _dragLookDelta;
 
         public bool IsHeld => _activePointerId != int.MinValue;
+        public bool ForwardDragToLook => forwardDragToLook;
+        public TouchLookArea LookArea => lookArea;
 
         private void Awake()
         {
             if (!targetGraphic)
                 targetGraphic = GetComponent<UnityEngine.UI.Image>();
+
+            if (!lookArea && forwardDragToLook)
+                lookArea = FindAnyObjectByType<TouchLookArea>();
+
             ApplyVisual(false);
         }
 
@@ -54,6 +63,13 @@ namespace MobileTacticalFPS.Input
         {
             if (!forwardDragToLook || eventData.pointerId != _activePointerId)
                 return;
+
+            if (lookArea)
+            {
+                // Single sensitivity pipeline: the look area applies clamp + invertY.
+                lookArea.AddExternalLookDelta(eventData.delta);
+                return;
+            }
 
             _dragLookDelta += eventData.delta * dragSensitivity;
         }

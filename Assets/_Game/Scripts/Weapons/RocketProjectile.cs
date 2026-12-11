@@ -33,6 +33,7 @@ namespace MobileTacticalFPS.Weapons
         private AudioClip _explosionClip;
         private LayerMask _hitMask = ~0;
         private bool _detonated;
+        private ConvoyVehicle[] _vehicles = System.Array.Empty<ConvoyVehicle>();
 
         public event System.Action<DamageInfo> HitConfirmed;
 
@@ -70,6 +71,7 @@ namespace MobileTacticalFPS.Weapons
             _explosionVfxPrefab = explosionVfxPrefab;
             _explosionClip = explosionClip;
             _spawnTime = Time.time;
+            _vehicles = FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Exclude);
 
             if (_velocity.sqrMagnitude > 0.01f)
                 transform.rotation = Quaternion.LookRotation(_velocity.normalized, Vector3.up);
@@ -112,7 +114,63 @@ namespace MobileTacticalFPS.Weapons
                 }
 
                 transform.position += step;
+
+                // Convoy vehicles may carry no colliders (their hulls are visual only),
+                // so a rocket would otherwise sail through them and detonate on the
+                // ground behind, dealing only splash damage. Treat the visible hull as
+                // a hit proxy so a well-aimed rocket connects.
+                if (TryHitVehicleHull())
+                {
+                    Detonate(transform.position, Vector3.up);
+                    return;
+                }
             }
+        }
+
+        private bool TryHitVehicleHull()
+        {
+            if (_vehicles.Length == 0)
+                return false;
+
+            Vector3 point = transform.position;
+            foreach (ConvoyVehicle vehicle in _vehicles)
+            {
+                if (!vehicle || vehicle.IsHitByBlast || vehicle.HasEscaped)
+                    continue;
+
+                if (!TryGetHullBounds(vehicle, out Bounds hull))
+                    continue;
+
+                // Expand by the projectile radius so a near-miss grazes the hull.
+                hull.Expand(collisionRadius * 2f);
+                if (hull.Contains(point))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool TryGetHullBounds(ConvoyVehicle vehicle, out Bounds bounds)
+        {
+            bounds = default;
+            bool found = false;
+            foreach (Renderer renderer in vehicle.GetComponentsInChildren<Renderer>())
+            {
+                if (!renderer || !renderer.enabled)
+                    continue;
+
+                if (!found)
+                {
+                    bounds = renderer.bounds;
+                    found = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(renderer.bounds);
+                }
+            }
+
+            return found;
         }
 
         public void Detonate(Vector3 point, Vector3 normal)

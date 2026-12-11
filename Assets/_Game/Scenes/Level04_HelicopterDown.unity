@@ -150,7 +150,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 37f7e1cc47503e940908b3123798cbe4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Input.TouchLookArea
-  touchSensitivity: 0.22
+  touchSensitivity: 0.3
   maxDeltaPerFrame: 150
   invertY: 0
 --- !u!114 &54800745
@@ -791,7 +791,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4519716788627816, guid: ee329c3cd08e58645834d20702d7f6c6, type: 3}
       propertyPath: m_LocalRotation.w
-      value: 1
+      value: -0.00000004371139
       objectReference: {fileID: 0}
     - target: {fileID: 4519716788627816, guid: ee329c3cd08e58645834d20702d7f6c6, type: 3}
       propertyPath: m_LocalRotation.x
@@ -799,7 +799,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4519716788627816, guid: ee329c3cd08e58645834d20702d7f6c6, type: 3}
       propertyPath: m_LocalRotation.y
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 4519716788627816, guid: ee329c3cd08e58645834d20702d7f6c6, type: 3}
       propertyPath: m_LocalRotation.z
@@ -984,6 +984,7 @@ MonoBehaviour:
   pressedColor: {r: 1, g: 0.78, b: 0.2, a: 0.7}
   forwardDragToLook: 0
   dragSensitivity: 0.22
+  lookArea: {fileID: 0}
 --- !u!114 &298815868
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1250,6 +1251,82 @@ MonoBehaviour:
   equipDuration: 0.16
   unequipDuration: 0.12
   visualRoot: {fileID: 0}
+--- !u!1 &350801133
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 350801136}
+  - component: {fileID: 350801135}
+  - component: {fileID: 350801134}
+  m_Layer: 0
+  m_Name: JoystickBase
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &350801134
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 350801133}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
+  m_Material: {fileID: 0}
+  m_Color: {r: 1, g: 1, b: 1, a: 0.16}
+  m_RaycastTarget: 0
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Sprite: {fileID: 0}
+  m_Type: 0
+  m_PreserveAspect: 0
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
+--- !u!222 &350801135
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 350801133}
+  m_CullTransparentMesh: 1
+--- !u!224 &350801136
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 350801133}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 1395399062}
+  m_Father: {fileID: 651689719}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
+  m_AnchoredPosition: {x: 210, y: 210}
+  m_SizeDelta: {x: 240, y: 240}
+  m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &386919158
 GameObject:
   m_ObjectHideFlags: 0
@@ -1286,6 +1363,7 @@ MonoBehaviour:
   pressedColor: {r: 1, g: 0.78, b: 0.2, a: 0.7}
   forwardDragToLook: 0
   dragSensitivity: 0.22
+  lookArea: {fileID: 0}
 --- !u!114 &386919160
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1794,7 +1872,7 @@ GameObject:
   - component: {fileID: 651689720}
   - component: {fileID: 651689718}
   m_Layer: 0
-  m_Name: VirtualJoystick
+  m_Name: LeftMoveTouchZone
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -1812,8 +1890,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 516f7b19e37729f4b9028166800e29aa, type: 3}
   m_Name: 
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Input.VirtualJoystick
-  background: {fileID: 651689719}
+  background: {fileID: 350801136}
   handle: {fileID: 1395399062}
+  touchArea: {fileID: 651689719}
+  backgroundImage: {fileID: 350801134}
+  handleImage: {fileID: 1395399063}
+  floatingBase: 1
+  edgePadding: 8
+  restingBackgroundColor: {r: 1, g: 1, b: 1, a: 0.16}
+  activeBackgroundColor: {r: 1, g: 1, b: 1, a: 0.3}
+  restingHandleColor: {r: 1, g: 1, b: 1, a: 0.55}
+  activeHandleColor: {r: 1, g: 1, b: 1, a: 0.88}
   handleRange: 75
   deadzone: 0.12
   sprintThreshold: 0.85
@@ -1829,14 +1916,14 @@ RectTransform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
-  - {fileID: 1395399062}
+  - {fileID: 350801136}
   m_Father: {fileID: 1813806350}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 0, y: 0}
-  m_AnchoredPosition: {x: 210, y: 210}
-  m_SizeDelta: {x: 240, y: 240}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_AnchorMax: {x: 0.45, y: 0.8}
+  m_AnchoredPosition: {x: 0, y: 0}
+  m_SizeDelta: {x: 0, y: 0}
+  m_Pivot: {x: 0, y: 0}
 --- !u!114 &651689720
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1850,7 +1937,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
-  m_Color: {r: 1, g: 1, b: 1, a: 0.16}
+  m_Color: {r: 1, g: 1, b: 1, a: 0}
   m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -1911,6 +1998,7 @@ MonoBehaviour:
   pressedColor: {r: 1, g: 0.78, b: 0.2, a: 0.7}
   forwardDragToLook: 0
   dragSensitivity: 0.22
+  lookArea: {fileID: 0}
 --- !u!114 &657421548
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2616,6 +2704,7 @@ MonoBehaviour:
   pressedColor: {r: 1, g: 0.78, b: 0.2, a: 0.7}
   forwardDragToLook: 0
   dragSensitivity: 0.22
+  lookArea: {fileID: 0}
 --- !u!114 &748722319
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4092,7 +4181,7 @@ Transform:
   m_GameObject: {fileID: 1133351151}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.05, z: 0.72}
+  m_LocalPosition: {x: 0, y: 0.003, z: 0.76}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -4134,6 +4223,7 @@ MonoBehaviour:
   pressedColor: {r: 1, g: 0.78, b: 0.2, a: 0.7}
   forwardDragToLook: 0
   dragSensitivity: 0.22
+  lookArea: {fileID: 0}
 --- !u!114 &1239131557
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4748,7 +4838,7 @@ RectTransform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 651689719}
+  m_Father: {fileID: 350801136}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
@@ -5454,8 +5544,9 @@ MonoBehaviour:
   targetGraphic: {fileID: 0}
   normalColor: {r: 1, g: 1, b: 1, a: 0.35}
   pressedColor: {r: 1, g: 0.78, b: 0.2, a: 0.7}
-  forwardDragToLook: 0
-  dragSensitivity: 0.22
+  forwardDragToLook: 1
+  dragSensitivity: 0.3
+  lookArea: {fileID: 54800744}
 --- !u!114 &1536541560
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -5814,7 +5905,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4071463830363502, guid: 02baef62b1bfedf40bb369fb7542b9e7, type: 3}
       propertyPath: m_LocalRotation.w
-      value: 1
+      value: -0.00000004371139
       objectReference: {fileID: 0}
     - target: {fileID: 4071463830363502, guid: 02baef62b1bfedf40bb369fb7542b9e7, type: 3}
       propertyPath: m_LocalRotation.x
@@ -5822,7 +5913,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 4071463830363502, guid: 02baef62b1bfedf40bb369fb7542b9e7, type: 3}
       propertyPath: m_LocalRotation.y
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 4071463830363502, guid: 02baef62b1bfedf40bb369fb7542b9e7, type: 3}
       propertyPath: m_LocalRotation.z
@@ -5963,6 +6054,7 @@ MonoBehaviour:
   pressedColor: {r: 1, g: 0.78, b: 0.2, a: 0.7}
   forwardDragToLook: 0
   dragSensitivity: 0.22
+  lookArea: {fileID: 0}
 --- !u!114 &1760881464
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -7061,6 +7153,7 @@ MonoBehaviour:
   pressedColor: {r: 1, g: 0.78, b: 0.2, a: 0.7}
   forwardDragToLook: 0
   dragSensitivity: 0.22
+  lookArea: {fileID: 0}
 --- !u!114 &2084396604
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -7434,7 +7527,7 @@ Transform:
   m_GameObject: {fileID: 2122668919}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.05, z: 0.55}
+  m_LocalPosition: {x: 0, y: 0.016, z: 0.465}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
