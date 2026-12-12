@@ -19,7 +19,8 @@ namespace MobileTacticalFPS.Editor
 
             RectTransform zone = (RectTransform)zoneGo.transform;
             zone.anchorMin = Vector2.zero;
-            zone.anchorMax = new Vector2(0.45f, 0.80f);
+            // Bottom-left only: left third of the width, bottom half of the height.
+            zone.anchorMax = new Vector2(1f / 3f, 0.5f);
             zone.pivot = Vector2.zero;
             zone.offsetMin = Vector2.zero;
             zone.offsetMax = Vector2.zero;

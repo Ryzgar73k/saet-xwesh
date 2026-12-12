@@ -22,6 +22,11 @@ namespace MobileTacticalFPS.Input
         [SerializeField] private Image backgroundImage;
         [SerializeField] private Image handleImage;
 
+        [Header("Touch Zone (bottom-left only)")]
+        [Tooltip("Only the bottom-left corner of the screen activates the joystick: this fraction of screen width (1/3) and height (1/2). Touches above/right of it never engage the stick.")]
+        [SerializeField, Range(0.1f, 0.5f)] private float zoneWidthFraction = 1f / 3f;
+        [SerializeField, Range(0.1f, 0.9f)] private float zoneHeightFraction = 0.5f;
+
         [Header("Floating Base")]
         [SerializeField] private bool floatingBase = true;
         [SerializeField, Min(0f)] private float edgePadding = 8f;
@@ -48,17 +53,39 @@ namespace MobileTacticalFPS.Input
         public RectTransform Handle => handle;
         public RectTransform TouchArea => ResolveTouchArea();
         public Vector2 RestingAnchoredPosition => _restingAnchoredPosition;
+        public float ZoneWidthFraction => zoneWidthFraction;
+        public float ZoneHeightFraction => zoneHeightFraction;
 
         private void Awake()
         {
             ResolveReferences();
+            ClampTouchZone();
             CaptureRestingPose();
         }
 
         private void OnEnable()
         {
+            ClampTouchZone();
             if (!_hasRestingPosition)
                 CaptureRestingPose();
+        }
+
+        /// <summary>
+        /// Pins the touch receiver to the bottom-left fraction of the screen
+        /// (default: left third x bottom half), regardless of how the rect was
+        /// baked into the scene. Touches in the top-left or middle-left then
+        /// fall through to the look area behind instead of grabbing the stick.
+        /// </summary>
+        private void ClampTouchZone()
+        {
+            RectTransform area = ResolveTouchArea();
+            if (!area || !area.parent)
+                return;
+
+            area.anchorMin = Vector2.zero;
+            area.anchorMax = new Vector2(zoneWidthFraction, zoneHeightFraction);
+            area.offsetMin = Vector2.zero;
+            area.offsetMax = Vector2.zero;
         }
 
         private void OnDisable()
@@ -73,6 +100,12 @@ namespace MobileTacticalFPS.Input
         public void OnPointerDown(PointerEventData eventData)
         {
             if (_activePointerId != int.MinValue)
+                return;
+
+            // Bottom-left zone only: never engage from the top/middle of the
+            // left side, so those drags can aim instead of moving.
+            if (eventData.position.x > Screen.width * zoneWidthFraction ||
+                eventData.position.y > Screen.height * zoneHeightFraction)
                 return;
 
             _activePointerId = eventData.pointerId;

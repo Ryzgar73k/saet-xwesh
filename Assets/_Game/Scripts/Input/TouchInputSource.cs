@@ -47,6 +47,40 @@ namespace MobileTacticalFPS.Input
         public TouchLookArea LookArea => touchLookArea;
         public TouchButton FireButton => fireButton;
 
+        private void Awake()
+        {
+            LayoutTouchZones();
+        }
+
+        private void OnEnable()
+        {
+            LayoutTouchZones();
+        }
+
+        /// <summary>
+        /// The look area covers the whole screen BEHIND the joystick zone:
+        /// drags anywhere outside the bottom-left joystick corner (including
+        /// the top-left, for turning toward enemies) rotate the camera, while
+        /// touches inside the corner go to the floating joystick on top.
+        /// </summary>
+        private void LayoutTouchZones()
+        {
+            if (!touchLookArea)
+                return;
+
+            RectTransform lookRect = touchLookArea.transform as RectTransform;
+            if (!lookRect)
+                return;
+
+            lookRect.anchorMin = Vector2.zero;
+            lookRect.anchorMax = Vector2.one;
+            lookRect.offsetMin = Vector2.zero;
+            lookRect.offsetMax = Vector2.zero;
+
+            if (moveJoystick && moveJoystick.transform.parent == lookRect.parent)
+                lookRect.SetSiblingIndex(moveJoystick.transform.GetSiblingIndex());
+        }
+
         public void SetHudVisible(bool visible)
         {
             if (touchControlsRoot)

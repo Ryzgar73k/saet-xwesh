@@ -114,9 +114,10 @@ namespace MobileTacticalFPS.Input
                 if (canReadLook)
                 {
                     Vector2 rawDelta = Vector2.ClampMagnitude(mouse.delta.ReadValue(), maxMouseDeltaPerFrame);
+                    float sensitivity = mouseSensitivity * LookSensitivitySettings.Multiplier;
                     LookDelta = new Vector2(
-                        rawDelta.x * mouseSensitivity,
-                        rawDelta.y * mouseSensitivity * (invertY ? -1f : 1f));
+                        rawDelta.x * sensitivity,
+                        rawDelta.y * sensitivity * (invertY ? -1f : 1f));
                 }
                 else
                 {

@@ -71,8 +71,9 @@ namespace MobileTacticalFPS.Input
                 return;
 
             Vector2 delta = Vector2.ClampMagnitude(screenDelta, maxDeltaPerFrame);
-            _accumulatedDelta.x += delta.x * touchSensitivity;
-            _accumulatedDelta.y += delta.y * touchSensitivity * (invertY ? -1f : 1f);
+            float sensitivity = touchSensitivity * LookSensitivitySettings.Multiplier;
+            _accumulatedDelta.x += delta.x * sensitivity;
+            _accumulatedDelta.y += delta.y * sensitivity * (invertY ? -1f : 1f);
         }
 
         public Vector2 ConsumeLookDelta()

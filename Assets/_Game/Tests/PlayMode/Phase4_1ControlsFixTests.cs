@@ -46,8 +46,15 @@ namespace MobileTacticalFPS.Tests
             Canvas.ForceUpdateCanvases();
             Rect zoneRect = GetScreenRect((RectTransform)joystick.transform);
             Rect lookRect = GetScreenRect((RectTransform)lookArea.transform);
-            Assert.LessOrEqual(zoneRect.xMax, lookRect.xMin + 1f,
-                "Left floating joystick zone must not overlap the right look area.");
+            Assert.LessOrEqual(zoneRect.xMax, Screen.width / 3f + 2f,
+                "Joystick zone must stay within the left third of the screen.");
+            Assert.LessOrEqual(zoneRect.yMax, Screen.height * 0.5f + 2f,
+                "Joystick zone must stay within the bottom half (no top-left activation).");
+            Assert.GreaterOrEqual(lookRect.width, Screen.width - 2f,
+                "Look area must cover the full screen around the joystick zone.");
+            Assert.Less(((RectTransform)lookArea.transform).GetSiblingIndex(),
+                joystick.transform.GetSiblingIndex(),
+                "Look area must sit behind the joystick zone so corner touches reach the stick.");
 
             Vector2 restingPosition = joystick.RestingAnchoredPosition;
             RectTransform zone = (RectTransform)joystick.transform;

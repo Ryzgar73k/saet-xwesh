@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using FpsGame.Gameplay;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Mission;
@@ -59,9 +60,19 @@ namespace FpsGame.Gameplay
         [SerializeField, Min(0f)] private float defaultKnockoutUpwardImpulse = 11f;
         [SerializeField, Min(0f)] private float defaultKnockoutExplosionForce = 11f;
 
-        [Header("Vehicle Collisions")]
-        [SerializeField, Min(0f)] private float ramImpactSpeed = 1.2f;
-        [SerializeField, Range(0f, 1f)] private float ramMomentumTransfer = 0.7f;
+        [Header("Overtake (pass wrecks on the left)")]
+        [Tooltip("How far ahead a knocked-out convoy vehicle is spotted.")]
+        [SerializeField, Min(0f)] private float overtakeLookAhead = 26f;
+        [Tooltip("Distance travelled past a wreck before easing back into the lane.")]
+        [SerializeField, Min(0f)] private float overtakeRejoinBehind = 8f;
+        [Tooltip("Extra clearance kept between this vehicle and the wreck while passing.")]
+        [SerializeField, Min(0f)] private float overtakeClearance = 3.1f;
+        [Tooltip("Maximum sideways offset used while passing.")]
+        [SerializeField, Min(0f)] private float overtakeMaxOffset = 6.5f;
+        [Tooltip("How fast the vehicle slides into and out of the passing lane (m/s).")]
+        [SerializeField, Min(0.1f)] private float overtakeLateralSpeed = 4.5f;
+        [Tooltip("A wreck within this sideways distance of the lane counts as blocking.")]
+        [SerializeField, Min(0f)] private float overtakeTriggerHalfWidth = 2.6f;
 
         [Header("VFX")]
         [SerializeField] private GameObject wreckSmokePrefab;
@@ -76,6 +87,10 @@ namespace FpsGame.Gameplay
         private bool _initialized;
         private bool _useSpline;
         private bool _wreckSmokeSpawned;
+        private float _lateralOffset;
+        private float _targetLateralOffset;
+
+        private static readonly HashSet<ConvoyVehicle> ActiveVehicles = new HashSet<ConvoyVehicle>();
 
         public string TargetDisplayName => targetDisplayName;
         public float MaxHealth => maxHealth;
@@ -85,6 +100,7 @@ namespace FpsGame.Gameplay
         public bool HasEscaped { get; private set; }
         public bool RouteComplete => _routeComplete;
         public float SplineProgress => _splineT;
+        public float LateralOffset => _lateralOffset;
         public Rigidbody Body => _rigidbody;
 
         public event Action<ConvoyVehicle> OnBlastHit;
@@ -104,6 +120,16 @@ namespace FpsGame.Gameplay
             ConfigureKinematicBody();
         }
 
+        private void OnEnable()
+        {
+            ActiveVehicles.Add(this);
+        }
+
+        private void OnDisable()
+        {
+            ActiveVehicles.Remove(this);
+        }
+
         private void Start()
         {
             InitializePath();
@@ -115,6 +141,8 @@ namespace FpsGame.Gameplay
         {
             if (!_initialized || IsHitByBlast || _routeComplete || HasEscaped || !_rigidbody)
                 return;
+
+            UpdateOvertakeState();
 
             if (_useSpline)
                 FollowSpline(Time.fixedDeltaTime);
@@ -197,61 +225,10 @@ namespace FpsGame.Gameplay
             TargetDefeated?.Invoke(this);
         }
 
-        public void ApplyRamImpact(Vector3 contactPoint, Vector3 incomingVelocity)
-        {
-            if (IsHitByBlast)
-                return;
-
-            if (!_rigidbody)
-                _rigidbody = GetComponent<Rigidbody>();
-
-            if (!_rigidbody)
-                return;
-
-            _currentHealth = 0f;
-            IsHitByBlast = true;
-            _routeComplete = true;
-            MakeDynamic();
-
-            Vector3 away = transform.position - contactPoint;
-            away.y = 0f;
-            if (away.sqrMagnitude < 0.0001f)
-                away = new Vector3(-incomingVelocity.x, 0f, -incomingVelocity.z);
-            away = away.sqrMagnitude > 0.0001f ? away.normalized : transform.forward;
-
-            float speed = Mathf.Min(incomingVelocity.magnitude * ramMomentumTransfer, maxBlastHorizontalSpeed);
-            float lift = Mathf.Min(speed * 0.35f, maxBlastVerticalSpeed * 0.6f);
-
-            _rigidbody.linearVelocity = away * speed + Vector3.up * lift;
-            AddRandomTorque();
-
-            SpawnWreckSmoke();
-            OnBlastHit?.Invoke(this);
-            TargetDefeated?.Invoke(this);
-        }
-
-        private void OnCollisionEnter(Collision collision)
-        {
-            if (!IsHitByBlast || !collision.collider)
-                return;
-
-            ConvoyVehicle other = collision.collider.GetComponentInParent<ConvoyVehicle>();
-            if (!other || other == this || other.IsHitByBlast)
-                return;
-
-            // A light vehicle wreck (e.g., 2.5t Hummer) cannot instakill a heavy armored Tank (6.5t) on contact.
-            if (other.vehicleMass > vehicleMass * 1.4f)
-                return;
-
-            if (collision.relativeVelocity.magnitude < ramImpactSpeed)
-                return;
-
-            Vector3 contact = collision.contactCount > 0
-                ? collision.GetContact(0).point
-                : collision.collider.bounds.center;
-
-            other.ApplyRamImpact(contact, _rigidbody ? _rigidbody.linearVelocity : collision.relativeVelocity);
-        }
+        // Vehicles no longer knock each other out on contact. A wreck is a
+        // physical obstacle: trailing vehicles steer around it on the left
+        // (UpdateOvertakeState) and stay alive, so a single detonation can
+        // never chain-deactivate the rest of the convoy.
 
         private void InitializePath()
         {
@@ -330,18 +307,74 @@ namespace FpsGame.Gameplay
             if (!splinePath.Evaluate(_splineT, out float3 pos, out float3 tangent, out float3 _))
                 return;
 
-            Vector3 nextPos = (Vector3)pos;
-            nextPos.y = ResolveGroundHeight(nextPos, _rigidbody.position.y);
-
             Vector3 flatDir = new Vector3(tangent.x, 0f, tangent.z);
-            if (flatDir.sqrMagnitude > 0.0001f)
+            if (flatDir.sqrMagnitude < 0.0001f)
+                flatDir = transform.forward;
+            flatDir.y = 0f;
+            flatDir.Normalize();
+
+            // Slide sideways into the left passing lane while a wreck blocks
+            // the route, then ease back to the spline once we are past it.
+            _lateralOffset = Mathf.MoveTowards(_lateralOffset, _targetLateralOffset, overtakeLateralSpeed * deltaTime);
+            Vector3 left = Vector3.Cross(flatDir, Vector3.up);
+            Vector3 desiredPos = (Vector3)pos + left * _lateralOffset;
+            desiredPos.y = ResolveGroundHeight(desiredPos, _rigidbody.position.y);
+
+            Vector3 displacement = desiredPos - _rigidbody.position;
+            displacement.y = 0f;
+            if (displacement.sqrMagnitude > 0.0001f)
             {
-                Quaternion desired = Quaternion.LookRotation(flatDir.normalized, Vector3.up);
+                Quaternion desired = Quaternion.LookRotation(displacement.normalized, Vector3.up);
                 Quaternion rot = Quaternion.RotateTowards(_rigidbody.rotation, desired, Mathf.Max(1f, turnSpeed) * deltaTime);
                 _rigidbody.MoveRotation(rot);
             }
 
-            _rigidbody.MovePosition(nextPos);
+            _rigidbody.MovePosition(desiredPos);
+        }
+
+        /// <summary>
+        /// Detects knocked-out convoy vehicles sitting in our lane and requests
+        /// a left-lane offset until we have fully passed them. Touching a wreck
+        /// no longer knocks a live vehicle out, so the convoy keeps driving.
+        /// </summary>
+        private void UpdateOvertakeState()
+        {
+            Vector3 forward = transform.forward;
+            forward.y = 0f;
+            forward = forward.sqrMagnitude < 0.0001f ? Vector3.forward : forward.normalized;
+            Vector3 left = Vector3.Cross(forward, Vector3.up);
+
+            bool blocked = false;
+            float desiredOffset = 0f;
+
+            foreach (ConvoyVehicle other in ActiveVehicles)
+            {
+                if (!other || other == this || !other.IsHitByBlast)
+                    continue;
+
+                Vector3 delta = other.transform.position - transform.position;
+                delta.y = 0f;
+
+                float ahead = Vector3.Dot(delta, forward);
+                if (ahead < -overtakeRejoinBehind || ahead > overtakeLookAhead)
+                    continue;
+
+                // Sideways distance of the wreck from our *lane* (not from the
+                // current, possibly already offset, position).
+                float laneLateral = Vector3.Dot(delta, left) + _lateralOffset;
+                if (Mathf.Abs(laneLateral) > overtakeTriggerHalfWidth)
+                    continue;
+
+                // Start moving out only for wrecks still ahead; once out in the
+                // passing lane, keep the offset until the wreck is well behind.
+                if (ahead < 0.5f && _lateralOffset < 0.15f)
+                    continue;
+
+                blocked = true;
+                desiredOffset = Mathf.Max(desiredOffset, laneLateral + overtakeClearance);
+            }
+
+            _targetLateralOffset = blocked ? Mathf.Clamp(desiredOffset, 0f, overtakeMaxOffset) : 0f;
         }
 
         private void FollowWaypoints(float deltaTime)
@@ -378,7 +411,12 @@ namespace FpsGame.Gameplay
             Quaternion desiredRotation = Quaternion.LookRotation(direction, Vector3.up);
             Quaternion nextRotation = Quaternion.RotateTowards(_rigidbody.rotation, desiredRotation, Mathf.Max(1f, turnSpeed) * deltaTime);
 
+            float previousOffset = _lateralOffset;
+            _lateralOffset = Mathf.MoveTowards(_lateralOffset, _targetLateralOffset, overtakeLateralSpeed * deltaTime);
+            Vector3 left = Vector3.Cross(direction, Vector3.up);
+
             Vector3 nextPosition = position + direction * (Mathf.Max(0f, moveSpeed) * deltaTime);
+            nextPosition += left * (_lateralOffset - previousOffset);
             nextPosition.y = ResolveGroundHeight(nextPosition, position.y);
 
             _rigidbody.MoveRotation(nextRotation);
@@ -493,6 +531,10 @@ namespace FpsGame.Gameplay
             foreach (RaycastHit hit in hits)
             {
                 if (!hit.collider || hit.collider.transform.IsChildOf(transform))
+                    continue;
+
+                // Never snap on top of another convoy vehicle / wreck.
+                if (hit.collider.GetComponentInParent<ConvoyVehicle>())
                     continue;
 
                 return hit.point.y + groundSnapOffset;
