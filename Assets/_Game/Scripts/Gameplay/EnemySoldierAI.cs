@@ -388,10 +388,16 @@ namespace MobileTacticalFPS.Gameplay
             Vector3 playerTarget = GetPlayerTargetPoint();
             Vector3 baseDir = (playerTarget - origin).normalized;
 
-            float sx = UnityEngine.Random.Range(-shotSpreadDegrees, shotSpreadDegrees);
-            float sy = UnityEngine.Random.Range(-shotSpreadDegrees, shotSpreadDegrees);
-            Vector3 shotDir = (Quaternion.Euler(sx, sy, 0f) * baseDir).normalized;
+            float spread = shotSpreadDegrees;
+            PlayerMotor playerMotor = _playerTransform ? _playerTransform.GetComponent<PlayerMotor>() : null;
+            if (playerMotor && playerMotor.IsCrouching)
+                spread *= 0.8f;
+            if (playerMotor && playerMotor.PlanarSpeed > 4f)
+                spread *= 0.9f;
 
+            float sx = UnityEngine.Random.Range(-spread, spread);
+            float sy = UnityEngine.Random.Range(-spread, spread);
+            Vector3 shotDir = (Quaternion.Euler(sx, sy, 0f) * baseDir).normalized;
             float maxDist = detectionRange + 15f;
             Vector3 tracerEnd = origin + shotDir * maxDist;
 
@@ -426,7 +432,7 @@ namespace MobileTacticalFPS.Gameplay
                 Instantiate(muzzleFlashPrefab, origin, muzzlePoint.rotation);
 
             if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
-                AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip, origin, 0.48f, 0.08f, 0.88f);
+                AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip, origin, 0.34f, 0.08f, 0.88f);
 
             ShowTracer(origin, tracerEnd);
         }
@@ -501,7 +507,14 @@ namespace MobileTacticalFPS.Gameplay
 
         private Vector3 GetPlayerTargetPoint()
         {
-            return _playerTransform ? _playerTransform.position + Vector3.up * 1.25f : transform.position + transform.forward * 10f;
+            if (!_playerTransform)
+                return transform.position + transform.forward * 10f;
+
+            // Aim at the actual center of the player's current capsule so a
+            // crouching player is not silently "under" the aim point.
+            CharacterController controller = _playerTransform.GetComponent<CharacterController>();
+            float height = controller ? controller.height : 1.8f;
+            return _playerTransform.position + Vector3.up * (height * 0.62f);
         }
 
         private void ResolvePlayer()
@@ -524,8 +537,8 @@ namespace MobileTacticalFPS.Gameplay
             _tracerLine = go.AddComponent<LineRenderer>();
             _tracerLine.enabled = false;
             _tracerLine.positionCount = 2;
-            _tracerLine.startWidth = 0.03f;
-            _tracerLine.endWidth = 0.015f;
+            _tracerLine.startWidth = 0.02f;
+            _tracerLine.endWidth = 0.008f;
             _tracerLine.useWorldSpace = true;
             _tracerLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _tracerLine.receiveShadows = false;
@@ -534,12 +547,12 @@ namespace MobileTacticalFPS.Gameplay
             if (s)
             {
                 _tracerMat = new Material(s);
-                Color c = new Color(1f, 0.42f, 0.16f, 0.92f);
+                Color c = new Color(1f, 0.42f, 0.16f, 0.35f);
                 _tracerMat.color = c;
                 _tracerLine.sharedMaterial = _tracerMat;
             }
-            _tracerLine.startColor = new Color(1f, 0.72f, 0.2f, 0.95f);
-            _tracerLine.endColor = new Color(1f, 0.28f, 0.12f, 0.25f);
+            _tracerLine.startColor = new Color(1f, 0.72f, 0.2f, 0.40f);
+            _tracerLine.endColor = new Color(1f, 0.28f, 0.12f, 0.10f);
         }
 
         private void ShowTracer(Vector3 start, Vector3 end)

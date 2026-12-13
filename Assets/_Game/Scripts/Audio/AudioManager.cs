@@ -26,6 +26,7 @@ namespace MobileTacticalFPS.Audio
 
         private readonly List<AudioSource> _pool = new List<AudioSource>();
         private int _nextIndex;
+        private AudioSource _musicSource;
 
         public static AudioManager Instance { get; private set; }
 
@@ -48,6 +49,48 @@ namespace MobileTacticalFPS.Audio
 
             Instance = this;
             BuildPool();
+            BuildMusicSource();
+            AudioSettings.Changed += RefreshVolumes;
+        }
+
+        private void OnDisable()
+        {
+            AudioSettings.Changed -= RefreshVolumes;
+        }
+
+        private void BuildMusicSource()
+        {
+            GameObject go = new GameObject("Music_Voice");
+            go.transform.SetParent(transform, false);
+            _musicSource = go.AddComponent<AudioSource>();
+            _musicSource.playOnAwake = false;
+            _musicSource.loop = true;
+            _musicSource.spatialBlend = 0f;
+            RefreshVolumes();
+        }
+
+        private void RefreshVolumes()
+        {
+            if (_musicSource)
+                _musicSource.volume = AudioSettings.MusicVolume * 0.7f;
+        }
+
+        public void PlayMusic(AudioClip clip)
+        {
+            if (!_musicSource)
+                return;
+
+            if (!clip)
+            {
+                _musicSource.Stop();
+                return;
+            }
+
+            if (_musicSource.clip == clip && _musicSource.isPlaying)
+                return;
+
+            _musicSource.clip = clip;
+            _musicSource.Play();
         }
 
         private void OnDestroy()
@@ -81,7 +124,7 @@ namespace MobileTacticalFPS.Audio
             AudioSource src = NextSource();
             src.transform.position = worldPos;
             src.clip = clip;
-            src.volume = Mathf.Clamp01(volume);
+            src.volume = Mathf.Clamp01(volume) * AudioSettings.SfxVolume;
             src.pitch = 1f + UnityEngine.Random.Range(-pitchJitter, pitchJitter);
             src.spatialBlend = Mathf.Clamp01(spatialBlend);
             src.Play();
@@ -95,7 +138,7 @@ namespace MobileTacticalFPS.Audio
             AudioSource src = NextSource();
             src.transform.position = transform.position;
             src.clip = clip;
-            src.volume = Mathf.Clamp01(volume);
+            src.volume = Mathf.Clamp01(volume) * AudioSettings.SfxVolume;
             src.pitch = 1f;
             src.spatialBlend = 0f;
             src.Play();

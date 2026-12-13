@@ -12,7 +12,8 @@ namespace MobileTacticalFPS.Gameplay
     public enum AirMovementMode
     {
         SplineFlight = 0,
-        HoverPatrol = 1
+        HoverPatrol = 1,
+        ChasePlayer = 2
     }
 
     public enum AirEndBehavior
@@ -57,6 +58,17 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Min(0.1f)] private float hoverBobFrequency = 1.7f;
         [SerializeField] private bool hoverPingPong = false;
 
+        [Header("Chase Assault")]
+        [SerializeField, Min(1f)] private float chaseSpeed = 9.5f;
+        [SerializeField, Min(2f)] private float chasePreferredDistance = 14f;
+        [SerializeField, Min(0f)] private float chaseHeightOffset = 4.5f;
+        [SerializeField, Min(0f)] private float chaseWeaveAmplitude = 3.4f;
+        [SerializeField, Min(0.05f)] private float chaseWeaveFrequency = 0.85f;
+        [SerializeField, Min(0.5f)] private float chaseRocketInterval = 5f;
+        [SerializeField, Min(1f)] private float chaseRocketSpeed = 18f;
+        [SerializeField, Min(1f)] private float chaseRocketDamage = 12f;
+        [SerializeField, Min(0.5f)] private float chaseRocketRadius = 4.5f;
+
         [Header("Health & Damage Multipliers")]
         [SerializeField, Min(1f)] private float maxHealth = 100f;
         [SerializeField, Min(0f)] private float bulletMultiplier = 1f;
@@ -86,6 +98,8 @@ namespace MobileTacticalFPS.Gameplay
         private float _hoverPhase;
         private bool _hasHitGround;
         private bool _hasSpawnedCrashExplosion;
+        private Transform _chaseTarget;
+        private float _nextRocketTime;
 
         public string TargetDisplayName => targetDisplayName;
         public float MaxHealth => maxHealth;
@@ -184,6 +198,12 @@ namespace MobileTacticalFPS.Gameplay
 
         private void UpdateFlight(float dt)
         {
+            if (movementMode == AirMovementMode.ChasePlayer)
+            {
+                UpdateChase(dt);
+                return;
+            }
+
             if (!splineContainer || splineContainer.Spline == null || _splineLength <= 0.01f)
             {
                 if (movementMode == AirMovementMode.HoverPatrol)
@@ -285,6 +305,105 @@ namespace MobileTacticalFPS.Gameplay
             transform.rotation = immediate
                 ? targetRot
                 : Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-turnSmoothSpeed * deltaTime));
+        }
+
+        private void UpdateChase(float dt)
+        {
+            if (!_chaseTarget)
+            {
+                PlayerMotor motor = FindAnyObjectByType<PlayerMotor>();
+                if (motor)
+                    _chaseTarget = motor.transform;
+                if (!_chaseTarget)
+                    return;
+            }
+
+            Vector3 targetPos = _chaseTarget.position + Vector3.up * 1.1f;
+            Vector3 toTarget = targetPos - transform.position;
+            Vector3 flat = new Vector3(toTarget.x, 0f, toTarget.z);
+            float flatDistance = flat.magnitude;
+            Vector3 approach = flatDistance > 0.01f ? flat / flatDistance : transform.forward;
+
+            float phase = Time.time * chaseWeaveFrequency + _hoverPhase;
+            Vector3 side = Vector3.Cross(Vector3.up, approach).normalized;
+            Vector3 desired = targetPos
+                              - approach * chasePreferredDistance
+                              + side * Mathf.Sin(phase) * chaseWeaveAmplitude
+                              + Vector3.up * (chaseHeightOffset + Mathf.Sin(phase * 1.63f) * 1.3f);
+
+            Vector3 delta = desired - transform.position;
+            if (delta.sqrMagnitude > 0.04f)
+            {
+                Vector3 step = Vector3.ClampMagnitude(delta, chaseSpeed * dt);
+                transform.position += step;
+
+                Vector3 flatStep = new Vector3(step.x, 0f, step.z);
+                if (flatStep.sqrMagnitude > 0.0001f)
+                {
+                    _lastTangent = flatStep.normalized;
+                    float bank = Mathf.Clamp(-Mathf.Sin(phase) * 26f, -32f, 32f);
+                    Quaternion look = Quaternion.LookRotation(flatStep.normalized, Vector3.up) *
+                                      Quaternion.AngleAxis(bank, Vector3.forward) *
+                                      Quaternion.Euler(modelForwardOffsetEuler);
+                    transform.rotation = Quaternion.Slerp(transform.rotation, look,
+                        1f - Mathf.Exp(-turnSmoothSpeed * dt));
+                }
+            }
+
+            if (Time.time >= _nextRocketTime && flatDistance < 48f)
+            {
+                FireDroneRocket();
+                _nextRocketTime = Time.time + chaseRocketInterval + UnityEngine.Random.Range(0f, 1.4f);
+            }
+        }
+
+        private void FireDroneRocket()
+        {
+            if (!_chaseTarget)
+                return;
+
+            Vector3 spawn = transform.position + transform.forward * 1.2f;
+            Vector3 aim = _chaseTarget.position + Vector3.up * 1f;
+            Vector3 direction = (aim - spawn).sqrMagnitude > 0.01f ? (aim - spawn).normalized : transform.forward;
+
+            GameObject rocketGo = new GameObject("DroneRocket");
+            rocketGo.transform.SetPositionAndRotation(spawn, Quaternion.LookRotation(direction, Vector3.up));
+
+            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            body.name = "RocketBody";
+            Destroy(body.GetComponent<Collider>());
+            body.transform.SetParent(rocketGo.transform, false);
+            body.transform.localScale = new Vector3(0.22f, 0.22f, 0.5f);
+            Renderer renderer = body.GetComponent<Renderer>();
+            if (renderer)
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Universal Render Pipeline/Lit");
+                if (shader)
+                {
+                    Material mat = new Material(shader);
+                    Color hot = new Color(1f, 0.45f, 0.12f, 1f);
+                    if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", hot);
+                    if (mat.HasProperty("_Color")) mat.SetColor("_Color", hot);
+                    renderer.sharedMaterial = mat;
+                }
+            }
+
+            TrailRenderer trail = rocketGo.AddComponent<TrailRenderer>();
+            trail.time = 0.35f;
+            trail.startWidth = 0.18f;
+            trail.endWidth = 0.02f;
+            trail.minVertexDistance = 0.05f;
+            Shader trailShader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (trailShader)
+                trail.material = new Material(trailShader);
+            Gradient gradient = new Gradient();
+            gradient.SetKeys(
+                new[] { new GradientColorKey(new Color(1f, 0.6f, 0.2f), 0f), new GradientColorKey(new Color(0.4f, 0.38f, 0.35f), 1f) },
+                new[] { new GradientAlphaKey(0.9f, 0f), new GradientAlphaKey(0f, 1f) });
+            trail.colorGradient = gradient;
+
+            DroneRocket rocket = rocketGo.AddComponent<DroneRocket>();
+            rocket.Launch(_chaseTarget, chaseRocketSpeed, chaseRocketDamage, chaseRocketRadius, gameObject);
         }
 
         public void SetSpline(SplineContainer container, float normalizedStart = 0f)

@@ -1,5 +1,6 @@
-using System.Globalization;
+﻿using System.Globalization;
 using MobileTacticalFPS.Input;
+using GameAudioSettings = MobileTacticalFPS.Audio.AudioSettings;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -20,6 +21,10 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private Button openButton;
         [SerializeField] private Button closeButton;
         [SerializeField] private Button resetButton;
+        [SerializeField] private Button sfxButton;
+        [SerializeField] private TMP_Text sfxValueText;
+        [SerializeField] private Button musicButton;
+        [SerializeField] private TMP_Text musicValueText;
 
         [Header("Behaviour")]
         [SerializeField] private bool startOpen;
@@ -44,6 +49,15 @@ namespace MobileTacticalFPS.UI
             if (resetButton)
                 resetButton.onClick.AddListener(OnResetClicked);
 
+            if (sfxButton)
+                sfxButton.onClick.AddListener(GameAudioSettings.CycleSfx);
+
+            if (musicButton)
+                musicButton.onClick.AddListener(GameAudioSettings.CycleMusic);
+
+            GameAudioSettings.Changed += RefreshAudioLabels;
+            RefreshAudioLabels();
+
             LookSensitivitySettings.Changed += OnSensitivityChanged;
             RefreshLabel(LookSensitivitySettings.Value);
 
@@ -54,6 +68,7 @@ namespace MobileTacticalFPS.UI
         private void OnDestroy()
         {
             LookSensitivitySettings.Changed -= OnSensitivityChanged;
+            GameAudioSettings.Changed -= RefreshAudioLabels;
 
             if (sensitivitySlider)
                 sensitivitySlider.onValueChanged.RemoveListener(OnSensitivityChanged);
@@ -92,9 +107,18 @@ namespace MobileTacticalFPS.UI
         private void OnResetClicked()
         {
             LookSensitivitySettings.ResetToDefault();
+            GameAudioSettings.ResetToDefaults();
             if (sensitivitySlider)
                 sensitivitySlider.SetValueWithoutNotify(LookSensitivitySettings.DefaultValue);
             RefreshLabel(LookSensitivitySettings.DefaultValue);
+        }
+
+        private void RefreshAudioLabels()
+        {
+            if (sfxValueText)
+                sfxValueText.text = "SES  " + GameAudioSettings.Format(GameAudioSettings.SfxVolume);
+            if (musicValueText)
+                musicValueText.text = "M\u00DCZ\u0130K  " + GameAudioSettings.Format(GameAudioSettings.MusicVolume);
         }
 
         private void RefreshLabel(float value)

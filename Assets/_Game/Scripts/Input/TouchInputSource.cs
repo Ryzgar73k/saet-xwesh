@@ -17,6 +17,7 @@ namespace MobileTacticalFPS.Input
         [SerializeField] private TouchButton aimButton;
         [SerializeField] private TouchButton reloadButton;
         [SerializeField] private TouchButton crouchButton;
+        [SerializeField] private TouchButton jumpButton;
         [SerializeField] private TouchButton switchWeaponButton;
         [SerializeField] private TouchButton cameraToggleButton;
         [SerializeField] private TouchButton interactButton;
@@ -30,6 +31,7 @@ namespace MobileTacticalFPS.Input
         public Vector2 Move { get; private set; }
         public Vector2 LookDelta { get; private set; }
         public bool Sprint { get; private set; }
+        public bool JumpPressed { get; private set; }
         public bool IsCrouching { get; private set; }
         public bool CrouchTogglePressed { get; private set; }
         public bool FireHeld { get; private set; }
@@ -49,12 +51,24 @@ namespace MobileTacticalFPS.Input
 
         private void Awake()
         {
+            ResolveJumpButton();
             LayoutTouchZones();
         }
 
         private void OnEnable()
         {
+            ResolveJumpButton();
             LayoutTouchZones();
+        }
+
+        private void ResolveJumpButton()
+        {
+            if (jumpButton || !touchControlsRoot)
+                return;
+
+            Transform found = touchControlsRoot.transform.Find("JumpButton");
+            if (found)
+                jumpButton = found.GetComponent<TouchButton>();
         }
 
         /// <summary>
@@ -124,6 +138,7 @@ namespace MobileTacticalFPS.Input
             if (moveJoystick) moveJoystick.gameObject.SetActive(!mounted);
             if (reloadButton) reloadButton.gameObject.SetActive(!mounted);
             if (crouchButton) crouchButton.gameObject.SetActive(!mounted);
+            if (jumpButton) jumpButton.gameObject.SetActive(!mounted);
             if (switchWeaponButton) switchWeaponButton.gameObject.SetActive(!mounted);
             if (cameraToggleButton) cameraToggleButton.gameObject.SetActive(!mounted);
             if (mounted && detonateButton) detonateButton.gameObject.SetActive(false);
@@ -175,6 +190,8 @@ namespace MobileTacticalFPS.Input
             CrouchTogglePressed = crouchButton && crouchButton.gameObject.activeInHierarchy && crouchButton.ConsumePressed();
             if (CrouchTogglePressed)
                 IsCrouching = !IsCrouching;
+
+            JumpPressed = jumpButton && jumpButton.gameObject.activeInHierarchy && jumpButton.ConsumePressed();
         }
 
         public void SetCrouching(bool crouching)
@@ -193,6 +210,7 @@ namespace MobileTacticalFPS.Input
             LookDelta = Vector2.zero;
             Sprint = false;
             CrouchTogglePressed = false;
+            JumpPressed = false;
             FireHeld = false;
             FirePressed = false;
             AimHeld = false;

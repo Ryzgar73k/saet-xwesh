@@ -11,6 +11,7 @@ namespace MobileTacticalFPS.Input
         Vector2 Move { get; }
         Vector2 LookDelta { get; }
         bool Sprint { get; }
+        bool JumpPressed { get; }
         bool IsCrouching { get; }
         bool CrouchTogglePressed { get; }
         bool FireHeld { get; }

@@ -373,7 +373,7 @@ namespace MobileTacticalFPS.Weapons
                 ? AudioManager.Instance.HmgShotClip
                 : (AudioManager.Instance ? AudioManager.Instance.RifleShotClip : null);
             if (AudioManager.Instance && shotClip)
-                AudioManager.Instance.PlayAt(shotClip, origin, 0.9f, 0.05f, 0.7f);
+                AudioManager.Instance.PlayAt(shotClip, origin, 0.63f, 0.05f, 0.7f);
 
             ShowTracer(origin, tracerEnd);
         }

@@ -34,6 +34,7 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private TMP_Text playerHpText;
         [SerializeField] private UnityEngine.UI.Image playerHpBarFill;
         [SerializeField] private CanvasGroup damageOverlayGroup;
+        [SerializeField] private GameObject scopeOverlay;
         [SerializeField, Min(0.1f)] private float damageFlashDuration = 0.35f;
 
         [Header("Crosshair Tuning")]
@@ -119,6 +120,11 @@ namespace MobileTacticalFPS.UI
                 return;
 
             bool isAiming = weaponController && weaponController.IsAiming;
+
+            bool isScoped = isAiming && weaponSwitcher && weaponSwitcher.CurrentWeapon &&
+                            IsScopedWeapon(weaponSwitcher.CurrentWeapon);
+            if (scopeOverlay && scopeOverlay.activeSelf != isScoped)
+                scopeOverlay.SetActive(isScoped);
             bool isMoving = !_trackedEmplacement && playerMotor && playerMotor.PlanarSpeed > 0.35f;
 
             float targetSize = isAiming
@@ -274,6 +280,17 @@ namespace MobileTacticalFPS.UI
                     ? new Color(0.24f, 0.85f, 0.36f, 1f)
                     : (norm > 0.25f ? new Color(0.95f, 0.72f, 0.16f, 1f) : new Color(0.92f, 0.22f, 0.18f, 1f));
             }
+        }
+
+        private static bool IsScopedWeapon(WeaponItem weapon)
+        {
+            if (!weapon)
+                return false;
+
+            // Only the RPG-7 keeps the optic overlay; the AK-74 aims with the
+            // normal crosshair.
+            string id = weapon.WeaponId.ToLowerInvariant();
+            return id.Contains("rpg");
         }
 
         private void UpdateDamageOverlay(float dt)

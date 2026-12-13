@@ -27,6 +27,7 @@ namespace MobileTacticalFPS.Input
         public Vector2 Move { get; private set; }
         public Vector2 LookDelta { get; private set; }
         public bool Sprint { get; private set; }
+        public bool JumpPressed { get; private set; }
         public bool IsCrouching { get; private set; }
         public bool CrouchTogglePressed { get; private set; }
         public bool FireHeld { get; private set; }
@@ -82,6 +83,9 @@ namespace MobileTacticalFPS.Input
                 Move = move;
 
                 Sprint = kb.leftShiftKey.isPressed && move.y > 0.1f && !IsCrouching;
+
+                if (kb.spaceKey.wasPressedThisFrame)
+                    JumpPressed = true;
 
                 if (kb.cKey.wasPressedThisFrame)
                 {
@@ -168,6 +172,7 @@ namespace MobileTacticalFPS.Input
         private void ResetFrameTriggers()
         {
             CrouchTogglePressed = false;
+            JumpPressed = false;
             FirePressed = false;
             ReloadPressed = false;
             InteractPressed = false;

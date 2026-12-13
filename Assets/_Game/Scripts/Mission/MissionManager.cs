@@ -4,6 +4,7 @@ using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Input;
 using MobileTacticalFPS.Player;
+using MobileTacticalFPS.Progression;
 using MobileTacticalFPS.Weapons;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -187,7 +188,8 @@ namespace MobileTacticalFPS.Mission
 
             if (TotalTargets > 0 && DefeatedTargets >= TotalTargets)
             {
-                SetState(MissionState.Completed, "Tüm hedefler etkisiz hale getirildi.");
+                SetState(MissionState.Completed, "T\u00FCm hedefler etkisiz hale getirildi.");
+                PlayerProgress.AddGold(75);
             }
         }
 
@@ -306,6 +308,14 @@ namespace MobileTacticalFPS.Mission
                 Application.CanStreamedLevelBeLoaded(levelConfig.nextSceneName))
             {
                 SceneManager.LoadScene(levelConfig.nextSceneName);
+                return;
+            }
+
+            // Last level (or missing link): return to the main menu instead of
+            // silently restarting the same mission.
+            if (Application.CanStreamedLevelBeLoaded("MainMenu"))
+            {
+                LoadMainMenu();
                 return;
             }
 

@@ -32,6 +32,12 @@ namespace MobileTacticalFPS.Player
         [SerializeField] private float gravity = -20f;
         [SerializeField] private float groundedStickVelocity = -2f;
 
+        [Header("Jump")]
+        [SerializeField, Min(0.1f)] private float jumpHeight = 1.35f;
+        [SerializeField, Min(0f)] private float jumpBufferSeconds = 0.12f;
+
+        private float _jumpBufferedAt = -10f;
+
         private CharacterController _controller;
         private IPlayerInputSource _inputSource;
         private Vector3 _planarVelocity;
@@ -127,6 +133,15 @@ namespace MobileTacticalFPS.Player
         {
             Vector2 moveInput = _inputSource != null ? _inputSource.Move : Vector2.zero;
             bool sprintInput = _inputSource != null && _inputSource.Sprint;
+
+            if (_inputSource != null && _inputSource.JumpPressed)
+                _jumpBufferedAt = Time.time;
+
+            if (_controller.isGrounded && Time.time - _jumpBufferedAt <= jumpBufferSeconds)
+            {
+                _verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                _jumpBufferedAt = -10f;
+            }
 
             IsSprinting = sprintInput && !_isCrouching && moveInput.sqrMagnitude > 0.04f;
 

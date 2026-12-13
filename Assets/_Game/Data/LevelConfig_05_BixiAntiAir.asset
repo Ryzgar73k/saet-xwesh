@@ -22,6 +22,6 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 95f4f0557f13b8a4ca4e7bfeef099ad4, type: 2}
   - {fileID: 11400000, guid: dce2dc6a034407147bb049b5085cadb4, type: 2}
   startingMines: 0
-  objectiveSummary: "Bixi u\xE7aksavarla sava\u015F u\xE7aklar\u0131n\u0131 d\xFC\u015F\xFCr."
-  targetCountOverride: 2
+  objectiveSummary: "5 F-16 sava\u015F u\xE7a\u011F\u0131n\u0131 indir."
+  targetCountOverride: 5
   failDelaySeconds: 3

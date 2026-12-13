@@ -197,10 +197,10 @@ MonoBehaviour:
     m_Bits: 4294967295
   firstShotReactionDelay: 0.45
   shotsPerBurst: 3
-  timeBetweenBurstShots: 0.14
+  timeBetweenBurstShots: 0.11
   burstCooldown: 1.35
   damagePerShot: 7
-  shotSpreadDegrees: 3.8
+  shotSpreadDegrees: 2.2
   patrolWaypoints: []
   waypointWaitSeconds: 1.2
   visualRoot: {fileID: 7923167826252150182}

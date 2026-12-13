@@ -38,9 +38,9 @@ namespace MobileTacticalFPS.Weapons
 
         [Header("Hitscan & Effects")]
         [SerializeField] private LayerMask hitMask = ~0;
-        [SerializeField, Min(0.01f)] private float tracerDuration = 0.045f;
-        [SerializeField, Min(0.005f)] private float tracerWidth = 0.018f;
-        [SerializeField] private Color tracerColor = new Color(1f, 0.85f, 0.35f, 0.9f);
+        [SerializeField, Min(0.01f)] private float tracerDuration = 0.075f;
+        [SerializeField, Min(0.005f)] private float tracerWidth = 0.012f;
+        [SerializeField] private Color tracerColor = new Color(1f, 0.85f, 0.35f, 0.55f);
 
         [Header("Procedural Sway & Bob")]
         [SerializeField] private float swayAmount = 0.003f;
@@ -372,30 +372,130 @@ namespace MobileTacticalFPS.Weapons
             GameObject root = new GameObject("RPG_RocketProjectile");
             root.transform.SetPositionAndRotation(pos, rot);
 
-            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            body.name = "WarheadMesh";
+            Material bodyMat = CreateRuntimeMaterial(new Color(0.34f, 0.36f, 0.23f), 0.22f);
+            Material noseMat = CreateRuntimeMaterial(new Color(0.58f, 0.17f, 0.10f), 0.42f);
+            Material finMat = CreateRuntimeMaterial(new Color(0.19f, 0.21f, 0.15f), 0.15f);
+            Material glowMat = CreateGlowMaterial(new Color(1f, 0.58f, 0.16f));
+
+            // Main rocket body (cylinder aligned with travel direction).
+            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            body.name = "RocketBody";
             Destroy(body.GetComponent<Collider>());
             body.transform.SetParent(root.transform, false);
             body.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            body.transform.localScale = new Vector3(0.11f, 0.28f, 0.11f);
+            body.transform.localScale = new Vector3(0.075f, 0.22f, 0.075f);
+            SetRendererMaterial(body, bodyMat);
 
-            Renderer r = body.GetComponent<Renderer>();
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            if (r && shader)
+            // Bullet-shaped nose / warhead.
+            GameObject nose = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            nose.name = "Warhead";
+            Destroy(nose.GetComponent<Collider>());
+            nose.transform.SetParent(root.transform, false);
+            nose.transform.localPosition = new Vector3(0f, 0f, 0.27f);
+            nose.transform.localScale = new Vector3(0.105f, 0.15f, 0.105f);
+            SetRendererMaterial(nose, noseMat);
+
+            // Four stabiliser fins around the exhaust.
+            GameObject finsRoot = new GameObject("Fins");
+            finsRoot.transform.SetParent(root.transform, false);
+            finsRoot.transform.localPosition = new Vector3(0f, 0f, -0.18f);
+            for (int i = 0; i < 4; i++)
             {
-                Material mat = new Material(shader);
-                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(0.25f, 0.3f, 0.2f, 1f));
-                r.sharedMaterial = mat;
+                GameObject fin = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                fin.name = "Fin_" + i;
+                Destroy(fin.GetComponent<Collider>());
+                fin.transform.SetParent(finsRoot.transform, false);
+                fin.transform.localRotation = Quaternion.Euler(0f, 0f, 45f + i * 90f);
+                fin.transform.localPosition = Quaternion.Euler(0f, 0f, 45f + i * 90f) * new Vector3(0f, 0.10f, 0f);
+                fin.transform.localScale = new Vector3(0.012f, 0.13f, 0.15f);
+                SetRendererMaterial(fin, finMat);
             }
+
+            // Glowing exhaust flame.
+            GameObject exhaust = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            exhaust.name = "ExhaustGlow";
+            Destroy(exhaust.GetComponent<Collider>());
+            exhaust.transform.SetParent(root.transform, false);
+            exhaust.transform.localPosition = new Vector3(0f, 0f, -0.31f);
+            exhaust.transform.localScale = new Vector3(0.09f, 0.09f, 0.20f);
+            SetRendererMaterial(exhaust, glowMat);
+
+            // Thick smoke/exhaust trail behind the rocket.
+            TrailRenderer trail = root.AddComponent<TrailRenderer>();
+            trail.time = 0.55f;
+            trail.minVertexDistance = 0.06f;
+            trail.startWidth = 0.19f;
+            trail.endWidth = 0.02f;
+            trail.numCapVertices = 2;
+            trail.alignment = LineAlignment.View;
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            trail.receiveShadows = false;
+            Shader trailShader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (trailShader)
+                trail.material = new Material(trailShader);
+            Gradient gradient = new Gradient();
+            gradient.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(new Color(1f, 0.62f, 0.22f), 0f),
+                    new GradientColorKey(new Color(0.55f, 0.52f, 0.48f), 0.45f),
+                    new GradientColorKey(new Color(0.30f, 0.29f, 0.28f), 1f)
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0.95f, 0f),
+                    new GradientAlphaKey(0.45f, 0.55f),
+                    new GradientAlphaKey(0f, 1f)
+                });
+            trail.colorGradient = gradient;
 
             if (rocketTrailPrefab)
             {
-                GameObject trail = Instantiate(rocketTrailPrefab, root.transform);
-                trail.transform.localPosition = new Vector3(0f, 0f, -0.28f);
-                trail.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+                GameObject trailFx = Instantiate(rocketTrailPrefab, root.transform);
+                trailFx.transform.localPosition = new Vector3(0f, 0f, -0.32f);
+                trailFx.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
             }
 
             return root;
+        }
+
+        private static void SetRendererMaterial(GameObject go, Material material)
+        {
+            if (!go || !material)
+                return;
+
+            Renderer renderer = go.GetComponent<Renderer>();
+            if (renderer)
+                renderer.sharedMaterial = material;
+        }
+
+        private static Material CreateRuntimeMaterial(Color color, float smoothness)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ??
+                            Shader.Find("Universal Render Pipeline/Unlit") ??
+                            Shader.Find("Standard");
+            Material mat = new Material(shader);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.35f);
+            return mat;
+        }
+
+        private static Material CreateGlowMaterial(Color color)
+        {
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ??
+                            Shader.Find("Universal Render Pipeline/Lit") ??
+                            Shader.Find("Standard");
+            Material mat = new Material(shader);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
+            if (mat.HasProperty("_EmissionColor"))
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", color * 3.5f);
+            }
+            return mat;
         }
 
         private void HandleRocketHitConfirmed(DamageInfo dmg)
@@ -414,7 +514,7 @@ namespace MobileTacticalFPS.Weapons
                 : (data.category == WeaponCategory.Secondary ? audio.PistolShotClip : audio.RifleShotClip);
 
             if (clip)
-                audio.PlayAt(clip, pos, 0.85f, 0.05f, 0.4f);
+                audio.PlayAt(clip, pos, 0.6f, 0.05f, 0.4f);
         }
 
         private Vector3 ResolveMuzzleOrigin(WeaponItem item, Camera cam)
