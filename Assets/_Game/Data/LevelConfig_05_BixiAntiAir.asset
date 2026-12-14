@@ -1,4 +1,4 @@
-%YAML 1.1
+﻿%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!114 &11400000
 MonoBehaviour:
@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: LevelConfig_05_BixiAntiAir
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Mission.LevelConfig
   levelId: level_05
-  displayTitle: 'LEVEL 5: BIXI HAVA SAVUNMA'
+  displayTitle: "B\u00D6L\u00DCM 5: BIXI HAVA SAVUNMA"
   sceneName: Level05_BixiAntiAir
   nextSceneName: Level06_ConvoyInfantry
   cameraPolicy: 2

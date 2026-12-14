@@ -2385,7 +2385,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "M2 .50 u\xE7aksavarla g\xF6ky\xFCz\xFCnde\n2 sava\u015F u\xE7a\u011F\u0131n\u0131 indir"
+  m_text: "4 F-16 sava\u015F u\xE7a\u011F\u0131n\u0131\nBixi u\xE7aksavarla indir"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: cd54131cf51f3ae4b84b8a212ce07e51, type: 2}
   m_sharedMaterial: {fileID: 4125597351147750555, guid: cd54131cf51f3ae4b84b8a212ce07e51, type: 2}
@@ -15334,7 +15334,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "3 ke\u015Fif dronunu AK-74 ile\n\xFCsse yakla\u015Fmadan d\xFC\u015F\xFCr"
+  m_text: "6 sald\u0131r\u0131 dronunu AK-74 ile\nd\xFC\u015F\xFCr, \xFCss\xFC koru"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: cd54131cf51f3ae4b84b8a212ce07e51, type: 2}
   m_sharedMaterial: {fileID: 4125597351147750555, guid: cd54131cf51f3ae4b84b8a212ce07e51, type: 2}

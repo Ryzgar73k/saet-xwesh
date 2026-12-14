@@ -1,4 +1,4 @@
-%YAML 1.1
+﻿%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!114 &11400000
 MonoBehaviour:
@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: LevelConfig_03_DroneDefense
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Mission.LevelConfig
   levelId: level_03
-  displayTitle: 'LEVEL 3: DRONE SAVUNMASI'
+  displayTitle: "B\u00D6L\u00DCM 3: DRONE SAVUNMASI"
   sceneName: Level03_DroneDefense
   nextSceneName: Level04_HelicopterDown
   cameraPolicy: 2
