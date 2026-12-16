@@ -407,10 +407,10 @@ namespace MobileTacticalFPS.Editor
             var t = NewTex(w, h);
             float cx = w * 0.5f - 0.5f, cy = h * 0.5f - 0.5f;
             Color c = Color.white;
-            DrawAALine(t, cx - 28f, cy - 10f, cx, cy - 34f, 3f, c);
-            DrawAALine(t, cx,       cy - 34f, cx + 28f, cy - 10f, 3f, c);
-            DrawAALine(t, cx - 20f, cy + 12f, cx, cy - 10f, 2.5f, c);
-            DrawAALine(t, cx,       cy - 10f, cx + 20f, cy + 12f, 2.5f, c);
+            DrawAALine(t, cx - 28f, cy - 12f, cx, cy + 16f, 3f, c);
+            DrawAALine(t, cx,       cy + 16f, cx + 28f, cy - 12f, 3f, c);
+            DrawAALine(t, cx - 20f, cy - 30f, cx, cy - 8f, 2.5f, c);
+            DrawAALine(t, cx,       cy - 8f,  cx + 20f, cy - 30f, 2.5f, c);
             t.Apply();
             return t;
         }

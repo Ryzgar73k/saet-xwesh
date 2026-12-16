@@ -69,7 +69,7 @@ namespace MobileTacticalFPS.Mission
             _captureRing.positionCount = 33; // 32 segments + closing point
             _captureRing.startWidth = 0.25f;
             _captureRing.endWidth = 0.12f;
-            _captureRing.useWorldSpace = true;
+            _captureRing.useWorldSpace = false;
             _captureRing.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _captureRing.receiveShadows = false;
             _captureRing.loop = true;
