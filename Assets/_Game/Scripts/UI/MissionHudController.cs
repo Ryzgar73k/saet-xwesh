@@ -7,8 +7,8 @@ using UnityEngine.InputSystem;
 namespace MobileTacticalFPS.UI
 {
     /// <summary>
-    /// Pure uGUI mission status bar + end-of-mission result panel (Restart / Next Level).
-    /// Zero OnGUI.
+    /// Pure uGUI mission status bar + end-of-mission result panel (Restart / Next Level),
+    /// with an optional capture-zone progress bar.
     /// </summary>
     [DisallowMultipleComponent]
     public class MissionHudController : MonoBehaviour
@@ -37,6 +37,11 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private UnityEngine.UI.Image heatBarFill;
         [SerializeField] private TMP_Text interactionPromptText;
 
+        [Header("Capture Zone (Optional)")]
+        [SerializeField] private GameObject captureBarRoot;
+        [SerializeField] private UnityEngine.UI.Image captureBarFill;
+        [SerializeField] private TMP_Text captureStatusText;
+
         private bool _wasMounted;
 
         private void Awake()
@@ -51,6 +56,8 @@ namespace MobileTacticalFPS.UI
                 heatBarRoot.SetActive(false);
             if (interactionPromptText)
                 interactionPromptText.gameObject.SetActive(false);
+            if (captureBarRoot)
+                captureBarRoot.SetActive(false);
 
             if (restartButton)
                 restartButton.onClick.AddListener(OnRestartClicked);
@@ -116,6 +123,42 @@ namespace MobileTacticalFPS.UI
             }
         }
 
+        // ── Capture zone public API ───────────────────────────────────────────
+
+        /// <summary>
+        /// Updates the optional capture-zone progress bar.
+        /// </summary>
+        /// <param name="visible">Whether to show the bar at all.</param>
+        /// <param name="progress01">Fill amount in [0, 1].</param>
+        /// <param name="label">Status label displayed next to the bar.</param>
+        public void SetCaptureProgress(bool visible, float progress01, string label)
+        {
+            if (captureBarRoot)
+                captureBarRoot.SetActive(visible);
+
+            if (!visible)
+                return;
+
+            if (captureBarFill)
+            {
+                float clamped = Mathf.Clamp01(progress01);
+                RectTransform rt = captureBarFill.rectTransform;
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = new Vector2(clamped, 1f);
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+                captureBarFill.color = Color.Lerp(
+                    new Color(0.24f, 0.65f, 1f, 1f),
+                    new Color(0.18f, 0.95f, 0.45f, 1f),
+                    clamped);
+            }
+
+            if (captureStatusText)
+                captureStatusText.text = label ?? string.Empty;
+        }
+
+        // ── Emplacement status ────────────────────────────────────────────────
+
         private void RefreshEmplacementStatus()
         {
             EmplacementWeapon mounted = EmplacementWeapon.ActiveMounted;
@@ -176,6 +219,8 @@ namespace MobileTacticalFPS.UI
                     interactionPromptText.text = "[E] BIXI MEVZİYE GEÇ";
             }
         }
+
+        // ── Mission event handlers ────────────────────────────────────────────
 
         private void HandleProgressChanged(int defeated, int total)
         {
@@ -254,18 +299,23 @@ namespace MobileTacticalFPS.UI
             }
         }
 
+        // ── Button handlers ───────────────────────────────────────────────────
+
         private void OnRestartClicked()
         {
+            Time.timeScale = 1f;
             missionManager?.RestartLevel();
         }
 
         private void OnNextLevelClicked()
         {
+            Time.timeScale = 1f;
             missionManager?.LoadNextLevel();
         }
 
         private void OnMainMenuClicked()
         {
+            Time.timeScale = 1f;
             missionManager?.LoadMainMenu();
         }
     }

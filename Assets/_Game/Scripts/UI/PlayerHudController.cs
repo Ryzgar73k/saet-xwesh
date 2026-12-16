@@ -5,12 +5,14 @@ using MobileTacticalFPS.Player;
 using MobileTacticalFPS.Weapons;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace MobileTacticalFPS.UI
 {
     /// <summary>
     /// Pure uGUI + TextMeshPro HUD controller (zero OnGUI).
-    /// Displays dynamic crosshair + hitmarker, active weapon/ammo counter, and camera mode badge.
+    /// Displays dynamic crosshair + hitmarker, active weapon/ammo counter, camera mode badge,
+    /// tactical compass, directional damage indicator, kill confirm, and stealth meter.
     /// </summary>
     [DisallowMultipleComponent]
     public class PlayerHudController : MonoBehaviour
@@ -25,14 +27,14 @@ namespace MobileTacticalFPS.UI
 
         [Header("HUD Elements")]
         [SerializeField] private RectTransform crosshairRoot;
-        [SerializeField] private UnityEngine.UI.Graphic hitmarkerGraphic;
+        [SerializeField] private Graphic hitmarkerGraphic;
         [SerializeField] private TMP_Text weaponNameText;
         [SerializeField] private TMP_Text ammoText;
         [SerializeField] private TMP_Text cameraModeText;
 
         [Header("Player Health & Damage Overlay")]
         [SerializeField] private TMP_Text playerHpText;
-        [SerializeField] private UnityEngine.UI.Image playerHpBarFill;
+        [SerializeField] private Image playerHpBarFill;
         [SerializeField] private CanvasGroup damageOverlayGroup;
         [SerializeField] private GameObject scopeOverlay;
         [SerializeField, Min(0.1f)] private float damageFlashDuration = 0.35f;
@@ -43,9 +45,50 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private float adsCrosshairSize = 14f;
         [SerializeField, Min(0.05f)] private float hitmarkerDuration = 0.14f;
 
+        [Header("Modern Tactical HUD")]
+        [SerializeField] private TMP_Text compassText;
+        [SerializeField] private RectTransform directionalDamageIndicator;
+        [SerializeField] private CanvasGroup directionalDamageGroup;
+        [SerializeField] private TMP_Text killConfirmText;
+        [SerializeField] private CanvasGroup killConfirmGroup;
+        [SerializeField] private GameObject stealthMeterRoot;
+        [SerializeField] private Image stealthMeterFill;
+        [SerializeField] private TMP_Text stealthStatusText;
+        [SerializeField] private Graphic[] crosshairTicks;
+
+        // ── private state ──────────────────────────────────────────────────────
+
         private Coroutine _hitmarkerRoutine;
         private float _damageFlashTimer;
         private EmplacementWeapon _trackedEmplacement;
+
+        // Compass
+        private static readonly string[] CardinalLabels = { "K", "KD", "D", "GD", "G", "GB", "B", "KB" };
+        private static readonly float[] CardinalAngles = { 0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f };
+        private const float CompassWindowDeg = 90f;
+
+        // Crosshair spread
+        private float _crosshairSpreadOffset;
+        private const float SpreadDecay = 8f;
+
+        // Crosshair tick raycast
+        private float _tickRaycastTimer;
+        private const float TickRaycastInterval = 0.08f;
+        private static readonly Color TickColorNeutral = new Color(1f, 1f, 1f, 1f);
+        private static readonly Color TickColorEnemy = new Color(1f, 0.38f, 0.32f, 1f);
+
+        // Directional damage
+        private Coroutine _damageIndicatorRoutine;
+
+        // Kill confirm
+        private Coroutine _killConfirmRoutine;
+
+        // Low-health pulse
+        private float _lowHealthPulsePhase;
+        private const float LowHealthThreshold = 0.30f;
+        private const float LowHealthPulseSpeed = 2.4f;
+
+        // ── Unity lifecycle ────────────────────────────────────────────────────
 
         private void Awake()
         {
@@ -56,6 +99,17 @@ namespace MobileTacticalFPS.UI
                 hitmarkerGraphic.enabled = false;
             if (damageOverlayGroup)
                 damageOverlayGroup.alpha = 0f;
+
+            if (killConfirmGroup)
+                killConfirmGroup.alpha = 0f;
+            if (killConfirmText)
+                killConfirmText.gameObject.SetActive(false);
+
+            if (directionalDamageGroup)
+                directionalDamageGroup.alpha = 0f;
+
+            if (stealthMeterRoot)
+                stealthMeterRoot.SetActive(false);
         }
 
         private void OnEnable()
@@ -115,6 +169,10 @@ namespace MobileTacticalFPS.UI
         {
             SyncEmplacementHud();
             UpdateDamageOverlay(Time.deltaTime);
+            UpdateCompass();
+            UpdateCrosshairSpreadDecay(Time.deltaTime);
+            UpdateTickRaycast();
+            UpdateLowHealthPulse(Time.deltaTime);
 
             if (!crosshairRoot)
                 return;
@@ -125,16 +183,332 @@ namespace MobileTacticalFPS.UI
                             IsScopedWeapon(weaponSwitcher.CurrentWeapon);
             if (scopeOverlay && scopeOverlay.activeSelf != isScoped)
                 scopeOverlay.SetActive(isScoped);
+
             bool isMoving = !_trackedEmplacement && playerMotor && playerMotor.PlanarSpeed > 0.35f;
 
-            float targetSize = isAiming
+            float targetBase = isAiming
                 ? adsCrosshairSize
                 : (isMoving ? moveCrosshairSize : (_trackedEmplacement ? 20f : hipCrosshairSize));
+
+            float targetSize = targetBase + _crosshairSpreadOffset;
 
             Vector2 size = crosshairRoot.sizeDelta;
             float next = Mathf.Lerp(size.x, targetSize, 1f - Mathf.Exp(-14f * Time.deltaTime));
             crosshairRoot.sizeDelta = new Vector2(next, next);
         }
+
+        // ── Compass ───────────────────────────────────────────────────────────
+
+        private void UpdateCompass()
+        {
+            if (!compassText)
+                return;
+
+            Transform camTransform = null;
+            if (cameraController != null && cameraController.ActiveCamera != null)
+                camTransform = cameraController.ActiveCamera.transform;
+            else if (Camera.main != null)
+                camTransform = Camera.main.transform;
+
+            if (camTransform == null)
+            {
+                compassText.text = string.Empty;
+                return;
+            }
+
+            Vector3 forward = camTransform.forward;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.001f)
+                forward = Vector3.forward;
+            else
+                forward.Normalize();
+
+            float yaw = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+            if (yaw < 0f) yaw += 360f;
+
+            int degrees = Mathf.RoundToInt(yaw) % 360;
+            compassText.text = BuildCompassStrip(yaw, degrees);
+        }
+
+        private static string BuildCompassStrip(float yaw, int degrees)
+        {
+            // Find the nearest cardinal to the left, center, and right within the window.
+            int centerCardinal = -1;
+            float minDist = float.MaxValue;
+            for (int i = 0; i < CardinalAngles.Length; i++)
+            {
+                float diff = Mathf.Abs(DeltaAngle(yaw, CardinalAngles[i]));
+                if (diff < minDist)
+                {
+                    minDist = diff;
+                    centerCardinal = i;
+                }
+            }
+
+            int prevIdx = (centerCardinal - 1 + CardinalLabels.Length) % CardinalLabels.Length;
+            int nextIdx = (centerCardinal + 1) % CardinalLabels.Length;
+
+            string prev = CardinalLabels[prevIdx];
+            string center = CardinalLabels[centerCardinal];
+            string next = CardinalLabels[nextIdx];
+
+            return $"{prev}  ·  {center} {degrees:000}°  ·  {next}";
+        }
+
+        private static float DeltaAngle(float a, float b)
+        {
+            float diff = (b - a + 360f) % 360f;
+            if (diff > 180f) diff -= 360f;
+            return diff;
+        }
+
+        // ── Crosshair spread ──────────────────────────────────────────────────
+
+        /// <summary>Adds a decaying spread impulse to the crosshair (e.g. on fire).</summary>
+        public void PulseCrosshairSpread(float amount)
+        {
+            _crosshairSpreadOffset += amount;
+        }
+
+        private void UpdateCrosshairSpreadDecay(float dt)
+        {
+            if (_crosshairSpreadOffset <= 0f)
+                return;
+            _crosshairSpreadOffset = Mathf.Max(0f, _crosshairSpreadOffset - SpreadDecay * dt);
+        }
+
+        // ── Tick raycast / enemy tint ─────────────────────────────────────────
+
+        private void UpdateTickRaycast()
+        {
+            if (crosshairTicks == null || crosshairTicks.Length == 0)
+                return;
+
+            _tickRaycastTimer -= Time.deltaTime;
+            if (_tickRaycastTimer > 0f)
+                return;
+            _tickRaycastTimer = TickRaycastInterval;
+
+            Transform camTransform = null;
+            Camera cam = null;
+            if (cameraController != null && cameraController.ActiveCamera != null)
+            {
+                cam = cameraController.ActiveCamera;
+                camTransform = cam.transform;
+            }
+            else if (Camera.main != null)
+            {
+                cam = Camera.main;
+                camTransform = cam.transform;
+            }
+
+            if (camTransform == null)
+            {
+                SetTickColor(TickColorNeutral);
+                return;
+            }
+
+            Ray ray = new Ray(camTransform.position, camTransform.forward);
+            bool hitsEnemy = false;
+
+            if (Physics.Raycast(ray, out RaycastHit hit, 500f))
+            {
+                // Check the hit object and its parents for IDamageable, excluding the player.
+                GameObject hitGo = hit.collider.gameObject;
+                bool isPlayer = playerMotor != null && hitGo.transform.IsChildOf(playerMotor.transform);
+                if (!isPlayer)
+                {
+                    IDamageable damageable = hitGo.GetComponentInParent<IDamageable>();
+                    hitsEnemy = damageable != null;
+                }
+            }
+
+            SetTickColor(hitsEnemy ? TickColorEnemy : TickColorNeutral);
+        }
+
+        private void SetTickColor(Color color)
+        {
+            for (int i = 0; i < crosshairTicks.Length; i++)
+            {
+                if (crosshairTicks[i] != null)
+                    crosshairTicks[i].color = color;
+            }
+        }
+
+        // ── Directional damage ────────────────────────────────────────────────
+
+        private void ShowDirectionalDamage(DamageInfo info)
+        {
+            if (!directionalDamageIndicator || !directionalDamageGroup)
+                return;
+
+            Transform camTransform = null;
+            if (cameraController != null && cameraController.ActiveCamera != null)
+                camTransform = cameraController.ActiveCamera.transform;
+            else if (Camera.main != null)
+                camTransform = Camera.main.transform;
+
+            if (camTransform == null)
+                return;
+
+            // Determine the world-space direction toward the damage source.
+            Vector3 sourceDir;
+            if (info.Source != null)
+            {
+                sourceDir = info.Source.transform.position - camTransform.position;
+            }
+            else if (info.Direction.sqrMagnitude > 0.001f)
+            {
+                sourceDir = -info.Direction;
+            }
+            else
+            {
+                return;
+            }
+
+            sourceDir.y = 0f;
+            if (sourceDir.sqrMagnitude < 0.001f)
+                return;
+            sourceDir.Normalize();
+
+            Vector3 camForward = camTransform.forward;
+            camForward.y = 0f;
+            if (camForward.sqrMagnitude < 0.001f)
+                camForward = Vector3.forward;
+            else
+                camForward.Normalize();
+
+            // Signed angle around Y from camera forward to source direction -> Z rotation for UI.
+            float angle = Vector3.SignedAngle(camForward, sourceDir, Vector3.up);
+            directionalDamageIndicator.localEulerAngles = new Vector3(0f, 0f, -angle);
+
+            if (_damageIndicatorRoutine != null)
+                StopCoroutine(_damageIndicatorRoutine);
+            _damageIndicatorRoutine = StartCoroutine(FadeDamageIndicator());
+        }
+
+        private IEnumerator FadeDamageIndicator()
+        {
+            const float duration = 0.9f;
+            directionalDamageGroup.alpha = 1f;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                directionalDamageGroup.alpha = Mathf.Lerp(1f, 0f, elapsed / duration);
+                yield return null;
+            }
+            directionalDamageGroup.alpha = 0f;
+            _damageIndicatorRoutine = null;
+        }
+
+        // ── Kill confirm ──────────────────────────────────────────────────────
+
+        /// <summary>Displays a kill-confirm label and fades it out over 1.3 s.</summary>
+        public void ShowKillConfirm(string label)
+        {
+            if (!killConfirmGroup)
+                return;
+
+            if (killConfirmText)
+            {
+                killConfirmText.text = string.IsNullOrEmpty(label) ? "ÖLDÜRÜLDÜ" : label;
+                killConfirmText.gameObject.SetActive(true);
+            }
+
+            if (_killConfirmRoutine != null)
+                StopCoroutine(_killConfirmRoutine);
+            _killConfirmRoutine = StartCoroutine(FadeKillConfirm());
+        }
+
+        private IEnumerator FadeKillConfirm()
+        {
+            const float holdTime = 0.3f;
+            const float fadeTime = 1.0f;
+            killConfirmGroup.alpha = 1f;
+
+            yield return new WaitForSeconds(holdTime);
+
+            float elapsed = 0f;
+            while (elapsed < fadeTime)
+            {
+                elapsed += Time.deltaTime;
+                killConfirmGroup.alpha = Mathf.Lerp(1f, 0f, elapsed / fadeTime);
+                yield return null;
+            }
+
+            killConfirmGroup.alpha = 0f;
+            if (killConfirmText)
+                killConfirmText.gameObject.SetActive(false);
+            _killConfirmRoutine = null;
+        }
+
+        // ── Stealth state ─────────────────────────────────────────────────────
+
+        /// <summary>Updates the stealth/detection meter UI.</summary>
+        public void SetStealthState(bool visible, float detection01, bool alerted, string customLabel = null)
+        {
+            if (stealthMeterRoot)
+                stealthMeterRoot.SetActive(visible);
+
+            if (!visible)
+                return;
+
+            if (stealthMeterFill)
+            {
+                float clamped = Mathf.Clamp01(detection01);
+                RectTransform rt = stealthMeterFill.rectTransform;
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = new Vector2(clamped, 1f);
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+
+                stealthMeterFill.color = alerted
+                    ? new Color(1f, 0.22f, 0.18f, 1f)
+                    : Color.Lerp(new Color(0.24f, 0.85f, 0.36f, 1f), new Color(0.95f, 0.72f, 0.16f, 1f), clamped);
+            }
+
+            if (stealthStatusText)
+            {
+                if (!string.IsNullOrEmpty(customLabel))
+                {
+                    stealthStatusText.text = customLabel;
+                }
+                else if (alerted)
+                {
+                    stealthStatusText.text = "ALARMDA";
+                }
+                else
+                {
+                    stealthStatusText.text = detection01 >= 0.75f ? "ŞÜPHELİ" : "GİZLİ";
+                }
+            }
+        }
+
+        // ── Low-health pulse ──────────────────────────────────────────────────
+
+        private void UpdateLowHealthPulse(float dt)
+        {
+            if (!damageOverlayGroup)
+                return;
+            if (playerHealth == null || playerHealth.IsDead)
+                return;
+            if (_damageFlashTimer > 0f)
+                return;
+
+            if (playerHealth.HealthNormalized <= LowHealthThreshold)
+            {
+                _lowHealthPulsePhase += LowHealthPulseSpeed * dt;
+                float pulse = (Mathf.Sin(_lowHealthPulsePhase) + 1f) * 0.5f;
+                damageOverlayGroup.alpha = Mathf.Lerp(0.14f, 0.32f, pulse);
+            }
+            else
+            {
+                _lowHealthPulsePhase = 0f;
+            }
+        }
+
+        // ── Emplacement sync ──────────────────────────────────────────────────
 
         private void SyncEmplacementHud()
         {
@@ -181,6 +555,8 @@ namespace MobileTacticalFPS.UI
                     : $"SINIRSIZ | ISI: {pct}%";
             }
         }
+
+        // ── Event handlers ────────────────────────────────────────────────────
 
         private void HandleMineStateChanged()
         {
@@ -249,6 +625,7 @@ namespace MobileTacticalFPS.UI
             _damageFlashTimer = damageFlashDuration;
             if (damageOverlayGroup)
                 damageOverlayGroup.alpha = 0.52f;
+            ShowDirectionalDamage(info);
         }
 
         private void HandlePlayerDied(DamageInfo info)
@@ -257,6 +634,8 @@ namespace MobileTacticalFPS.UI
             if (damageOverlayGroup)
                 damageOverlayGroup.alpha = 0.65f;
         }
+
+        // ── Health HUD ────────────────────────────────────────────────────────
 
         private void RefreshPlayerHealthHud()
         {
@@ -282,13 +661,13 @@ namespace MobileTacticalFPS.UI
             }
         }
 
+        // ── Helpers ───────────────────────────────────────────────────────────
+
         private static bool IsScopedWeapon(WeaponItem weapon)
         {
             if (!weapon)
                 return false;
 
-            // Only the RPG-7 keeps the optic overlay; the AK-74 aims with the
-            // normal crosshair.
             string id = weapon.WeaponId.ToLowerInvariant();
             return id.Contains("rpg");
         }
@@ -304,7 +683,13 @@ namespace MobileTacticalFPS.UI
             if (_damageFlashTimer > 0f)
             {
                 _damageFlashTimer = Mathf.Max(0f, _damageFlashTimer - dt);
-                damageOverlayGroup.alpha = Mathf.Lerp(0f, 0.52f, _damageFlashTimer / Mathf.Max(0.01f, damageFlashDuration));
+                float alpha = Mathf.Lerp(0f, 0.52f, _damageFlashTimer / Mathf.Max(0.01f, damageFlashDuration));
+                // Low-health pulse takes over once the flash fades.
+                damageOverlayGroup.alpha = alpha;
+            }
+            else if (playerHealth != null && playerHealth.HealthNormalized <= LowHealthThreshold)
+            {
+                // Handled by UpdateLowHealthPulse.
             }
             else if (damageOverlayGroup.alpha > 0f)
             {

@@ -1,5 +1,6 @@
-﻿using System.Globalization;
+using System.Globalization;
 using MobileTacticalFPS.Input;
+using MobileTacticalFPS.Mission;
 using GameAudioSettings = MobileTacticalFPS.Audio.AudioSettings;
 using TMPro;
 using UnityEngine;
@@ -9,7 +10,8 @@ namespace MobileTacticalFPS.UI
 {
     /// <summary>
     /// Small mobile-friendly settings overlay used both in the main menu and
-    /// in-game. Currently exposes the persistent look sensitivity slider.
+    /// in-game. Currently exposes the persistent look sensitivity slider,
+    /// aim assist toggle, and optional mission navigation buttons.
     /// </summary>
     [DisallowMultipleComponent]
     public class SettingsPanelController : MonoBehaviour
@@ -26,8 +28,19 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private Button musicButton;
         [SerializeField] private TMP_Text musicValueText;
 
+        [Header("Aim Assist")]
+        [SerializeField] private Button aimAssistButton;
+        [SerializeField] private TMP_Text aimAssistValueText;
+
+        [Header("Mission Navigation")]
+        [SerializeField] private Button restartMissionButton;
+        [SerializeField] private Button mainMenuNavButton;
+
         [Header("Behaviour")]
         [SerializeField] private bool startOpen;
+        [SerializeField] private bool pauseTimeWhenOpen = true;
+
+        private bool _pausedByThisController;
 
         private void Awake()
         {
@@ -55,11 +68,22 @@ namespace MobileTacticalFPS.UI
             if (musicButton)
                 musicButton.onClick.AddListener(GameAudioSettings.CycleMusic);
 
+            if (aimAssistButton)
+                aimAssistButton.onClick.AddListener(OnAimAssistClicked);
+
+            if (restartMissionButton)
+                restartMissionButton.onClick.AddListener(OnRestartMissionClicked);
+
+            if (mainMenuNavButton)
+                mainMenuNavButton.onClick.AddListener(OnMainMenuNavClicked);
+
             GameAudioSettings.Changed += RefreshAudioLabels;
             RefreshAudioLabels();
 
             LookSensitivitySettings.Changed += OnSensitivityChanged;
+            LookSensitivitySettings.AimAssistChanged += OnAimAssistChanged;
             RefreshLabel(LookSensitivitySettings.Value);
+            RefreshAimAssistLabel(LookSensitivitySettings.AimAssistEnabled);
 
             if (panelRoot)
                 panelRoot.SetActive(startOpen);
@@ -68,10 +92,13 @@ namespace MobileTacticalFPS.UI
         private void OnDestroy()
         {
             LookSensitivitySettings.Changed -= OnSensitivityChanged;
+            LookSensitivitySettings.AimAssistChanged -= OnAimAssistChanged;
             GameAudioSettings.Changed -= RefreshAudioLabels;
 
             if (sensitivitySlider)
                 sensitivitySlider.onValueChanged.RemoveListener(OnSensitivityChanged);
+
+            RestoreTimeScale();
         }
 
         public void Toggle()
@@ -79,22 +106,34 @@ namespace MobileTacticalFPS.UI
             if (!panelRoot)
                 return;
 
-            panelRoot.SetActive(!panelRoot.activeSelf);
             if (panelRoot.activeSelf)
-                RefreshLabel(LookSensitivitySettings.Value);
+                Close();
+            else
+                Open();
         }
 
         public void Open()
         {
-            if (panelRoot)
-                panelRoot.SetActive(true);
+            if (!panelRoot)
+                return;
+
+            panelRoot.SetActive(true);
             RefreshLabel(LookSensitivitySettings.Value);
+            RefreshAimAssistLabel(LookSensitivitySettings.AimAssistEnabled);
+
+            if (pauseTimeWhenOpen && !_pausedByThisController && MissionManagerExists())
+            {
+                Time.timeScale = 0f;
+                _pausedByThisController = true;
+            }
         }
 
         public void Close()
         {
             if (panelRoot)
                 panelRoot.SetActive(false);
+
+            RestoreTimeScale();
         }
 
         private void OnSensitivityChanged(float value)
@@ -104,6 +143,16 @@ namespace MobileTacticalFPS.UI
             RefreshLabel(LookSensitivitySettings.Value);
         }
 
+        private void OnAimAssistChanged(bool enabled)
+        {
+            RefreshAimAssistLabel(enabled);
+        }
+
+        private void OnAimAssistClicked()
+        {
+            LookSensitivitySettings.SetAimAssistEnabled(!LookSensitivitySettings.AimAssistEnabled);
+        }
+
         private void OnResetClicked()
         {
             LookSensitivitySettings.ResetToDefault();
@@ -111,6 +160,23 @@ namespace MobileTacticalFPS.UI
             if (sensitivitySlider)
                 sensitivitySlider.SetValueWithoutNotify(LookSensitivitySettings.DefaultValue);
             RefreshLabel(LookSensitivitySettings.DefaultValue);
+            RefreshAimAssistLabel(LookSensitivitySettings.AimAssistEnabled);
+        }
+
+        private void OnRestartMissionClicked()
+        {
+            RestoreTimeScale();
+            Close();
+            MissionManager mgr = FindAnyObjectByType<MissionManager>();
+            mgr?.RestartLevel();
+        }
+
+        private void OnMainMenuNavClicked()
+        {
+            RestoreTimeScale();
+            Close();
+            MissionManager mgr = FindAnyObjectByType<MissionManager>();
+            mgr?.LoadMainMenu();
         }
 
         private void RefreshAudioLabels()
@@ -125,6 +191,26 @@ namespace MobileTacticalFPS.UI
         {
             if (sensitivityValueText)
                 sensitivityValueText.text = value.ToString("0.00", CultureInfo.InvariantCulture) + "x";
+        }
+
+        private void RefreshAimAssistLabel(bool enabled)
+        {
+            if (aimAssistValueText)
+                aimAssistValueText.text = enabled ? "N\u0130\u015eAN DESTE\u011e\u0130  AÇIK" : "N\u0130\u015eAN DESTE\u011e\u0130  KAPALI";
+        }
+
+        private void RestoreTimeScale()
+        {
+            if (_pausedByThisController)
+            {
+                Time.timeScale = 1f;
+                _pausedByThisController = false;
+            }
+        }
+
+        private static bool MissionManagerExists()
+        {
+            return FindAnyObjectByType<MissionManager>() != null;
         }
     }
 

@@ -16,11 +16,19 @@ namespace MobileTacticalFPS.Input
         public const float MaxValue = 3.0f;
         public const float DefaultValue = 1.0f;
 
+        public const string AimAssistPrefsKey = "mtfps.aim_assist_enabled";
+
         private static bool _loaded;
         private static float _value = DefaultValue;
 
+        private static bool _aimAssistLoaded;
+        private static bool _aimAssistEnabled;
+
         /// <summary>Raised whenever the sensitivity changes (value is the new multiplier).</summary>
         public static event Action<float> Changed;
+
+        /// <summary>Raised whenever the aim assist setting changes.</summary>
+        public static event Action<bool> AimAssistChanged;
 
         public static float Value
         {
@@ -38,6 +46,20 @@ namespace MobileTacticalFPS.Input
 
         public static float Multiplier => Value;
 
+        public static bool AimAssistEnabled
+        {
+            get
+            {
+                if (!_aimAssistLoaded)
+                {
+                    _aimAssistEnabled = PlayerPrefs.GetInt(AimAssistPrefsKey, 1) == 1;
+                    _aimAssistLoaded = true;
+                }
+
+                return _aimAssistEnabled;
+            }
+        }
+
         public static void SetValue(float value)
         {
             float clamped = Mathf.Clamp(value, MinValue, MaxValue);
@@ -48,9 +70,19 @@ namespace MobileTacticalFPS.Input
             Changed?.Invoke(clamped);
         }
 
+        public static void SetAimAssistEnabled(bool enabled)
+        {
+            _aimAssistEnabled = enabled;
+            _aimAssistLoaded = true;
+            PlayerPrefs.SetInt(AimAssistPrefsKey, enabled ? 1 : 0);
+            PlayerPrefs.Save();
+            AimAssistChanged?.Invoke(enabled);
+        }
+
         public static void ResetToDefault()
         {
             SetValue(DefaultValue);
+            SetAimAssistEnabled(true);
         }
     }
 }
