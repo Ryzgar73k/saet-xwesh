@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Weapons;
 using TMPro;
@@ -21,6 +22,13 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private TMP_Text missionTitleText;
         [SerializeField] private TMP_Text objectiveProgressText;
         [SerializeField] private TMP_Text resourceText;
+        [SerializeField] private UnityEngine.UI.Image objectiveProgressFill;
+
+        [Header("Result Panel Isolation")]
+        [SerializeField] private GameObject resultDimmer;
+        [SerializeField] private CanvasGroup gameplayHudGroup;
+        [SerializeField] private CanvasGroup[] hudIsolationGroups;
+        [SerializeField] private CanvasGroup[] hudFadeGroups;
 
         [Header("Result Panel")]
         [SerializeField] private GameObject resultPanel;
@@ -44,6 +52,11 @@ namespace MobileTacticalFPS.UI
         private bool _wasMounted;
         private EmplacementWeapon[] _emplacements;
 
+        private const float ResultButtonWidth = 252f;
+        private const float ResultButtonHeight = 72f;
+        private const float ResultButtonGap = 28f;
+        private const float ResultButtonBottomY = 76f;
+
         private void Awake()
         {
             if (!missionManager) missionManager = FindAnyObjectByType<MissionManager>();
@@ -52,6 +65,9 @@ namespace MobileTacticalFPS.UI
 
             if (resultPanel)
                 resultPanel.SetActive(false);
+            if (resultDimmer)
+                resultDimmer.SetActive(false);
+            ApplyResultIsolation(false);
             if (heatBarRoot)
                 heatBarRoot.SetActive(false);
             if (interactionPromptText)
@@ -257,7 +273,21 @@ namespace MobileTacticalFPS.UI
         private void HandleProgressChanged(int defeated, int total)
         {
             if (objectiveProgressText)
-                objectiveProgressText.text = $"HEDEFLER: {defeated} / {total}";
+                objectiveProgressText.text = $"HEDEFLER  {defeated}/{total}";
+
+            if (objectiveProgressFill)
+            {
+                float progress = total > 0 ? Mathf.Clamp01((float)defeated / total) : 0f;
+                RectTransform rt = objectiveProgressFill.rectTransform;
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = new Vector2(progress, 1f);
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+                objectiveProgressFill.color = Color.Lerp(
+                    new Color(0.95f, 0.72f, 0.20f, 1f),
+                    new Color(0.24f, 0.90f, 0.52f, 1f),
+                    progress);
+            }
         }
 
         private void HandleWeaponChanged(FpsGame.Weapons.WeaponItem item, int ammo, int mag, bool reloading)
@@ -305,18 +335,25 @@ namespace MobileTacticalFPS.UI
             if (state == MissionState.InProgress)
             {
                 resultPanel.SetActive(false);
+                ApplyResultIsolation(false);
                 return;
             }
 
+            // Result screen owns the display: hide the whole gameplay HUD / touch controls first
+            // (CanvasGroup alpha 0, non-interactable, no raycasts) and dim the background behind
+            // the result card so no HUD element can draw on top of the result buttons.
+            ApplyResultIsolation(true);
             resultPanel.SetActive(true);
+            resultPanel.transform.SetAsLastSibling();
+
             bool won = state == MissionState.Completed;
 
             if (resultTitleText)
             {
                 resultTitleText.text = won ? "GÖREV TAMAMLANDI" : "GÖREV BAŞARISIZ";
                 resultTitleText.color = won
-                    ? new Color(0.3f, 0.95f, 0.45f, 1f)
-                    : new Color(1f, 0.35f, 0.3f, 1f);
+                    ? new Color(0.32f, 0.95f, 0.55f, 1f)
+                    : new Color(1f, 0.38f, 0.34f, 1f);
             }
 
             if (resultReasonText)
@@ -328,6 +365,83 @@ namespace MobileTacticalFPS.UI
                                !string.IsNullOrEmpty(missionManager.Config.nextSceneName) &&
                                Application.CanStreamedLevelBeLoaded(missionManager.Config.nextSceneName);
                 nextLevelButton.gameObject.SetActive(hasNext);
+            }
+
+            LayoutResultButtons();
+        }
+
+        // ── Result isolation / layout ─────────────────────────────────────────
+
+        private void ApplyResultIsolation(bool isolated)
+        {
+            bool visible = !isolated;
+            SetGroupState(gameplayHudGroup, visible);
+
+            if (hudIsolationGroups != null)
+            {
+                for (int i = 0; i < hudIsolationGroups.Length; i++)
+                {
+                    CanvasGroup group = hudIsolationGroups[i];
+                    if (group != null && group != gameplayHudGroup)
+                        SetGroupState(group, visible);
+                }
+            }
+
+            if (isolated && hudFadeGroups != null)
+            {
+                for (int i = 0; i < hudFadeGroups.Length; i++)
+                {
+                    if (hudFadeGroups[i] != null)
+                        hudFadeGroups[i].alpha = 0f;
+                }
+            }
+
+            if (resultDimmer)
+                resultDimmer.SetActive(isolated);
+        }
+
+        private static void SetGroupState(CanvasGroup group, bool visible)
+        {
+            if (!group)
+                return;
+
+            group.alpha = visible ? 1f : 0f;
+            group.interactable = visible;
+            group.blocksRaycasts = visible;
+        }
+
+        /// <summary>
+        /// Centers the visible result buttons in a single row with equal spacing. When the
+        /// "next level" button is hidden (failure or last level) the remaining buttons re-center.
+        /// </summary>
+        private void LayoutResultButtons()
+        {
+            if (!resultPanel)
+                return;
+
+            var ordered = new List<UnityEngine.UI.Button>(3);
+            if (restartButton && restartButton.gameObject.activeSelf) ordered.Add(restartButton);
+            if (mainMenuButton && mainMenuButton.gameObject.activeSelf) ordered.Add(mainMenuButton);
+            if (nextLevelButton && nextLevelButton.gameObject.activeSelf) ordered.Add(nextLevelButton);
+
+            int count = ordered.Count;
+            if (count == 0)
+                return;
+
+            float totalWidth = count * ResultButtonWidth + (count - 1) * ResultButtonGap;
+            float startX = -totalWidth * 0.5f + ResultButtonWidth * 0.5f;
+
+            for (int i = 0; i < count; i++)
+            {
+                RectTransform rt = ordered[i].GetComponent<RectTransform>();
+                if (!rt)
+                    continue;
+
+                rt.anchorMin = new Vector2(0.5f, 0f);
+                rt.anchorMax = new Vector2(0.5f, 0f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(ResultButtonWidth, ResultButtonHeight);
+                rt.anchoredPosition = new Vector2(startX + i * (ResultButtonWidth + ResultButtonGap), ResultButtonBottomY);
             }
         }
 

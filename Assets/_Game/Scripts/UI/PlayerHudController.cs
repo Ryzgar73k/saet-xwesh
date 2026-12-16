@@ -562,8 +562,8 @@ namespace MobileTacticalFPS.UI
             {
                 int pct = Mathf.RoundToInt(heatNormalized * 100f);
                 ammoText.text = isOverheated
-                    ? $"SOĞUYOR {pct}%"
-                    : $"ISI: {pct}%";
+                    ? $"SOĞUYOR %{pct}"
+                    : $"ISI %{pct}";
             }
         }
 
@@ -577,25 +577,36 @@ namespace MobileTacticalFPS.UI
 
         private void HandleWeaponStateChanged(WeaponItem weapon, int currentAmmo, int magSize, bool reloading)
         {
-            if (weaponNameText)
-                weaponNameText.text = weapon ? weapon.DisplayName.ToUpperInvariant() : "-";
-
-            if (!ammoText)
+            if (!ammoText && !weaponNameText)
                 return;
 
             if (weapon && weapon.Data && weapon.Data.archetype == WeaponArchetype.Mine)
             {
                 int rem = mineController ? mineController.RemainingMines : 0;
                 int planted = mineController ? mineController.PlantedMineCount : 0;
-                ammoText.text = planted > 0 ? $"KALAN: {rem} | KURULU: {planted}" : $"KALAN: {rem}";
+                if (weaponNameText)
+                    weaponNameText.text = planted > 0 ? $"MAYIN  |  KURULU {planted}" : "MAYIN";
+                if (ammoText)
+                    ammoText.text = rem.ToString();
                 return;
             }
 
             if (weapon && weapon.Data && weapon.Data.archetype == WeaponArchetype.Melee)
             {
-                ammoText.text = "YAKIN DÖVÜŞ";
+                // Keep the big counter slot for the ammo/reserve readout: the melee weapon's
+                // name ("YAKIN DÖVÜŞ") belongs in the compact weapon-name line, not the counter.
+                if (weaponNameText)
+                    weaponNameText.text = "YAKIN DÖVÜŞ";
+                if (ammoText)
+                    ammoText.text = "\u221E";
                 return;
             }
+
+            if (weaponNameText)
+                weaponNameText.text = weapon ? weapon.DisplayName.ToUpperInvariant() : "-";
+
+            if (!ammoText)
+                return;
 
             if (reloading)
             {

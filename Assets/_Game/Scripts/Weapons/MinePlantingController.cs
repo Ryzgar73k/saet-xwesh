@@ -47,7 +47,35 @@ namespace MobileTacticalFPS.Weapons
         private IPlayerInputSource _inputSource;
         private CombinedPlayerInputSource _combinedInput;
         private GameObject _previewMarker;
-        private Material _previewMaterial;
+
+        // Procedural tactical placement preview (ring + ghost mine)
+        private Transform _previewOuterRing;
+        private Transform _previewBracketRoot;
+        private Transform _previewPulseRing;
+        private Transform _previewGhostRoot;
+        private Material _previewRingMaterial;
+        private Material _previewPulseMaterial;
+        private Material _previewGhostMaterial;
+        private Mesh _previewOuterMesh;
+        private Mesh _previewPulseMesh;
+        private Mesh _previewBracketMesh;
+        private float _previewSpin;
+        private float _previewPulsePhase;
+        private bool _previewValid;
+
+        private static readonly Color PreviewValidColor = new Color(0.16f, 0.95f, 0.78f, 1f);
+        private static readonly Color PreviewInvalidColor = new Color(1f, 0.26f, 0.22f, 1f);
+
+        // Placement metrics shared by TryPlantMine and the placement preview so the ghost
+        // sits exactly where (and at the same scale as) the real planted mine.
+        private const float PlacedMinePrefabScale = 1.4f;
+        private const float PlacedMinePrefabSurfaceOffset = 0.04f;
+        private const float PreviewMarkerSurfaceOffset = 0.02f;
+        private static readonly Vector3 PreviewGhostProceduralRestPos = new Vector3(0f, 0.035f, 0f);
+        private static readonly Vector3 PreviewGhostPrefabRestPos =
+            new Vector3(0f, PlacedMinePrefabSurfaceOffset - PreviewMarkerSurfaceOffset, 0f);
+        private Vector3 _previewGhostRestPos = PreviewGhostProceduralRestPos;
+
         private bool _canPlantNow;
         private Vector3 _previewPoint;
         private Vector3 _previewNormal = Vector3.up;
@@ -121,6 +149,8 @@ namespace MobileTacticalFPS.Weapons
             else
             {
                 UpdateSurfacePreview();
+                if (_previewMarker && _previewMarker.activeSelf)
+                    AnimatePreviewMarker(Time.deltaTime);
             }
 
             if (_inputSource != null)
@@ -197,8 +227,11 @@ namespace MobileTacticalFPS.Weapons
             GameObject instance;
             if (plantedMinePrefab)
             {
-                instance = Instantiate(plantedMinePrefab, point + normal * 0.04f, rot);
-                instance.transform.localScale = Vector3.one * 1.4f;
+                instance = Instantiate(plantedMinePrefab, point + normal * PlacedMinePrefabSurfaceOffset, rot);
+                instance.transform.localScale = Vector3.one * PlacedMinePrefabScale;
+                // Placed mines must only show the mine body: strip the glued detonator/remote
+                // accessory the same way the placement ghost does.
+                PruneNonMineAccessoryObjects(instance);
                 foreach (Collider col in instance.GetComponentsInChildren<Collider>(true))
                     col.enabled = false;
             }
@@ -322,16 +355,21 @@ namespace MobileTacticalFPS.Weapons
 
         private void UpdateSurfacePreview()
         {
-            _canPlantNow = TryFindPlantPoint(out _previewPoint, out _previewNormal);
+            bool surfaceValid = EvaluatePlantSurface(out _previewPoint, out _previewNormal, out bool hasSurface);
+            bool grounded = !playerMotor || playerMotor.IsGrounded;
+            _previewValid = surfaceValid && grounded;
+            _canPlantNow = _previewValid;
+
             if (!_previewMarker)
                 return;
 
-            if (_canPlantNow)
+            if (hasSurface)
             {
                 _previewMarker.SetActive(true);
                 _previewMarker.transform.SetPositionAndRotation(
-                    _previewPoint + _previewNormal * 0.02f,
+                    _previewPoint + _previewNormal * PreviewMarkerSurfaceOffset,
                     Quaternion.FromToRotation(Vector3.up, _previewNormal));
+                ApplyPreviewColors(_previewValid ? 0.7f : 0.5f);
             }
             else
             {
@@ -341,8 +379,20 @@ namespace MobileTacticalFPS.Weapons
 
         private bool TryFindPlantPoint(out Vector3 point, out Vector3 normal)
         {
+            return EvaluatePlantSurface(out point, out normal, out _);
+        }
+
+        /// <summary>
+        /// Raycasts from the camera for a plantable ground surface. Returns true only when the
+        /// surface satisfies slope and reach rules, but still reports the first valid ground hit
+        /// via <paramref name="hasSurface"/> + <paramref name="point"/>/<paramref name="normal"/> so the
+        /// placement preview can turn red on invalid terrain instead of vanishing.
+        /// </summary>
+        private bool EvaluatePlantSurface(out Vector3 point, out Vector3 normal, out bool hasSurface)
+        {
             point = Vector3.zero;
             normal = Vector3.up;
+            hasSurface = false;
 
             Camera cam = cameraController && cameraController.ActiveCamera
                 ? cameraController.ActiveCamera
@@ -361,6 +411,10 @@ namespace MobileTacticalFPS.Weapons
                 if (hit.collider.GetComponentInParent<ConvoyVehicle>())
                     continue;
 
+                point = hit.point;
+                normal = hit.normal;
+                hasSurface = true;
+
                 float slope = Vector3.Angle(hit.normal, Vector3.up);
                 if (slope > maxSlopeAngle)
                     return false;
@@ -370,33 +424,455 @@ namespace MobileTacticalFPS.Weapons
                 if (horizDist > maxPlantReachRadius)
                     return false;
 
-                point = hit.point;
-                normal = hit.normal;
                 return true;
             }
 
             return false;
         }
 
-        private void CreatePreviewMarker()
-        {
-            _previewMarker = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            _previewMarker.name = "MinePlacementPreview";
-            Destroy(_previewMarker.GetComponent<Collider>());
-            _previewMarker.transform.localScale = new Vector3(0.55f, 0.015f, 0.55f);
+        // ── Procedural placement preview ──────────────────────────────────────
 
-            Renderer r = _previewMarker.GetComponent<Renderer>();
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            if (r && shader)
+        private void AnimatePreviewMarker(float dt)
+        {
+            float spinSpeed = _previewValid ? 52f : 150f;
+            _previewSpin = Mathf.Repeat(_previewSpin + spinSpeed * dt, 360f);
+            if (_previewOuterRing)
+                _previewOuterRing.localRotation = Quaternion.Euler(0f, _previewSpin, 0f);
+            if (_previewBracketRoot)
+                _previewBracketRoot.localRotation = Quaternion.Euler(0f, -_previewSpin * 0.35f, 0f);
+
+            _previewPulsePhase += dt * (_previewValid ? 4.2f : 9f);
+            float pulse01 = (Mathf.Sin(_previewPulsePhase) + 1f) * 0.5f;
+
+            if (_previewPulseRing)
             {
-                _previewMaterial = new Material(shader);
-                Color c = new Color(0.2f, 0.95f, 0.35f, 0.55f);
-                if (_previewMaterial.HasProperty("_BaseColor")) _previewMaterial.SetColor("_BaseColor", c);
-                if (_previewMaterial.HasProperty("_Color")) _previewMaterial.SetColor("_Color", c);
-                r.sharedMaterial = _previewMaterial;
+                float s = Mathf.Lerp(0.86f, 1.18f, pulse01);
+                _previewPulseRing.localScale = new Vector3(s, 1f, s);
             }
 
+            if (_previewGhostRoot)
+            {
+                Vector3 lp = _previewGhostRestPos;
+                lp.y += Mathf.Sin(_previewPulsePhase * 0.8f) * 0.012f;
+                _previewGhostRoot.localPosition = lp;
+            }
+
+            ApplyPreviewColors(pulse01);
+        }
+
+        private void ApplyPreviewColors(float pulse01)
+        {
+            Color baseCol = _previewValid ? PreviewValidColor : PreviewInvalidColor;
+
+            if (_previewRingMaterial)
+            {
+                Color c = baseCol;
+                c.a = 0.92f;
+                SetMaterialColor(_previewRingMaterial, c);
+            }
+
+            if (_previewPulseMaterial)
+            {
+                Color c = Color.Lerp(baseCol, Color.white, 0.2f);
+                c.a = Mathf.Lerp(0.95f, 0.12f, pulse01);
+                SetMaterialColor(_previewPulseMaterial, c);
+            }
+
+            if (_previewGhostMaterial)
+            {
+                Color c = Color.Lerp(baseCol, Color.white, 0.12f);
+                c.a = Mathf.Lerp(0.28f, 0.48f, pulse01);
+                SetMaterialColor(_previewGhostMaterial, c);
+            }
+        }
+
+        private static void SetMaterialColor(Material material, Color color)
+        {
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
+            if (material.HasProperty("_Color")) material.SetColor("_Color", color);
+        }
+
+        private void CreatePreviewMarker()
+        {
+            _previewMarker = new GameObject("MinePlacementPreview");
+
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (!shader) shader = Shader.Find("Sprites/Default");
+            if (shader)
+            {
+                _previewRingMaterial = CreatePreviewMaterial(shader, new Color(0.16f, 0.95f, 0.78f, 0.92f));
+                _previewPulseMaterial = CreatePreviewMaterial(shader, new Color(0.3f, 1f, 0.88f, 0.7f));
+                _previewGhostMaterial = CreatePreviewMaterial(shader, new Color(0.16f, 0.95f, 0.78f, 0.4f));
+            }
+
+            // Rotating dashed outer ring
+            _previewOuterMesh = BuildRingMesh(0.74f, 0.80f, 12, 0.60f, 6, 0.028f);
+            var outerGo = CreateMeshPart("OuterRing", _previewMarker.transform, _previewOuterMesh, _previewRingMaterial);
+            _previewOuterRing = outerGo.transform;
+
+            // Rotating cardinal brackets (slower, counter-rotating for tactical reticle feel)
+            _previewBracketMesh = BuildBracketsMesh(0.94f, 0.16f, 0.04f, 0.032f);
+            var bracketGo = CreateMeshPart("Brackets", _previewMarker.transform, _previewBracketMesh, _previewRingMaterial);
+            _previewBracketRoot = bracketGo.transform;
+
+            // Pulsing inner ring (scaled + alpha faded in AnimatePreviewMarker)
+            _previewPulseMesh = BuildRingMesh(0.60f, 0.632f, 1, 1f, 64, 0.022f);
+            var pulseGo = CreateMeshPart("PulseRing", _previewMarker.transform, _previewPulseMesh, _previewPulseMaterial);
+            _previewPulseRing = pulseGo.transform;
+
+            // Translucent 3D mine ghost: a stripped visual clone of the real planted mine prefab,
+            // with the procedural primitive body kept only as a fallback when no prefab is assigned.
+            var ghostRootGo = new GameObject("MineGhost");
+            ghostRootGo.transform.SetParent(_previewMarker.transform, false);
+            _previewGhostRoot = ghostRootGo.transform;
+
+            if (!TryCreatePrefabGhost(ghostRootGo.transform))
+                BuildProceduralGhostFallback(ghostRootGo.transform);
+
+            ghostRootGo.transform.localPosition = _previewGhostRestPos;
+            ApplyPreviewColors(0.6f);
             _previewMarker.SetActive(false);
+        }
+
+        /// <summary>
+        /// Clones <see cref="plantedMinePrefab"/> as an inert visual-only ghost: every component except
+        /// Transform / MeshFilter / MeshRenderer is stripped before the clone enters the active hierarchy
+        /// (so no Awake/OnEnable/particles/audio/light/mono logic can fire), all renderers receive the
+        /// translucent valid/invalid preview material, and the scale matches the real planted mine.
+        /// </summary>
+        private bool TryCreatePrefabGhost(Transform ghostRoot)
+        {
+            if (!plantedMinePrefab)
+                return false;
+
+            // Stage under an inactive holder so the instantiated prefab never wakes up before stripping.
+            var staging = new GameObject("MineGhostCloneStaging");
+            staging.SetActive(false);
+            try
+            {
+                GameObject clone = Instantiate(plantedMinePrefab, staging.transform, false);
+                if (!clone)
+                    return false;
+
+                // The prefab ships a detonator/remote alongside the mine body. Remove any accessory
+                // sub-object so the ghost only shows the actual mine body (C4 / mine).
+                PruneNonMineAccessoryObjects(clone);
+
+                // The C4/Blast_set prefab is a rigged model that renders through SkinnedMeshRenderer
+                // components. Convert those to static MeshFilter + MeshRenderer (same transform,
+                // shared mesh/bind pose) before stripping so only Transform + MeshFilter/MeshRenderer remain.
+                ConvertSkinnedRenderersToStatic(clone);
+                StripPreviewCloneComponents(clone);
+
+                MeshRenderer[] renderers = clone.GetComponentsInChildren<MeshRenderer>(true);
+                if (renderers.Length == 0)
+                {
+                    DestroyImmediate(clone);
+                    return false;
+                }
+
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    MeshRenderer renderer = renderers[i];
+                    if (!renderer)
+                        continue;
+
+                    if (_previewGhostMaterial)
+                    {
+                        int materialCount = Mathf.Max(1, renderer.sharedMaterials.Length);
+                        var ghostMaterials = new Material[materialCount];
+                        for (int m = 0; m < materialCount; m++)
+                            ghostMaterials[m] = _previewGhostMaterial;
+                        renderer.sharedMaterials = ghostMaterials;
+                    }
+
+                    // Skinned source meshes report empty bounds; give the static ghost a generous
+                    // local bounds so it is never frustum-culled.
+                    renderer.localBounds = new Bounds(Vector3.zero, Vector3.one * 4f);
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    renderer.receiveShadows = false;
+                    renderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+                    renderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+                    renderer.allowOcclusionWhenDynamic = false;
+                }
+
+                clone.name = "MineGhostPrefab";
+                clone.transform.SetParent(ghostRoot, false);
+                clone.transform.localPosition = Vector3.zero;
+                clone.transform.localRotation = Quaternion.identity;
+                clone.transform.localScale = Vector3.one * PlacedMinePrefabScale;
+                _previewGhostRestPos = PreviewGhostPrefabRestPos;
+                return true;
+            }
+            finally
+            {
+                Destroy(staging);
+            }
+        }
+
+        /// <summary>
+        /// Replaces every SkinnedMeshRenderer in the preview clone with a static MeshFilter + MeshRenderer
+        /// that draws the same shared mesh (bind pose) on the same transform, so the clone is plain static
+        /// geometry before the component strip runs.
+        /// </summary>
+        private static void ConvertSkinnedRenderersToStatic(GameObject root)
+        {
+            SkinnedMeshRenderer[] skinned = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            for (int i = 0; i < skinned.Length; i++)
+            {
+                SkinnedMeshRenderer smr = skinned[i];
+                if (!smr)
+                    continue;
+
+                GameObject go = smr.gameObject;
+                Mesh mesh = smr.sharedMesh;
+                DestroyImmediate(smr);
+
+                if (!mesh)
+                    continue;
+
+                MeshFilter filter = go.AddComponent<MeshFilter>();
+                filter.sharedMesh = mesh;
+
+                MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+                renderer.localBounds = new Bounds(Vector3.zero, Vector3.one * 4f);
+            }
+        }
+
+        // Accessory object names that belong to the detonator/remote rather than the mine body itself.
+        private static readonly string[] PreviewAccessoryKeywords =
+        {
+            "remote", "detonator", "trigger", "clacker", "controller", "switch"
+        };
+
+        /// <summary>
+        /// Removes any descendant of the preview clone whose name contains a detonator/remote keyword
+        /// (case-insensitive), so only the mine body remains visible in the placement ghost.
+        /// </summary>
+        private static void PruneNonMineAccessoryObjects(GameObject root)
+        {
+            if (!root)
+                return;
+
+            Transform[] descendants = root.GetComponentsInChildren<Transform>(true);
+            var toRemove = new List<GameObject>();
+            for (int i = 0; i < descendants.Length; i++)
+            {
+                Transform t = descendants[i];
+                if (!t || t.gameObject == root)
+                    continue;
+
+                string objName = t.name;
+                bool isAccessory = false;
+                for (int k = 0; k < PreviewAccessoryKeywords.Length; k++)
+                {
+                    if (objName.IndexOf(PreviewAccessoryKeywords[k], StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        isAccessory = true;
+                        break;
+                    }
+                }
+
+                if (isAccessory && !toRemove.Contains(t.gameObject))
+                    toRemove.Add(t.gameObject);
+            }
+
+            for (int i = 0; i < toRemove.Count; i++)
+            {
+                GameObject go = toRemove[i];
+                if (!go)
+                    continue;
+
+                // Skip if an ancestor is already queued (DestroyImmediate of the root removes children too).
+                bool coveredByAncestor = false;
+                Transform parent = go.transform.parent;
+                while (parent && parent != root.transform)
+                {
+                    if (toRemove.Contains(parent.gameObject))
+                    {
+                        coveredByAncestor = true;
+                        break;
+                    }
+                    parent = parent.parent;
+                }
+
+                if (!coveredByAncestor)
+                    DestroyImmediate(go);
+            }
+        }
+
+        private static void StripPreviewCloneComponents(GameObject root)
+        {
+            Component[] components = root.GetComponentsInChildren<Component>(true);
+            for (int i = 0; i < components.Length; i++)
+            {
+                Component component = components[i];
+                if (!component)
+                    continue;
+
+                // Keep only the visual hierarchy: Transform + MeshFilter / MeshRenderer.
+                if (component is Transform || component is MeshFilter || component is MeshRenderer)
+                    continue;
+
+                DestroyImmediate(component);
+            }
+        }
+
+        private void BuildProceduralGhostFallback(Transform ghostRoot)
+        {
+            _previewGhostRestPos = PreviewGhostProceduralRestPos;
+            AddGhostPart(ghostRoot, PrimitiveType.Cylinder, "Base", new Vector3(0f, 0.025f, 0f), new Vector3(0.60f, 0.025f, 0.60f));
+            AddGhostPart(ghostRoot, PrimitiveType.Cylinder, "Body", new Vector3(0f, 0.105f, 0f), new Vector3(0.36f, 0.055f, 0.36f));
+            for (int i = 0; i < 4; i++)
+            {
+                float ang = (45f + i * 90f) * Mathf.Deg2Rad;
+                var prongPos = new Vector3(Mathf.Sin(ang) * 0.235f, 0.115f, Mathf.Cos(ang) * 0.235f);
+                AddGhostPart(ghostRoot, PrimitiveType.Cube, "Prong" + i, prongPos, new Vector3(0.075f, 0.055f, 0.075f));
+            }
+            AddGhostPart(ghostRoot, PrimitiveType.Sphere, "Indicator", new Vector3(0f, 0.19f, 0f), new Vector3(0.11f, 0.06f, 0.11f));
+        }
+
+        private static Material CreatePreviewMaterial(Shader shader, Color color)
+        {
+            var material = new Material(shader);
+            if (material.HasProperty("_Surface"))
+            {
+                // URP/Unlit transparent surface setup (shader defaults to opaque).
+                material.SetFloat("_Surface", 1f);
+                material.SetFloat("_Blend", 0f);
+                material.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                material.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                material.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+                material.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                material.SetFloat("_ZWrite", 0f);
+                material.SetFloat("_Cull", 0f);
+                material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                material.SetOverrideTag("RenderType", "Transparent");
+                material.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+            SetMaterialColor(material, color);
+            return material;
+        }
+
+        private static GameObject CreateMeshPart(string name, Transform parent, Mesh mesh, Material material)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            return go;
+        }
+
+        private void AddGhostPart(Transform parent, PrimitiveType type, string name, Vector3 localPos, Vector3 localScale)
+        {
+            GameObject part = GameObject.CreatePrimitive(type);
+            part.name = name;
+            Collider col = part.GetComponent<Collider>();
+            if (col) Destroy(col);
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = localPos;
+            part.transform.localRotation = Quaternion.identity;
+            part.transform.localScale = localScale;
+
+            Renderer r = part.GetComponent<Renderer>();
+            if (r)
+            {
+                if (_previewGhostMaterial) r.sharedMaterial = _previewGhostMaterial;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+        }
+
+        private static Mesh BuildRingMesh(float innerRadius, float outerRadius, int dashCount, float dashFill, int segmentsPerDash, float y)
+        {
+            int dashes = Mathf.Max(1, dashCount);
+            int segs = Mathf.Max(2, segmentsPerDash);
+            var vertices = new List<Vector3>((dashes * segs + 1) * 4);
+            var triangles = new List<int>(dashes * segs * 6);
+            var uvs = new List<Vector2>((dashes * segs + 1) * 4);
+            float dashSpan = 360f / dashes;
+            float arcSpan = dashSpan * Mathf.Clamp01(dashFill);
+
+            for (int d = 0; d < dashes; d++)
+            {
+                float startDeg = d * dashSpan;
+                for (int s = 0; s < segs; s++)
+                {
+                    float a0 = (startDeg + arcSpan * (s / (float)segs)) * Mathf.Deg2Rad;
+                    float a1 = (startDeg + arcSpan * ((s + 1) / (float)segs)) * Mathf.Deg2Rad;
+
+                    Vector3 r0 = new Vector3(Mathf.Sin(a0), 0f, Mathf.Cos(a0));
+                    Vector3 r1 = new Vector3(Mathf.Sin(a1), 0f, Mathf.Cos(a1));
+
+                    int baseIndex = vertices.Count;
+                    vertices.Add(r0 * innerRadius + Vector3.up * y);
+                    vertices.Add(r0 * outerRadius + Vector3.up * y);
+                    vertices.Add(r1 * outerRadius + Vector3.up * y);
+                    vertices.Add(r1 * innerRadius + Vector3.up * y);
+                    uvs.Add(new Vector2(0f, 0f));
+                    uvs.Add(new Vector2(1f, 0f));
+                    uvs.Add(new Vector2(1f, 1f));
+                    uvs.Add(new Vector2(0f, 1f));
+
+                    triangles.Add(baseIndex);
+                    triangles.Add(baseIndex + 1);
+                    triangles.Add(baseIndex + 2);
+                    triangles.Add(baseIndex);
+                    triangles.Add(baseIndex + 2);
+                    triangles.Add(baseIndex + 3);
+                }
+            }
+
+            var mesh = new Mesh { name = "PreviewRing" };
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static Mesh BuildBracketsMesh(float radius, float tangentWidth, float radialLength, float y)
+        {
+            var vertices = new List<Vector3>(16);
+            var triangles = new List<int>(24);
+            var uvs = new List<Vector2>(16);
+            float halfW = tangentWidth * 0.5f;
+            float halfL = radialLength * 0.5f;
+
+            for (int i = 0; i < 4; i++)
+            {
+                float a = (i * 90f) * Mathf.Deg2Rad;
+                Vector3 radial = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
+                Vector3 tangent = new Vector3(Mathf.Cos(a), 0f, -Mathf.Sin(a));
+                Vector3 center = radial * radius + Vector3.up * y;
+
+                int b = vertices.Count;
+                vertices.Add(center - tangent * halfW - radial * halfL);
+                vertices.Add(center + tangent * halfW - radial * halfL);
+                vertices.Add(center + tangent * halfW + radial * halfL);
+                vertices.Add(center - tangent * halfW + radial * halfL);
+                uvs.Add(Vector2.zero);
+                uvs.Add(Vector2.right);
+                uvs.Add(Vector2.one);
+                uvs.Add(Vector2.up);
+
+                triangles.Add(b);
+                triangles.Add(b + 1);
+                triangles.Add(b + 2);
+                triangles.Add(b);
+                triangles.Add(b + 2);
+                triangles.Add(b + 3);
+            }
+
+            var mesh = new Mesh { name = "PreviewBrackets" };
+            mesh.SetVertices(vertices);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         private void CleanupNullMines()
@@ -435,7 +911,12 @@ namespace MobileTacticalFPS.Weapons
         private void OnDestroy()
         {
             if (_previewMarker) Destroy(_previewMarker);
-            if (_previewMaterial) Destroy(_previewMaterial);
+            if (_previewRingMaterial) Destroy(_previewRingMaterial);
+            if (_previewPulseMaterial) Destroy(_previewPulseMaterial);
+            if (_previewGhostMaterial) Destroy(_previewGhostMaterial);
+            if (_previewOuterMesh) Destroy(_previewOuterMesh);
+            if (_previewPulseMesh) Destroy(_previewPulseMesh);
+            if (_previewBracketMesh) Destroy(_previewBracketMesh);
         }
     }
 }
