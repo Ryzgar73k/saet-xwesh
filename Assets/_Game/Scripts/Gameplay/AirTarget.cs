@@ -53,6 +53,22 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Range(0f, 5f)] private float bankSensitivity = 1.4f;
         [SerializeField, Range(0f, 75f)] private float maxBankAngle = 38f;
         [SerializeField] private Vector3 modelForwardOffsetEuler = Vector3.zero;
+        [SerializeField, Min(0f)] private float maxPitchAngle = 12f;
+        [SerializeField, Min(0f)] private float pitchSensitivity = 0.35f;
+
+        [Header("Looped Curved Flight (Helicopter)")]
+        [Tooltip("When enabled, the target follows a closed Catmull-Rom loop through loopWaypoints instead of the spline ping-pong.")]
+        [SerializeField] private bool useLoopedFlightPath = false;
+        [Tooltip("Closed loop waypoints in world space. At least 3 points are required.")]
+        [SerializeField] private Vector3[] loopWaypoints = new Vector3[0];
+        [Tooltip("Normalized lap position (0-1) where the aircraft slows down / hovers so the player can aim.")]
+        [SerializeField, Range(0f, 1f)] private float loopSlowdownCenterT = 0.62f;
+        [Tooltip("Half width of the slowdown window in normalized lap units.")]
+        [SerializeField, Range(0.02f, 0.5f)] private float loopSlowdownHalfWidth = 0.16f;
+        [Tooltip("Speed multiplier at the center of the slowdown window (0.1 = near hover).")]
+        [SerializeField, Range(0.02f, 1f)] private float loopSlowdownSpeedFactor = 0.1f;
+        [Tooltip("How fast the speed factor changes per second.")]
+        [SerializeField, Min(0.1f)] private float loopSpeedChangeRate = 1.8f;
 
         [Header("Hover Patrol")]
         [SerializeField, Min(0f)] private float hoverBobAmplitude = 0.75f;
@@ -69,6 +85,13 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Min(1f)] private float chaseRocketSpeed = 18f;
         [SerializeField, Min(1f)] private float chaseRocketDamage = 12f;
         [SerializeField, Min(0.5f)] private float chaseRocketRadius = 4.5f;
+        [Tooltip("Drone slows down and shows a glowing charge indicator for this many seconds before launching a rocket.")]
+        [SerializeField, Min(0.1f)] private float attackTelegraphDuration = 1.1f;
+        [Tooltip("Speed multiplier while the drone is telegraphing its rocket attack.")]
+        [SerializeField, Range(0.05f, 1f)] private float telegraphSlowFactor = 0.22f;
+        [Tooltip("How quickly the drone's velocity blends toward its desired attack arc (lower = wider, more readable arcs).")]
+        [SerializeField, Min(0.2f)] private float chaseSteerResponse = 2.0f;
+        [SerializeField] private Color telegraphGlowColor = new Color(1f, 0.28f, 0.08f, 1f);
 
         [Header("Health & Damage Multipliers")]
         [SerializeField, Min(1f)] private float maxHealth = 100f;
@@ -115,6 +138,24 @@ namespace MobileTacticalFPS.Gameplay
         private float _damageJukeBoost;
         private float _flightTime;
 
+        // Looped curved flight state
+        private float _loopT;
+        private float _loopLength;
+        private float _loopSpeedScale = 1f;
+        private float _prevLoopSpeed;
+        private float _currentPitchAngle;
+        private bool _loopInitialized;
+        private const int LoopLengthSamples = 256;
+
+        // Chase steering / attack telegraph state
+        private Vector3 _chaseVelocity;
+        private float _prevChaseSpeed;
+        private float _telegraphTimer;
+        private bool _isTelegraphing;
+        private GameObject _telegraphIndicator;
+        private Renderer _telegraphRenderer;
+        private Material _telegraphMaterial;
+
         [Header("Fair Fight Timing")]
         [Tooltip("Spline targets cannot escape (fail the mission) before this many seconds of active flight; they turn back instead.")]
         [SerializeField, Min(0f)] private float minEscapeSeconds = 60f;
@@ -134,7 +175,17 @@ namespace MobileTacticalFPS.Gameplay
         public float ProgressNormalized => _splineLength > 0.01f ? Mathf.Clamp01(_distanceAlongSpline / _splineLength) : 0f;
 
         /// <summary>Current flight speed (cruise speed on the route, chase speed while pursuing).</summary>
-        public float CurrentSpeed => movementMode == AirMovementMode.ChasePlayer ? chaseSpeed : speed;
+        public float CurrentSpeed
+        {
+            get
+            {
+                if (movementMode == AirMovementMode.ChasePlayer)
+                    return chaseSpeed * (_isTelegraphing ? telegraphSlowFactor : 1f);
+                if (useLoopedFlightPath && HasValidLoop())
+                    return speed * _loopSpeedScale;
+                return speed;
+            }
+        }
 
         public event Action<IMissionTarget> TargetDefeated;
         public event Action<IMissionTarget> TargetEscaped;
@@ -144,7 +195,10 @@ namespace MobileTacticalFPS.Gameplay
         {
             CurrentHealth = maxHealth;
             EnsurePhysicsComponents();
-            InitializeSplinePosition();
+            if (useLoopedFlightPath && HasValidLoop())
+                InitializeLoopPosition();
+            else
+                InitializeSplinePosition();
             _hoverPhase = Random.Range(0f, Mathf.PI * 2f);
 
             // Randomize drone patrol parameters
@@ -237,6 +291,12 @@ namespace MobileTacticalFPS.Gameplay
             if (movementMode == AirMovementMode.ChasePlayer)
             {
                 UpdateChase(dt);
+                return;
+            }
+
+            if (useLoopedFlightPath && HasValidLoop())
+            {
+                UpdateLoopedFlight(dt);
                 return;
             }
 
@@ -339,7 +399,11 @@ namespace MobileTacticalFPS.Gameplay
                 return;
 
             fwd.Normalize();
-            if (movementMode == AirMovementMode.HoverPatrol && hoverPingPong && _pingPongDir < 0)
+
+            // Orientation must follow the actual travel direction along the spline.
+            // When the route ping-pongs (dir < 0) the nose has to face the reverse
+            // tangent instead of pointing forward while flying backwards.
+            if (_pingPongDir < 0)
                 fwd = -fwd;
 
             if (!alignToSplineTangent)
@@ -349,33 +413,147 @@ namespace MobileTacticalFPS.Gameplay
             if (upVec.sqrMagnitude < 0.001f)
                 upVec = Vector3.up;
 
-            // Compute lateral turn rate for aircraft banking/roll.
-            float targetBank = 0f;
-            if (!immediate && _lastTangent.sqrMagnitude > 0.01f && deltaTime > 0.0001f)
+            float yawRate = ComputeYawRate(_lastTangent, fwd, deltaTime);
+            ApplyAircraftOrientation(fwd, upVec, yawRate, 0f, immediate, deltaTime);
+        }
+
+        private bool HasValidLoop()
+        {
+            return loopWaypoints != null && loopWaypoints.Length >= 3;
+        }
+
+        private void InitializeLoopPosition()
+        {
+            _loopLength = Mathf.Max(1f, ComputeLoopLength());
+            _splineLength = _loopLength;
+            _loopT = Mathf.Repeat(startNormalizedT, 1f);
+            _distanceAlongSpline = _loopT * _splineLength;
+            _loopSpeedScale = 1f;
+            _prevLoopSpeed = speed;
+            _currentPitchAngle = 0f;
+            _currentBankAngle = 0f;
+            _lastTangent = SampleLoopTangent(_loopT);
+            _loopInitialized = true;
+
+            transform.position = SampleLoop(_loopT);
+            Quaternion rot = Quaternion.LookRotation(_lastTangent, Vector3.up) * Quaternion.Euler(modelForwardOffsetEuler);
+            transform.rotation = rot;
+        }
+
+        private float ComputeLoopLength()
+        {
+            float length = 0f;
+            Vector3 prev = SampleLoop(0f);
+            for (int i = 1; i <= LoopLengthSamples; i++)
             {
-                Vector3 prevFlat = new Vector3(_lastTangent.x, 0f, _lastTangent.z).normalized;
-                Vector3 currFlat = new Vector3(fwd.x, 0f, fwd.z).normalized;
-                if (prevFlat.sqrMagnitude > 0.1f && currFlat.sqrMagnitude > 0.1f)
-                {
-                    float yawDeltaDeg = Vector3.SignedAngle(prevFlat, currFlat, Vector3.up);
-                    float yawRate = yawDeltaDeg / deltaTime;
-                    targetBank = Mathf.Clamp(-yawRate * bankSensitivity * 0.12f, -maxBankAngle, maxBankAngle);
-                }
+                Vector3 cur = SampleLoop(i / (float)LoopLengthSamples);
+                length += Vector3.Distance(prev, cur);
+                prev = cur;
             }
+            return length;
+        }
 
-            _lastTangent = fwd;
-            _currentBankAngle = immediate
-                ? targetBank
-                : Mathf.Lerp(_currentBankAngle, targetBank, 1f - Mathf.Exp(-turnSmoothSpeed * deltaTime));
+        private Vector3 SampleLoop(float t)
+        {
+            int n = loopWaypoints.Length;
+            float f = Mathf.Repeat(t, 1f) * n;
+            int seg = Mathf.FloorToInt(f) % n;
+            float u = f - Mathf.Floor(f);
 
-            Quaternion baseRot = Quaternion.LookRotation(fwd, upVec.normalized);
+            Vector3 p0 = loopWaypoints[(seg - 1 + n) % n];
+            Vector3 p1 = loopWaypoints[seg % n];
+            Vector3 p2 = loopWaypoints[(seg + 1) % n];
+            Vector3 p3 = loopWaypoints[(seg + 2) % n];
+
+            float u2 = u * u;
+            float u3 = u2 * u;
+            return 0.5f * ((2f * p1) + (-p0 + p2) * u + (2f * p0 - 5f * p1 + 4f * p2 - p3) * u2 + (-p0 + 3f * p1 - 3f * p2 + p3) * u3);
+        }
+
+        private Vector3 SampleLoopTangent(float t)
+        {
+            const float eps = 0.002f;
+            Vector3 tangent = SampleLoop(t + eps) - SampleLoop(t - eps);
+            if (tangent.sqrMagnitude < 1e-6f)
+                return _lastTangent.sqrMagnitude > 0.01f ? _lastTangent.normalized : Vector3.forward;
+            return tangent.normalized;
+        }
+
+        private void UpdateLoopedFlight(float dt)
+        {
+            if (!_loopInitialized)
+                InitializeLoopPosition();
+
+            _flightTime += dt;
+            float t = Mathf.Repeat(_loopT, 1f);
+
+            // Smooth slowdown window: speed eases down to loopSlowdownSpeedFactor near the
+            // configured lap position and back up, giving the player a predictable 1-2 s
+            // aiming window every lap while the helicopter keeps flying forward.
+            float delta = Mathf.Abs(Mathf.DeltaAngle(t * 360f, loopSlowdownCenterT * 360f)) / 180f;
+            float w = Mathf.Clamp01(1f - delta / Mathf.Max(0.0001f, loopSlowdownHalfWidth));
+            float slowWeight = w * w * (3f - 2f * w);
+            float targetScale = Mathf.Lerp(1f, loopSlowdownSpeedFactor, slowWeight);
+            _loopSpeedScale = Mathf.MoveTowards(_loopSpeedScale, targetScale, loopSpeedChangeRate * dt);
+
+            float currentSpeed = speed * _loopSpeedScale;
+            float step = currentSpeed * dt;
+            _loopT = Mathf.Repeat(_loopT + (step / _loopLength), 1f);
+            _distanceAlongSpline = _loopT * _splineLength;
+
+            Vector3 worldPos = SampleLoop(_loopT);
+            transform.position = worldPos;
+
+            Vector3 tangent = SampleLoopTangent(_loopT);
+            float yawRate = ComputeYawRate(_lastTangent, tangent, dt);
+
+            // Convert forward acceleration into a gentle nose-down / nose-up pitch.
+            float accel = dt > 0.0001f ? (currentSpeed - _prevLoopSpeed) / dt : 0f;
+            _prevLoopSpeed = currentSpeed;
+            float targetPitch = Mathf.Clamp(accel * pitchSensitivity, -maxPitchAngle, maxPitchAngle);
+
+            ApplyAircraftOrientation(tangent, Vector3.up, yawRate, targetPitch, false, dt);
+        }
+
+        private float ComputeYawRate(Vector3 prevDir, Vector3 currDir, float dt)
+        {
+            if (dt <= 0.0001f || prevDir.sqrMagnitude < 0.01f || currDir.sqrMagnitude < 0.01f)
+                return 0f;
+
+            Vector3 prevFlat = new Vector3(prevDir.x, 0f, prevDir.z);
+            Vector3 currFlat = new Vector3(currDir.x, 0f, currDir.z);
+            if (prevFlat.sqrMagnitude < 0.0001f || currFlat.sqrMagnitude < 0.0001f)
+                return 0f;
+
+            return Vector3.SignedAngle(prevFlat.normalized, currFlat.normalized, Vector3.up) / dt;
+        }
+
+        private void ApplyAircraftOrientation(Vector3 forward, Vector3 upHint, float yawRateDegPerSec, float targetPitchDeg, bool immediate, float dt)
+        {
+            if (forward.sqrMagnitude < 0.0001f)
+                return;
+
+            forward.Normalize();
+            if (upHint.sqrMagnitude < 0.001f)
+                upHint = Vector3.up;
+            upHint.Normalize();
+
+            float targetBank = Mathf.Clamp(-yawRateDegPerSec * bankSensitivity * 0.6f, -maxBankAngle, maxBankAngle);
+            _lastTangent = forward;
+
+            float blend = immediate ? 1f : 1f - Mathf.Exp(-turnSmoothSpeed * dt);
+            _currentBankAngle = immediate ? targetBank : Mathf.Lerp(_currentBankAngle, targetBank, blend);
+            _currentPitchAngle = immediate ? targetPitchDeg : Mathf.Lerp(_currentPitchAngle, targetPitchDeg, blend);
+
+            Quaternion baseRot = Quaternion.LookRotation(forward, upHint);
             Quaternion bankRot = Quaternion.AngleAxis(_currentBankAngle, Vector3.forward);
+            Quaternion pitchRot = Quaternion.AngleAxis(_currentPitchAngle, Vector3.right);
             Quaternion modelOffset = Quaternion.Euler(modelForwardOffsetEuler);
-            Quaternion targetRot = baseRot * bankRot * modelOffset;
+            Quaternion targetRot = baseRot * bankRot * pitchRot * modelOffset;
 
             transform.rotation = immediate
                 ? targetRot
-                : Quaternion.Slerp(transform.rotation, targetRot, 1f - Mathf.Exp(-turnSmoothSpeed * deltaTime));
+                : Quaternion.Slerp(transform.rotation, targetRot, blend);
         }
 
         private void UpdateChase(float dt)
@@ -395,55 +573,160 @@ namespace MobileTacticalFPS.Gameplay
             float flatDistance = flat.magnitude;
             Vector3 approach = flatDistance > 0.01f ? flat / flatDistance : transform.forward;
 
-            // Pick new waypoints periodically for erratic behavior
+            // Pick new orbit direction periodically; the weave itself is phase-continuous so
+            // there is no sudden anchor jump or stutter when the timer fires.
             if (Time.time >= _nextWaypointPickTime)
             {
-                _orbitAngle += _orbitDir * Random.Range(35f, 95f);
-                _nextWaypointPickTime = Time.time + randomWaypointInterval * Random.Range(0.7f, 1.3f);
+                _orbitDir = -_orbitDir;
+                _nextWaypointPickTime = Time.time + randomWaypointInterval * Random.Range(0.8f, 1.25f);
             }
 
-            // Compute erratic tactical anchor with multi-frequency weaving
+            // Smooth, readable strafing arc around the hold anchor
             float phase = Time.time * chaseWeaveFrequency + _hoverPhase;
             Vector3 side = Vector3.Cross(Vector3.up, approach).normalized;
+            float weave = Mathf.Sin(phase) * chaseWeaveAmplitude
+                          + Mathf.Sin(phase * 0.5f + 1.3f) * (chaseWeaveAmplitude * 0.2f);
+            float vertical = chaseHeightOffset + Mathf.Sin(phase * 0.8f + _hoverPhase) * 1.1f;
 
-            // Multi-frequency erratic weave: combine base orbit with faster jitter
-            float baseWeave = Mathf.Sin(phase) * chaseWeaveAmplitude;
-            float fastJitter = Mathf.Sin(phase * 2.3f + _orbitAngle * 0.02f) * (chaseWeaveAmplitude * 0.4f);
-            float slowDrift = Mathf.Sin(phase * 0.67f - _orbitAngle * 0.015f) * (chaseWeaveAmplitude * 0.3f);
+            Vector3 holdAnchor = targetPos - approach * chasePreferredDistance + side * weave + Vector3.up * vertical;
 
-            Vector3 desired = targetPos
-                              - approach * chasePreferredDistance
-                              + side * (baseWeave + fastJitter + slowDrift)
-                              + Vector3.up * (chaseHeightOffset + Mathf.Sin(phase * 1.63f + _orbitAngle * 0.01f) * 1.3f + Mathf.Cos(phase * 3.7f) * 0.8f);
+            bool telegraphing = _isTelegraphing;
+            float speedMultiplier = telegraphing ? telegraphSlowFactor : 1f;
 
-            Vector3 delta = desired - transform.position;
-            if (delta.sqrMagnitude > 0.04f)
+            // Proportional steering toward the anchor gives gentle deceleration into the hold
+            // point instead of hard ClampMagnitude snaps.
+            Vector3 toAnchor = holdAnchor - transform.position;
+            Vector3 desiredVelocity = Vector3.ClampMagnitude(toAnchor * 1.6f, chaseSpeed * speedMultiplier);
+
+            float steerRate = chaseSteerResponse * (telegraphing ? 1.6f : 1f);
+            float blend = 1f - Mathf.Exp(-steerRate * dt);
+            _chaseVelocity = Vector3.Lerp(_chaseVelocity, desiredVelocity, blend);
+            transform.position += _chaseVelocity * dt;
+
+            // Face travel direction; while hovering in the telegraph window, aim at the player.
+            Vector3 faceDir = telegraphing && _chaseVelocity.sqrMagnitude < 0.36f
+                ? (targetPos - transform.position)
+                : _chaseVelocity;
+            if (faceDir.sqrMagnitude < 0.01f)
+                faceDir = _lastTangent;
+            faceDir.y = 0f;
+
+            float currentSpeed = _chaseVelocity.magnitude;
+            float accel = dt > 0.0001f ? (currentSpeed - _prevChaseSpeed) / dt : 0f;
+            _prevChaseSpeed = currentSpeed;
+            float targetPitch = Mathf.Clamp(accel * pitchSensitivity, -maxPitchAngle, maxPitchAngle);
+
+            if (faceDir.sqrMagnitude > 0.0001f)
             {
-                Vector3 step = Vector3.ClampMagnitude(delta, chaseSpeed * dt);
-                transform.position += step;
-
-                Vector3 flatStep = new Vector3(step.x, 0f, step.z);
-                if (flatStep.sqrMagnitude > 0.0001f)
-                {
-                    _lastTangent = flatStep.normalized;
-                    float bank = Mathf.Clamp(-Mathf.Sin(phase) * 26f, -32f, 32f);
-                    Quaternion look = Quaternion.LookRotation(flatStep.normalized, Vector3.up) *
-                                      Quaternion.AngleAxis(bank, Vector3.forward) *
-                                      Quaternion.Euler(modelForwardOffsetEuler);
-                    transform.rotation = Quaternion.Slerp(transform.rotation, look,
-                        1f - Mathf.Exp(-turnSmoothSpeed * dt));
-                }
+                Vector3 newDir = faceDir.normalized;
+                float yawRate = ComputeYawRate(_lastTangent, newDir, dt);
+                ApplyAircraftOrientation(newDir, Vector3.up, yawRate, targetPitch, false, dt);
             }
 
-            // Only fire with staggered timing and line-of-sight check
-            if (Time.time >= _nextRocketTime && Time.time >= _lastGlobalDroneRocketTime + GlobalMinDroneVolleyGap && flatDistance < 48f)
+            if (telegraphing)
             {
-                if (!requireLineOfSightToFire || HasClearLineOfSightToPlayer())
+                _telegraphTimer -= dt;
+                UpdateTelegraphVisual();
+                if (_telegraphTimer <= 0f)
                 {
-                    FireDroneRocket();
+                    EndAttackTelegraph();
+                    if (_chaseTarget && (!requireLineOfSightToFire || HasClearLineOfSightToPlayer()))
+                        FireDroneRocket();
                     _nextRocketTime = Time.time + Random.Range(minFireInterval, maxFireInterval);
                 }
             }
+            else if (Time.time >= _nextRocketTime && Time.time >= _lastGlobalDroneRocketTime + GlobalMinDroneVolleyGap && flatDistance < 48f)
+            {
+                if (!requireLineOfSightToFire || HasClearLineOfSightToPlayer())
+                    BeginAttackTelegraph();
+            }
+        }
+
+        private void BeginAttackTelegraph()
+        {
+            if (_isTelegraphing)
+                return;
+
+            _isTelegraphing = true;
+            _telegraphTimer = attackTelegraphDuration;
+            _orbitDir = -_orbitDir;
+
+            // Visual telegraph: glowing charge orb at the drone's nose while it slows and aims.
+            if (!_telegraphIndicator)
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                if (shader)
+                {
+                    _telegraphMaterial = new Material(shader);
+                    _telegraphMaterial.color = telegraphGlowColor;
+                    if (_telegraphMaterial.HasProperty("_BaseColor"))
+                        _telegraphMaterial.SetColor("_BaseColor", telegraphGlowColor);
+
+                    GameObject glow = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    glow.name = "AttackTelegraphGlow";
+                    Collider col = glow.GetComponent<Collider>();
+                    if (col)
+                        Destroy(col);
+                    glow.transform.SetParent(transform, false);
+                    glow.transform.localPosition = new Vector3(0f, 0f, 1.3f);
+                    glow.transform.localScale = Vector3.one * 0.12f;
+
+                    _telegraphRenderer = glow.GetComponent<Renderer>();
+                    if (_telegraphRenderer)
+                    {
+                        _telegraphRenderer.sharedMaterial = _telegraphMaterial;
+                        _telegraphRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                        _telegraphRenderer.receiveShadows = false;
+                    }
+
+                    _telegraphIndicator = glow;
+                }
+            }
+
+            if (_telegraphIndicator)
+                _telegraphIndicator.SetActive(true);
+
+            // Audio telegraph: rising warning beep so the player hears the attack wind-up.
+            if (AudioManager.Instance)
+            {
+                AudioClip cue = AudioManager.Instance.MineBeepClip;
+                if (!cue)
+                    cue = AudioManager.Instance.RpgLaunchClip;
+                if (cue)
+                    AudioManager.Instance.PlayAt(cue, transform.position, 0.85f, 0.02f, 0.8f);
+            }
+        }
+
+        private void UpdateTelegraphVisual()
+        {
+            if (!_telegraphIndicator || !_telegraphRenderer || !_telegraphMaterial)
+                return;
+
+            float progress = attackTelegraphDuration > 0.001f
+                ? Mathf.Clamp01(1f - _telegraphTimer / attackTelegraphDuration)
+                : 1f;
+            float pulse = 0.7f + 0.3f * Mathf.Sin(Time.time * 28f);
+            float scale = Mathf.Lerp(0.15f, 0.55f, progress) * pulse;
+            _telegraphIndicator.transform.localScale = Vector3.one * scale;
+
+            Color c = Color.Lerp(telegraphGlowColor, Color.white, progress * 0.65f);
+            _telegraphMaterial.color = c;
+            if (_telegraphMaterial.HasProperty("_BaseColor"))
+                _telegraphMaterial.SetColor("_BaseColor", c);
+        }
+
+        private void EndAttackTelegraph()
+        {
+            _isTelegraphing = false;
+            _telegraphTimer = 0f;
+            if (_telegraphIndicator)
+                _telegraphIndicator.SetActive(false);
+        }
+
+        private void OnDestroy()
+        {
+            if (_telegraphMaterial)
+                Destroy(_telegraphMaterial);
         }
 
         private bool HasClearLineOfSightToPlayer()
@@ -608,6 +891,7 @@ namespace MobileTacticalFPS.Gameplay
                 return;
 
             IsDefeated = true;
+            EndAttackTelegraph();
 
             if (_rb)
             {

@@ -1637,13 +1637,39 @@ MonoBehaviour:
   movementMode: 0
   endOfPathBehavior: 1
   splineContainer: {fileID: 1352686084}
-  startNormalizedT: 0.08
-  speed: 18.5
+  startNormalizedT: 0.05
+  speed: 16.5
   alignToSplineTangent: 1
-  turnSmoothSpeed: 7
+  turnSmoothSpeed: 4.2
   bankSensitivity: 1.5
   maxBankAngle: 32
   modelForwardOffsetEuler: {x: 0, y: 0, z: 0}
+  maxPitchAngle: 12
+  pitchSensitivity: 0.35
+  useLoopedFlightPath: 1
+  loopWaypoints:
+  - {x: 108.375, y: 25.951714, z: 51}
+  - {x: 103.557945, y: 27.583242, z: 64.024124}
+  - {x: 89.6878, y: 27.815567, z: 75.477356}
+  - {x: 68.4375, y: 26.780336, z: 83.97825}
+  - {x: 42.370144, y: 25.386374, z: 88.50148}
+  - {x: 14.62985, y: 24.470007, z: 88.50148}
+  - {x: -11.437505, y: 24.219664, z: 83.97825}
+  - {x: -32.6878, y: 24.32805, z: 75.477356}
+  - {x: -46.557953, y: 24.560377, z: 64.024124}
+  - {x: -51.375, y: 25.048286, z: 50.999996}
+  - {x: -46.55795, y: 25.98791, z: 37.975872}
+  - {x: -32.68779, y: 27.123665, z: 26.522642}
+  - {x: -11.437493, y: 27.683765, z: 18.021751}
+  - {x: 14.629855, y: 26.981707, z: 13.498519}
+  - {x: 42.370148, y: 25.161911, z: 13.498522}
+  - {x: 68.43749, y: 23.316236, z: 18.021751}
+  - {x: 89.68781, y: 22.732718, z: 26.522655}
+  - {x: 103.55795, y: 23.868473, z: 37.97588}
+  loopSlowdownCenterT: 0.62
+  loopSlowdownHalfWidth: 0.16
+  loopSlowdownSpeedFactor: 0.1
+  loopSpeedChangeRate: 1.8
   hoverBobAmplitude: 0.75
   hoverBobFrequency: 1.7
   hoverPingPong: 0
@@ -1656,6 +1682,10 @@ MonoBehaviour:
   chaseRocketSpeed: 21
   chaseRocketDamage: 18
   chaseRocketRadius: 4.5
+  attackTelegraphDuration: 1.1
+  telegraphSlowFactor: 0.22
+  chaseSteerResponse: 2
+  telegraphGlowColor: {r: 1, g: 0.28, b: 0.08, a: 1}
   maxHealth: 460
   bulletMultiplier: 0.55
   rocketMultiplier: 1.95
@@ -1677,8 +1707,8 @@ MonoBehaviour:
   minFireInterval: 6.5
   maxFireInterval: 11
   randomWaypointInterval: 3.2
-  evasionAmplitude: 4
-  evasionFrequency: 0.72
+  evasionAmplitude: 1.5
+  evasionFrequency: 0.5
   requireLineOfSightToFire: 1
   minEscapeSeconds: 60
 --- !u!65 &173193353
