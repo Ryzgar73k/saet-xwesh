@@ -57,8 +57,16 @@ namespace MobileTacticalFPS.Input
 
         private void OnEnable()
         {
+            _touchAimToggled = false;
+            ClearFrameState();
             ResolveJumpButton();
             LayoutTouchZones();
+        }
+
+        private void OnDisable()
+        {
+            _touchAimToggled = false;
+            ClearFrameState();
         }
 
         private void ResolveJumpButton()
@@ -102,14 +110,11 @@ namespace MobileTacticalFPS.Input
 
             if (!visible)
             {
-                Move = Vector2.zero;
-                LookDelta = Vector2.zero;
-                Sprint = false;
-                FireHeld = false;
-                FirePressed = false;
-                AimHeld = false;
-                DetonatePressed = false;
+                // Hiding the touch HUD (pause, settings, mission end) must drop every latched
+                // button state; otherwise a stale Fire/Aim/Reload flag leaks back in once the
+                // HUD returns a frame later.
                 _touchAimToggled = false;
+                ClearFrameState();
             }
         }
 

@@ -1976,11 +1976,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: maxFireInterval
-      value: 11.5
+      value: 16
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: minFireInterval
-      value: 7
+      value: 9
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: splineContainer
@@ -2000,7 +2000,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketDamage
-      value: 9
+      value: 7
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketRadius
@@ -2137,6 +2137,18 @@ PrefabInstance:
     - target: {fileID: 1694449805434718, guid: 6f1a7354265853f44b0ed5e2e43676ad, type: 3}
       propertyPath: m_Name
       value: M1911
+      objectReference: {fileID: 0}
+    - target: {fileID: 4952727429218122, guid: 6f1a7354265853f44b0ed5e2e43676ad, type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.85
+      objectReference: {fileID: 0}
+    - target: {fileID: 4952727429218122, guid: 6f1a7354265853f44b0ed5e2e43676ad, type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.85
+      objectReference: {fileID: 0}
+    - target: {fileID: 4952727429218122, guid: 6f1a7354265853f44b0ed5e2e43676ad, type: 3}
+      propertyPath: m_LocalScale.z
+      value: 0.85
       objectReference: {fileID: 0}
     - target: {fileID: 4952727429218122, guid: 6f1a7354265853f44b0ed5e2e43676ad, type: 3}
       propertyPath: m_LocalPosition.x
@@ -3064,7 +3076,7 @@ MonoBehaviour:
   chaseWeaveFrequency: 0.75
   chaseRocketInterval: 8
   chaseRocketSpeed: 14.5
-  chaseRocketDamage: 9
+  chaseRocketDamage: 7
   chaseRocketRadius: 3.2
   maxHealth: 68
   bulletMultiplier: 1
@@ -3090,12 +3102,13 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
-  minFireInterval: 7
-  maxFireInterval: 11.5
+  minFireInterval: 9
+  maxFireInterval: 16
   randomWaypointInterval: 3.2
   evasionAmplitude: 0
   evasionFrequency: 0.7
   requireLineOfSightToFire: 1
+  minEscapeSeconds: 60
 --- !u!135 &231636708
 SphereCollider:
   m_ObjectHideFlags: 0
@@ -10171,21 +10184,6 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 700457468}
   m_Mesh: {fileID: 3760703143723947303, guid: 01aa71c3b3a289d4aacb555a6129a4c8, type: 3}
---- !u!115 &713467229
-MonoScript:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  serializedVersion: 7
-  m_DefaultReferences: {}
-  m_Icon: {fileID: 0}
-  m_Type: 0
-  m_ExecutionOrder: 0
-  m_ClassName: SettingsDimmerBinder
-  m_Namespace: MobileTacticalFPS.UI
-  m_AssemblyName: MobileTacticalFPS.Runtime
 --- !u!1 &716860284
 GameObject:
   m_ObjectHideFlags: 0
@@ -10780,7 +10778,7 @@ MonoBehaviour:
   chaseWeaveFrequency: 0.75
   chaseRocketInterval: 8
   chaseRocketSpeed: 14.5
-  chaseRocketDamage: 9
+  chaseRocketDamage: 7
   chaseRocketRadius: 3.2
   maxHealth: 68
   bulletMultiplier: 1
@@ -10806,12 +10804,13 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
-  minFireInterval: 7
-  maxFireInterval: 11.5
+  minFireInterval: 9
+  maxFireInterval: 16
   randomWaypointInterval: 3.2
   evasionAmplitude: 0
   evasionFrequency: 0.7
   requireLineOfSightToFire: 1
+  minEscapeSeconds: 60
 --- !u!135 &734568115
 SphereCollider:
   m_ObjectHideFlags: 0
@@ -11742,11 +11741,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: maxFireInterval
-      value: 11.5
+      value: 16
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: minFireInterval
-      value: 7
+      value: 9
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: splineContainer
@@ -11766,7 +11765,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketDamage
-      value: 9
+      value: 7
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketRadius
@@ -11866,6 +11865,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 1862729393357540583, guid: a31c5ec44fb4f3946aaba54a45b39231, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: d0c885cf21a473043b08c8e842531f62, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -12996,11 +12999,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: maxFireInterval
-      value: 11.5
+      value: 16
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: minFireInterval
-      value: 7
+      value: 9
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: splineContainer
@@ -13020,7 +13023,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketDamage
-      value: 9
+      value: 7
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketRadius
@@ -15699,7 +15702,6 @@ GameObject:
   m_Component:
   - component: {fileID: 1024978639}
   - component: {fileID: 1024978641}
-  - component: {fileID: 1024978640}
   m_Layer: 0
   m_Name: SettingsRoot
   m_TagString: Untagged
@@ -15729,20 +15731,6 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
---- !u!114 &1024978640
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1024978638}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 713467229}
-  m_Name: 
-  m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.UI.SettingsDimmerBinder
-  Panel: {fileID: 524087363}
-  Dimmer: {fileID: 2137322106}
 --- !u!114 &1024978641
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -15769,6 +15757,7 @@ MonoBehaviour:
   aimAssistValueText: {fileID: 443448821}
   restartMissionButton: {fileID: 1704904310}
   mainMenuNavButton: {fileID: 1417184014}
+  dimmerImage: {fileID: 2137322106}
   startOpen: 0
   pauseTimeWhenOpen: 1
 --- !u!1 &1025435668
@@ -17427,6 +17416,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 6639105005358904937, guid: da0067b81c1bc3548ab8dbc634d2d855, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: d0c885cf21a473043b08c8e842531f62, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -17882,8 +17875,8 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1133351151}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0.22, y: -0.2, z: 0.42}
+  m_LocalRotation: {x: 0.017428488, y: -0.05232799, z: 0.0009133884, w: 0.99847746}
+  m_LocalPosition: {x: 0.2, y: -0.2, z: 0.42}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -17909,8 +17902,8 @@ MonoBehaviour:
   slotNumber: 2
   weaponData: {fileID: 11400000, guid: dce2dc6a034407147bb049b5085cadb4, type: 2}
   muzzlePoint: {fileID: 69639245}
-  equipLocalPosition: {x: 0.22, y: -0.2, z: 0.42}
-  equipLocalEuler: {x: 0, y: 0, z: 0}
+  equipLocalPosition: {x: 0.2, y: -0.2, z: 0.42}
+  equipLocalEuler: {x: 2, y: -6, z: 0}
   holsterOffset: {x: 0, y: -0.35, z: -0.1}
   equipDuration: 0.16
   unequipDuration: 0.12
@@ -20340,7 +20333,7 @@ MonoBehaviour:
   chaseWeaveFrequency: 0.75
   chaseRocketInterval: 8
   chaseRocketSpeed: 14.5
-  chaseRocketDamage: 9
+  chaseRocketDamage: 7
   chaseRocketRadius: 3.2
   maxHealth: 68
   bulletMultiplier: 1
@@ -20366,12 +20359,13 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
-  minFireInterval: 7
-  maxFireInterval: 11.5
+  minFireInterval: 9
+  maxFireInterval: 16
   randomWaypointInterval: 3.2
   evasionAmplitude: 0
   evasionFrequency: 0.7
   requireLineOfSightToFire: 1
+  minEscapeSeconds: 60
 --- !u!135 &1281037515
 SphereCollider:
   m_ObjectHideFlags: 0
@@ -20709,6 +20703,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 6639105005358904937, guid: da0067b81c1bc3548ab8dbc634d2d855, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: d0c885cf21a473043b08c8e842531f62, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -22434,6 +22432,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 1862729393357540583, guid: a31c5ec44fb4f3946aaba54a45b39231, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: d0c885cf21a473043b08c8e842531f62, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -34181,6 +34183,7 @@ MonoBehaviour:
   weaponSwitcher: {fileID: 4443495349709308192}
   cameraController: {fileID: 6226334727478626420}
   playerMotor: {fileID: 3241358537401973555}
+  playerHealth: {fileID: 0}
   plantedMinePrefab: {fileID: 0}
   explosionVfxPrefab: {fileID: 6166185224727053794, guid: b30075b8af4a24c40aa98c501713ed0f, type: 3}
   startingMines: 0
@@ -34207,6 +34210,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Combat.HealthComponent
   maxHealth: 140
+  regenEnabled: 1
+  regenDelaySeconds: 5
+  regenPerSecond: 14
 --- !u!1 &7318942077982935828
 GameObject:
   m_ObjectHideFlags: 0

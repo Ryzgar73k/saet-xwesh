@@ -4500,6 +4500,8 @@ MonoBehaviour:
   startProgressOffset: 0.27999997
   waypointPath: {fileID: 0}
   moveSpeed: 5
+  departureDelay: 12
+  minRouteSeconds: 55
   turnSpeed: 140
   waypointReachThreshold: 1.5
   groundSnapOffset: 0.02
@@ -7772,21 +7774,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 4519716788627816, guid: ee329c3cd08e58645834d20702d7f6c6, type: 3}
   m_PrefabInstance: {fileID: 691047341}
   m_PrefabAsset: {fileID: 0}
---- !u!115 &713467229
-MonoScript:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  serializedVersion: 7
-  m_DefaultReferences: {}
-  m_Icon: {fileID: 0}
-  m_Type: 0
-  m_ExecutionOrder: 0
-  m_ClassName: SettingsDimmerBinder
-  m_Namespace: MobileTacticalFPS.UI
-  m_AssemblyName: MobileTacticalFPS.Runtime
 --- !u!1 &716860284
 GameObject:
   m_ObjectHideFlags: 0
@@ -8305,6 +8292,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 1862729393357540583, guid: a31c5ec44fb4f3946aaba54a45b39231, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: d0c885cf21a473043b08c8e842531f62, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -10725,6 +10716,8 @@ MonoBehaviour:
   startProgressOffset: 0.14999999
   waypointPath: {fileID: 0}
   moveSpeed: 4.4
+  departureDelay: 12
+  minRouteSeconds: 55
   turnSpeed: 140
   waypointReachThreshold: 1.5
   groundSnapOffset: 0.02
@@ -11422,6 +11415,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 6639105005358904937, guid: da0067b81c1bc3548ab8dbc634d2d855, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: d0c885cf21a473043b08c8e842531f62, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -12089,7 +12086,6 @@ GameObject:
   m_Component:
   - component: {fileID: 1024978639}
   - component: {fileID: 1024978641}
-  - component: {fileID: 1024978640}
   m_Layer: 0
   m_Name: SettingsRoot
   m_TagString: Untagged
@@ -12119,20 +12115,6 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
---- !u!114 &1024978640
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1024978638}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 713467229}
-  m_Name: 
-  m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.UI.SettingsDimmerBinder
-  Panel: {fileID: 524087363}
-  Dimmer: {fileID: 2137322106}
 --- !u!114 &1024978641
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -12159,6 +12141,7 @@ MonoBehaviour:
   aimAssistValueText: {fileID: 443448821}
   restartMissionButton: {fileID: 1704904310}
   mainMenuNavButton: {fileID: 1417184014}
+  dimmerImage: {fileID: 2137322106}
   startOpen: 0
   pauseTimeWhenOpen: 1
 --- !u!1 &1048945287
@@ -13077,6 +13060,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 1862729393357540583, guid: a31c5ec44fb4f3946aaba54a45b39231, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: d0c885cf21a473043b08c8e842531f62, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -19602,6 +19589,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 6639105005358904937, guid: da0067b81c1bc3548ab8dbc634d2d855, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: d0c885cf21a473043b08c8e842531f62, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -19966,6 +19957,8 @@ MonoBehaviour:
   startProgressOffset: 0.02
   waypointPath: {fileID: 0}
   moveSpeed: 5
+  departureDelay: 12
+  minRouteSeconds: 55
   turnSpeed: 140
   waypointReachThreshold: 1.5
   groundSnapOffset: 0.02
@@ -25709,6 +25702,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 6639105005358904937, guid: da0067b81c1bc3548ab8dbc634d2d855, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: d0c885cf21a473043b08c8e842531f62, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
@@ -26601,6 +26598,7 @@ MonoBehaviour:
   weaponSwitcher: {fileID: 1244423191913195051}
   cameraController: {fileID: 8829026988949942143}
   playerMotor: {fileID: 5908071301667896}
+  playerHealth: {fileID: 0}
   plantedMinePrefab: {fileID: 736267122639806620, guid: b1dab5dd176fc7a40a08ea5e11bd2efd, type: 3}
   explosionVfxPrefab: {fileID: 6166185224727053794, guid: b30075b8af4a24c40aa98c501713ed0f, type: 3}
   startingMines: 0
@@ -26627,6 +26625,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Combat.HealthComponent
   maxHealth: 100
+  regenEnabled: 1
+  regenDelaySeconds: 5
+  regenPerSecond: 14
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

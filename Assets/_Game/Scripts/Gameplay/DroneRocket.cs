@@ -91,8 +91,11 @@ namespace MobileTacticalFPS.Gameplay
             transform.position += desired * Time.deltaTime;
             transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
 
-            if (distToTarget < 1.1f * 1.1f)
-                Explode(transform.position);
+            // Terminal proximity: explode when the warhead actually reaches the target.
+            // The previous expression compared against 1.21 metres because a squared
+            // distance was never computed, so rockets with a fast step could tunnel past.
+            if (distToTarget < 1.2f || distToTarget <= step + 0.6f)
+                Explode(transform.position + direction * Mathf.Min(step, distToTarget));
         }
 
         private void Explode(Vector3 point)

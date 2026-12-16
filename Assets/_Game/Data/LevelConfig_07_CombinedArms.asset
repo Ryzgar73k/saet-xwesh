@@ -23,5 +23,5 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 95f4f0557f13b8a4ca4e7bfeef099ad4, type: 2}
   startingMines: 0
   objectiveSummary: Konvoyu (2 Hummer + Tank) ve helikopteri imha et.
-  targetCountOverride: 4
+  targetCountOverride: 0
   failDelaySeconds: 3

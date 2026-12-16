@@ -23,6 +23,8 @@ namespace MobileTacticalFPS.Weapons
         [SerializeField] private WeaponSwitcher weaponSwitcher;
         [SerializeField] private CameraModeController cameraController;
         [SerializeField] private PlayerMotor playerMotor;
+        [SerializeField] private HealthComponent playerHealth;
+        private WeaponController _weaponController;
 
         [Header("Prefabs & VFX")]
         [SerializeField] private GameObject plantedMinePrefab;
@@ -81,12 +83,34 @@ namespace MobileTacticalFPS.Weapons
             MineStateChanged?.Invoke();
         }
 
+        private bool IsGameplayBlocked()
+        {
+            if (!_weaponController)
+                _weaponController = GetComponent<WeaponController>();
+            if (_weaponController && _weaponController.IsExternallyLocked)
+                return true;
+            if (!playerHealth)
+                playerHealth = GetComponent<HealthComponent>();
+            return playerHealth && playerHealth.IsDead;
+        }
+
         private void Update()
         {
             if (_inputSource == null)
                 ResolveInputSource();
 
             CleanupNullMines();
+
+            // While mounted on the Bixi emplacement, dead, or after the mission ended, the
+            // mine controller must not react to shared Fire / Interact / Aim inputs
+            // (E mounts/dismounts the emplacement and must never plant a mine as a side effect).
+            if (IsGameplayBlocked())
+            {
+                _canPlantNow = false;
+                if (_previewMarker) _previewMarker.SetActive(false);
+                _prevAimHeld = _inputSource != null && _inputSource.AimHeld;
+                return;
+            }
 
             bool equipped = IsMineEquipped;
             if (!equipped || RemainingMines <= 0)
@@ -101,7 +125,9 @@ namespace MobileTacticalFPS.Weapons
 
             if (_inputSource != null)
             {
-                if (equipped && (_inputSource.FirePressed || _inputSource.InteractPressed))
+                // Interact (E) belongs to emplacement mounting when near one; plant via Fire only
+                // unless no emplacement is nearby (TryPlantMine is still reachable via Fire).
+                if (equipped && (_inputSource.FirePressed || (_inputSource.InteractPressed && !NearEmplacement())))
                     TryPlantMine();
 
                 // Detonate with F / Detonate button anytime, or RMB press while holding Mine/Detonator.
@@ -111,6 +137,19 @@ namespace MobileTacticalFPS.Weapons
                 if (_inputSource.DetonatePressed || (equipped && aimJustPressed && _plantedMines.Count > 0))
                     DetonateAll();
             }
+        }
+
+        private static bool NearEmplacement()
+        {
+            EmplacementWeapon emp = EmplacementWeapon.ActiveMounted;
+            if (emp) return true;
+            // Cheap check: only blocks E-planting when an emplacement exists and the prompt is up.
+            foreach (EmplacementWeapon candidate in FindObjectsByType<EmplacementWeapon>(FindObjectsInactive.Exclude))
+            {
+                if (candidate && candidate.IsPlayerInRange)
+                    return true;
+            }
+            return false;
         }
 
         public void SetStartingMines(int count)
@@ -343,11 +382,19 @@ namespace MobileTacticalFPS.Weapons
 
         private void CleanupNullMines()
         {
+            bool removed = false;
             for (int i = _plantedMines.Count - 1; i >= 0; i--)
             {
                 if (!_plantedMines[i])
+                {
                     _plantedMines.RemoveAt(i);
+                    removed = true;
+                }
             }
+
+            // Destroyed mines must also hide the touch detonate button immediately.
+            if (removed)
+                SyncTouchDetonateButton();
         }
 
         public void SyncTouchDetonateButton()

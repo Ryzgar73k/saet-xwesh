@@ -180,14 +180,14 @@ namespace MobileTacticalFPS.UI
                 {
                     int pct = Mathf.RoundToInt(mounted.HeatNormalized * 100f);
                     resourceText.text = mounted.IsOverheated
-                        ? $"BIXI AŞIRI ISINDI! ({pct}%)"
-                        : $"BIXI MEVZİ | ISI: {pct}%";
+                        ? $"BIXI A\u015eIRI ISINDI! ({pct}%)"
+                        : $"BIXI MEVZ\u0130 | ISI: {pct}%";
                 }
 
                 if (interactionPromptText)
                 {
                     interactionPromptText.gameObject.SetActive(true);
-                    interactionPromptText.text = "[E] MEVZİDEN ÇIK";
+                    interactionPromptText.text = TouchHudActive() ? "MEVZ\u0130DEN \u00c7IK" : "[E] MEVZ\u0130DEN \u00c7IK";
                 }
                 return;
             }
@@ -216,11 +216,20 @@ namespace MobileTacticalFPS.UI
 
                 interactionPromptText.gameObject.SetActive(nearby != null);
                 if (nearby != null)
-                    interactionPromptText.text = "[E] BIXI MEVZİYE GEÇ";
+                    interactionPromptText.text = TouchHudActive() ? "BIXI MEVZ\u0130YE GE\u00c7" : "[E] BIXI MEVZ\u0130YE GE\u00c7";
             }
         }
 
         // ── Mission event handlers ────────────────────────────────────────────
+
+        private static bool TouchHudActive()
+        {
+            MobileTacticalFPS.Input.CombinedPlayerInputSource combined =
+                FindAnyObjectByType<MobileTacticalFPS.Input.CombinedPlayerInputSource>();
+            if (combined != null)
+                return combined.IsTouchHudActive;
+            return Application.isMobilePlatform;
+        }
 
         private void HandleProgressChanged(int defeated, int total)
         {
@@ -246,7 +255,7 @@ namespace MobileTacticalFPS.UI
 
             if (mineController && mineController.PlantedMineCount > 0)
             {
-                resourceText.text = $"KURULU MAYIN: {mineController.PlantedMineCount}  [F / PATLAT]";
+                resourceText.text = TouchHudActive() ? $"KURULU MAYIN: {mineController.PlantedMineCount}  [PATLAT]" : $"KURULU MAYIN: {mineController.PlantedMineCount}  [F / PATLAT]";
                 return;
             }
 

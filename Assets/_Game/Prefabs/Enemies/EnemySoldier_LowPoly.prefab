@@ -195,12 +195,12 @@ MonoBehaviour:
   sightAndShotMask:
     serializedVersion: 2
     m_Bits: 4294967295
-  firstShotReactionDelay: 0.45
+  firstShotReactionDelay: 0.65
   shotsPerBurst: 3
   timeBetweenBurstShots: 0.11
-  burstCooldown: 1.35
+  burstCooldown: 1.85
   damagePerShot: 7
-  shotSpreadDegrees: 2.2
+  shotSpreadDegrees: 2.9
   patrolWaypoints: []
   waypointWaitSeconds: 1.2
   visualRoot: {fileID: 7923167826252150182}

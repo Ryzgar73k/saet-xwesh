@@ -81,6 +81,7 @@ namespace MobileTacticalFPS.Gameplay
 
         private float _currentHealth;
         private float _nextLosCheckTime;
+        private float _lastStealthTick = -1f;
         private float _nextPathUpdateTime;
         private float _stateTimer;
         private float _nextBurstTime;
@@ -164,10 +165,20 @@ namespace MobileTacticalFPS.Gameplay
                 return;
             }
 
-            // In stealth mode before alert, use gradual stealth detection only (bypass instant EvaluatePerception)
+            // In stealth mode before alert, use gradual stealth detection only (bypass instant EvaluatePerception).
+            // The expensive raycast/FOV evaluation is throttled by losCheckInterval; the accumulated
+            // elapsed time is passed in so detection speed stays identical.
             if (stealthModeEnabled && !_alerted)
             {
-                UpdateStealthDetection(Time.deltaTime);
+                if (Time.time >= _nextLosCheckTime)
+                {
+                    float elapsed = _lastStealthTick > 0f
+                        ? Mathf.Min(0.5f, Time.time - _lastStealthTick)
+                        : Time.deltaTime;
+                    _lastStealthTick = Time.time;
+                    _nextLosCheckTime = Time.time + losCheckInterval;
+                    UpdateStealthDetection(elapsed);
+                }
             }
             else if (Time.time >= _nextLosCheckTime)
             {
@@ -227,29 +238,27 @@ namespace MobileTacticalFPS.Gameplay
             _alerted = true;
             _lastKnownPlayerPos = threatPosition;
 
-            // Play subtle warning beep
-            if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
-                AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip, transform.position, 0.25f, 0.08f, 0.6f);
+            // Subtle alert cue (never a full rifle shot: that reads as phantom gunfire through walls).
+            if (AudioManager.Instance && AudioManager.Instance.PlayerHitClip)
+                AudioManager.Instance.PlayAt(AudioManager.Instance.PlayerHitClip, transform.position, 0.12f, 0.18f, 0.85f);
 
-            // Alert nearby guards within local alarm radius
-            if (EnemyAssaultDirector.ActiveInstance != null)
+            // Alert nearby guards within local alarm radius (always, even without a director).
+            EnemySoldierAI[] nearbyGuards = GetGuardCache();
+            foreach (EnemySoldierAI guard in nearbyGuards)
             {
-                EnemySoldierAI[] nearbyGuards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
-                foreach (EnemySoldierAI guard in nearbyGuards)
-                {
-                    if (guard == null || guard == this || guard.IsDefeated)
-                        continue;
+                if (guard == null || guard == this || guard.IsDefeated)
+                    continue;
 
-                    float dist = Vector3.Distance(transform.position, guard.transform.position);
-                    if (dist <= localAlarmRadius)
-                    {
-                        guard.TriggerAlert(threatPosition);
-                    }
+                float dist = Vector3.Distance(transform.position, guard.transform.position);
+                if (dist <= localAlarmRadius)
+                {
+                    guard.TriggerAlert(threatPosition);
                 }
             }
 
-            // If in stealth mode, transition to combat state immediately
-            if (stealthModeEnabled && CurrentState == EnemySoldierState.PatrolGuard)
+            // An alerted guard in patrol must react immediately, regardless of the
+            // stealth flag (which serialized instances may or may not override).
+            if (CurrentState == EnemySoldierState.PatrolGuard)
             {
                 SetState(EnemySoldierState.AlertAdvance);
             }
@@ -272,18 +281,22 @@ namespace MobileTacticalFPS.Gameplay
             _currentHealth = Mathf.Max(0f, _currentHealth - info.Amount * mult);
             Damaged?.Invoke(info);
 
-            // Check for stealth kill (silent kill while not alerted)
-            if (_currentHealth <= 0f && !_alerted)
+            // Stealth takedown: a lethal melee blow on an unaware guard in stealth mode is silent.
+            // Everything else (non-lethal melee, any gunfire, non-stealth kills) alerts the area.
+            bool silentStealthKill = _currentHealth <= 0f
+                                     && info.Type == DamageType.Melee
+                                     && !_alerted
+                                     && stealthModeEnabled;
+            if (silentStealthKill)
             {
-                // Silent kill - do NOT trigger alarm
                 Die();
                 return;
             }
 
-            // If hit and survived, or loud gunfire alert, trigger localized alarm
-            if (info.Type == DamageType.Bullet && previousHealth > 0f)
+            if (previousHealth > 0f)
             {
-                TriggerLocalizedAlarm(info.Source ? info.Source.transform.position : transform.position);
+                Vector3 threat = info.Source ? info.Source.transform.position : transform.position;
+                TriggerLocalizedAlarm(threat);
             }
 
             if (_currentHealth <= 0f)
@@ -291,6 +304,21 @@ namespace MobileTacticalFPS.Gameplay
                 Die();
                 return;
             }
+        }
+
+        // Shared 1-second guard cache so alarm / gunshot propagation never scans the whole
+        // scene on every shot. Unity-null checks discard destroyed entries automatically.
+        private static EnemySoldierAI[] s_guardCache;
+        private static float s_guardCacheUntil;
+
+        private static EnemySoldierAI[] GetGuardCache()
+        {
+            if (s_guardCache == null || Time.time >= s_guardCacheUntil)
+            {
+                s_guardCache = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
+                s_guardCacheUntil = Time.time + 1f;
+            }
+            return s_guardCache;
         }
 
         private void Die()
@@ -812,24 +840,27 @@ namespace MobileTacticalFPS.Gameplay
         // Public static helper for gunshot sound notification
         public static void NotifyGunshotSound(Vector3 position, float hearingRadius = 22f)
         {
-            EnemySoldierAI[] guards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
+            EnemySoldierAI[] guards = GetGuardCache();
             foreach (EnemySoldierAI guard in guards)
             {
-                if (guard == null || guard.IsDefeated || !guard.stealthModeEnabled)
+                if (guard == null || guard.IsDefeated)
                     continue;
 
                 float dist = Vector3.Distance(position, guard.transform.position);
-                if (dist <= hearingRadius)
+                if (dist > hearingRadius)
+                    continue;
+
+                if (guard.stealthModeEnabled && !guard._alerted)
                 {
-                    // Guards within hearing radius become suspicious
-                    if (guard._stealthDetection < 1f)
-                    {
-                        guard._stealthDetection = Mathf.Min(1f, guard._stealthDetection + 0.45f);
-                    }
-                    else
-                    {
+                    // Stealth guards within hearing radius grow suspicious, then raise the alarm.
+                    guard._stealthDetection = Mathf.Min(1f, guard._stealthDetection + 0.45f);
+                    if (guard._stealthDetection >= 1f)
                         guard.TriggerLocalizedAlarm(position);
-                    }
+                }
+                else if (!guard._alerted)
+                {
+                    // Non-stealth guards investigate gunfire in their vicinity.
+                    guard.TriggerAlert(position);
                 }
             }
         }

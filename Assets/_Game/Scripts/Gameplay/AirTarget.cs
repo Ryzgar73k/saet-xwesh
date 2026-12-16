@@ -113,9 +113,14 @@ namespace MobileTacticalFPS.Gameplay
         private float _orbitAngle;
         private float _orbitDir;
         private float _damageJukeBoost;
+        private float _flightTime;
+
+        [Header("Fair Fight Timing")]
+        [Tooltip("Spline targets cannot escape (fail the mission) before this many seconds of active flight; they turn back instead.")]
+        [SerializeField, Min(0f)] private float minEscapeSeconds = 60f;
 
         private static float _lastGlobalDroneRocketTime = -10f;
-        private const float GlobalMinDroneVolleyGap = 2.4f;
+        private const float GlobalMinDroneVolleyGap = 3.4f;
         private static Material _sharedRocketBodyMat;
         private static Material _sharedRocketTrailMat;
 
@@ -143,7 +148,11 @@ namespace MobileTacticalFPS.Gameplay
             _orbitAngle = Random.Range(0f, 360f);
             _orbitDir = Random.value > 0.5f ? 1f : -1f;
             _nextWaypointPickTime = Time.time + Random.Range(0.5f, randomWaypointInterval);
-            _nextRocketTime = Time.time + Random.Range(3.2f, 8.5f);
+            // First volley respects the authored fire interval (never the old hard-coded 3.2-8.5 s)
+            // so drones do not all open fire at once right after spawn.
+            float firstMin = Mathf.Max(0.5f, minFireInterval);
+            float firstMax = Mathf.Max(firstMin, maxFireInterval);
+            _nextRocketTime = Time.time + Random.Range(firstMin, firstMax);
         }
 
         private void EnsurePhysicsComponents()
@@ -254,12 +263,21 @@ namespace MobileTacticalFPS.Gameplay
             }
             else
             {
-                _distanceAlongSpline += speed * dt;
+                _flightTime += dt;
+                _distanceAlongSpline += speed * _pingPongDir * dt;
                 if (_distanceAlongSpline >= _splineLength)
                 {
+                    // A spline target may only escape once it has actually been in play for
+                    // minEscapeSeconds; before that it turns around and keeps fighting (this is
+                    // what turned the L4 helicopter into an 11-second fail timer).
                     if (endOfPathBehavior == AirEndBehavior.Loop)
                     {
                         _distanceAlongSpline %= _splineLength;
+                    }
+                    else if (_flightTime < minEscapeSeconds)
+                    {
+                        _distanceAlongSpline = _splineLength;
+                        _pingPongDir = -1;
                     }
                     else
                     {
@@ -268,6 +286,11 @@ namespace MobileTacticalFPS.Gameplay
                         TriggerEscaped();
                         return;
                     }
+                }
+                else if (_distanceAlongSpline <= 0f)
+                {
+                    _distanceAlongSpline = 0f;
+                    _pingPongDir = 1;
                 }
             }
 

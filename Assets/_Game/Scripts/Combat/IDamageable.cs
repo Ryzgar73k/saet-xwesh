@@ -16,8 +16,13 @@ namespace MobileTacticalFPS.Combat
         public Vector3 HitPoint;
         public Vector3 HitNormal;
         public Vector3 Direction;
+        /// <summary>Attacker / weapon owner. Used for blast ownership and friendly-fire exclusion.</summary>
         public GameObject Source;
         public DamageType Type;
+        /// <summary>Optional: the GameObject that actually took the damage (for kill confirm / feedback).</summary>
+        public GameObject Victim;
+        /// <summary>Optional: whether the victim was already dead before this damage was applied.</summary>
+        public bool VictimWasDead;
     }
 
     public interface IDamageable

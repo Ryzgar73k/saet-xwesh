@@ -1559,6 +1559,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Combat.HealthComponent
   maxHealth: 100
+  regenEnabled: 1
+  regenDelaySeconds: 5
+  regenPerSecond: 14
 --- !u!114 &5925291833060109038
 MonoBehaviour:
   m_ObjectHideFlags: 0

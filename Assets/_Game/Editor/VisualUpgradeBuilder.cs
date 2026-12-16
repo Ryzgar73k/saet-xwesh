@@ -383,6 +383,10 @@ namespace MobileTacticalFPS.Editor
                         position = new Vector3(0.23f, -0.22f, 0.50f);
                         euler = new Vector3(0f, -2f, 0f);
                         break;
+                    case "m1911":
+                        position = new Vector3(0.20f, -0.20f, 0.42f);
+                        euler = new Vector3(2f, -6f, 0f);
+                        break;
                     default:
                         continue;
                 }
@@ -400,9 +404,15 @@ namespace MobileTacticalFPS.Editor
                 item.transform.localPosition = position;
                 item.transform.localRotation = Quaternion.Euler(euler);
 
-                float scale = id == "crowbar" ? 0.55f : id == "mine" ? 0.70f : 0.92f;
+                float scale = id == "crowbar" ? 0.55f : id == "mine" ? 0.70f : id == "m1911" ? 0.85f : 0.92f;
                 foreach (Transform child in item.transform)
                 {
+                    if (id == "m1911")
+                    {
+                        if (!child.name.ToLowerInvariant().Contains("muzzle"))
+                            child.localScale = Vector3.one * scale;
+                        continue;
+                    }
                     if (child.name == "crowbar_prefab" || child.name == "Blast_set_prefab" ||
                         child.name == "AK74" || child.name == "RPG7")
                         child.localScale = Vector3.one * scale;
@@ -985,11 +995,8 @@ namespace MobileTacticalFPS.Editor
             SetObject(serialized, "openButton", openButton);
             SetObject(serialized, "closeButton", closeButton);
             SetObject(serialized, "resetButton", resetButton);
-
-            // The dimmer must follow the panel state.
-            SettingsDimmerBinder binder = root.AddComponent<SettingsDimmerBinder>();
-            binder.Panel = panelGo;
-            binder.Dimmer = dimImage;
+            // The dimmer is driven directly by SettingsPanelController (no helper component needed).
+            SetObject(serialized, "dimmerImage", dimImage);
 
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }

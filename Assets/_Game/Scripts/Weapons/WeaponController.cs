@@ -93,6 +93,7 @@ namespace MobileTacticalFPS.Weapons
 
         // ── Aim Assist state ──────────────────────────────────────────────────────
         private float _aaNextScanTime;
+        private float _aaLastScanTime;
         private float _aaNextCacheRefresh;
         private readonly List<Component> _aaCandidateCache = new List<Component>();
 
@@ -130,6 +131,8 @@ namespace MobileTacticalFPS.Weapons
             if (locked)
             {
                 IsAiming = false;
+                cameraController?.SetAdsActive(false);
+                cameraController?.ClearFovOverride();
                 if (_reloadRoutine != null)
                 {
                     StopCoroutine(_reloadRoutine);
@@ -282,6 +285,7 @@ namespace MobileTacticalFPS.Weapons
             if (data.archetype == WeaponArchetype.Mine)
             {
                 IsAiming = false;
+                cameraController?.SetAdsActive(false);
                 cameraController?.ClearFovOverride();
                 UpdateProceduralViewmodel(current, data, Time.deltaTime);
                 return;
@@ -382,14 +386,20 @@ namespace MobileTacticalFPS.Weapons
                 }
             }
 
+            // Per-weapon opt-out (WeaponFeelTuner writes this flag).
+            AimAssistProfile prof = data.aimAssistProfile;
+            if (!prof.enabled)
+                return;
+
             // Throttle per-frame work to every 0.06 s.
             if (Time.time < _aaNextScanTime)
                 return;
+            float scanDeltaTime = Mathf.Max(0.001f, Time.time - _aaLastScanTime);
+            _aaLastScanTime = Time.time;
             _aaNextScanTime = Time.time + 0.06f;
 
             float aaRange = Mathf.Min(data.range, 110f);
 
-            AimAssistProfile prof = data.aimAssistProfile;
             float slowdownRadius = prof.slowdownRadius > 0f ? prof.slowdownRadius : AA_DEFAULT_SLOWDOWN_RADIUS;
             float magnetismAngle = prof.magnetismAngle > 0f ? prof.magnetismAngle : AA_DEFAULT_MAGNETISM_ANGLE;
             float strength       = prof.strength       > 0f ? prof.strength       : AA_DEFAULT_STRENGTH;
@@ -447,7 +457,9 @@ namespace MobileTacticalFPS.Weapons
                 (IsAiming || wantsFire || isMovingOrLooking || isLooking))
             {
                 float nudgeStrength = strength * (IsAiming ? 1.15f : 0.75f);
-                cameraController?.NudgeAimToward(bestAimPoint, nudgeStrength, Time.deltaTime);
+                // Scans run at ~16 Hz, so advance the aim by the time since the previous scan
+                // instead of a single frame delta (otherwise the nudge is ~4x weaker than tuned).
+                cameraController?.NudgeAimToward(bestAimPoint, nudgeStrength, scanDeltaTime);
             }
         }
 
@@ -574,6 +586,9 @@ namespace MobileTacticalFPS.Weapons
             if (!cam)
                 return;
 
+            // Gunfire is audible: nearby stealth guards grow suspicious / raise the alarm.
+            MobileTacticalFPS.Gameplay.EnemySoldierAI.NotifyGunshotSound(muzzlePos);
+
             Ray     ray      = new Ray(cam.transform.position, cam.transform.forward);
             Vector3 endPoint = ray.origin + ray.direction * data.range;
 
@@ -599,9 +614,11 @@ namespace MobileTacticalFPS.Weapons
                         HitNormal = hit.normal,
                         Direction = ray.direction,
                         Source    = gameObject,
-                        Type      = DamageType.Bullet
+                        Type      = DamageType.Bullet,
+                        Victim    = hit.collider.gameObject
                     };
                     bool wasDead = IsHealthDead(hit.collider.gameObject);
+                    dmg.VictimWasDead = wasDead;
                     damageable.TakeDamage(dmg);
                     TargetHitConfirmed?.Invoke(dmg);
                     TryShowKillConfirm(hit.collider.gameObject, wasDead);
@@ -618,47 +635,57 @@ namespace MobileTacticalFPS.Weapons
                 AimAssistProfile prof = data.aimAssistProfile;
                 float magnetismAngle  = prof.magnetismAngle > 0f ? prof.magnetismAngle : AA_DEFAULT_MAGNETISM_ANGLE;
 
-                RaycastHit[] sphereHits = Physics.SphereCastAll(
-                    ray, sphereRadius, maxRange, hitMask, QueryTriggerInteraction.Ignore);
-                Array.Sort(sphereHits, (a, b) => a.distance.CompareTo(b.distance));
-
-                foreach (RaycastHit sHit in sphereHits)
+                if (prof.enabled)
                 {
-                    if (!sHit.collider || sHit.collider.transform.IsChildOf(transform))
-                        continue;
+                    RaycastHit[] sphereHits = Physics.SphereCastAll(
+                        ray, sphereRadius, maxRange, hitMask, QueryTriggerInteraction.Ignore);
+                    Array.Sort(sphereHits, (a, b) => a.distance.CompareTo(b.distance));
 
-                    IDamageable damageable = sHit.collider.GetComponentInParent<IDamageable>();
-                    if (damageable == null)
-                        continue;
-
-                    Component dmgComponent = damageable as Component;
-                    if (dmgComponent != null && (dmgComponent.transform.IsChildOf(transform) || dmgComponent.gameObject == gameObject))
-                        continue;
-
-                    if (IsTargetDefeatedOrDead(dmgComponent != null ? dmgComponent : sHit.collider))
-                        continue;
-
-                    // Angle check.
-                    Vector3 toHit = (sHit.point - ray.origin).normalized;
-                    float   angle = Vector3.Angle(ray.direction, toHit);
-                    if (angle > magnetismAngle)
-                        continue;
-
-                    endPoint = sHit.point;
-                    DamageInfo dmg = new DamageInfo
+                    foreach (RaycastHit sHit in sphereHits)
                     {
-                        Amount    = data.damage,
-                        HitPoint  = sHit.point,
-                        HitNormal = sHit.normal,
-                        Direction = ray.direction,
-                        Source    = gameObject,
-                        Type      = DamageType.Bullet
-                    };
-                    bool wasDead = IsHealthDead(sHit.collider.gameObject);
-                    damageable.TakeDamage(dmg);
-                    TargetHitConfirmed?.Invoke(dmg);
-                    TryShowKillConfirm(sHit.collider.gameObject, wasDead);
-                    break;
+                        if (!sHit.collider || sHit.collider.transform.IsChildOf(transform))
+                            continue;
+
+                        IDamageable damageable = sHit.collider.GetComponentInParent<IDamageable>();
+                        if (damageable == null)
+                        {
+                            // Solid world geometry in front of the candidate blocks the shot:
+                            // magnetism must never curve bullets through walls or rocks.
+                            break;
+                        }
+
+                        Component dmgComponent = damageable as Component;
+                        if (dmgComponent != null && (dmgComponent.transform.IsChildOf(transform) || dmgComponent.gameObject == gameObject))
+                            continue;
+
+                        if (IsTargetDefeatedOrDead(dmgComponent != null ? dmgComponent : sHit.collider))
+                            continue;
+
+                        // Angle check against the actual aim point (bounds centre), not the surface contact point.
+                        Collider candCol = sHit.collider;
+                        Vector3 aimPoint = candCol.bounds.center + Vector3.up * 0.05f;
+                        float   angle    = Vector3.Angle(cam.transform.forward, (aimPoint - cam.transform.position).normalized);
+                        if (angle > magnetismAngle)
+                            continue;
+
+                        endPoint = sHit.point;
+                        DamageInfo dmg = new DamageInfo
+                        {
+                            Amount    = data.damage,
+                            HitPoint  = sHit.point,
+                            HitNormal = sHit.normal,
+                            Direction = ray.direction,
+                            Source    = gameObject,
+                            Type      = DamageType.Bullet,
+                            Victim    = sHit.collider.gameObject
+                        };
+                        bool wasDead = IsHealthDead(sHit.collider.gameObject);
+                        dmg.VictimWasDead = wasDead;
+                        damageable.TakeDamage(dmg);
+                        TargetHitConfirmed?.Invoke(dmg);
+                        TryShowKillConfirm(sHit.collider.gameObject, wasDead);
+                        break;
+                    }
                 }
             }
 
@@ -702,7 +729,8 @@ namespace MobileTacticalFPS.Weapons
                 transform,
                 hitMask,
                 rocketExplosionPrefab,
-                AudioManager.Instance ? AudioManager.Instance.ExplosionClip : null);
+                AudioManager.Instance ? AudioManager.Instance.ExplosionClip : null,
+                data.range);
         }
 
         // ══════════════════════════════════════════════════════════════════════════
@@ -797,8 +825,11 @@ namespace MobileTacticalFPS.Weapons
 
             Vector3 origin    = cam.transform.position;
             Vector3 direction = cam.transform.forward;
+            // Range and damage come from WeaponData_Crowbar (tuned in WeaponFeelTuner); fall back
+            // to sensible defaults only when the asset is unset.
             float   radius    = 0.38f;
-            float   range     = 2.75f;
+            float   range     = data.range > 0.1f ? data.range : 2.75f;
+            float   dmgAmount = data.damage > 0.5f ? data.damage : 48f;
 
             RaycastHit[] hits = Physics.SphereCastAll(
                 origin, radius, direction, range, hitMask, QueryTriggerInteraction.Ignore);
@@ -820,7 +851,18 @@ namespace MobileTacticalFPS.Weapons
                 IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
                 if (damageable != null)
                 {
-                    float dmgAmount = Mathf.Max(data.damage, 48f);
+                    // Armoured vehicles ignore melee damage (0x multiplier): show a solid clang
+                    // and light shake, but no hitmarker / kill feedback since nothing was hurt.
+                    Component dmgComp = damageable as Component;
+                    bool armored = dmgComp != null && dmgComp.GetComponentInParent<FpsGame.Gameplay.ConvoyVehicle>() != null;
+                    if (armored)
+                    {
+                        cameraController?.AddWeaponKickShake(0.03f, 0.1f);
+                        if (audio && audio.PlayerHitClip)
+                            audio.PlayAt(audio.PlayerHitClip, hit.point, 0.45f, 0.06f, 0.45f);
+                        break;
+                    }
+
                     DamageInfo dmg = new DamageInfo
                     {
                         Amount    = dmgAmount,
@@ -828,9 +870,11 @@ namespace MobileTacticalFPS.Weapons
                         HitNormal = hit.normal,
                         Direction = direction,
                         Source    = gameObject,
-                        Type      = DamageType.Melee
+                        Type      = DamageType.Melee,
+                        Victim    = hit.collider.gameObject
                     };
                     bool wasDead = IsHealthDead(hit.collider.gameObject);
+                    dmg.VictimWasDead = wasDead;
                     damageable.TakeDamage(dmg);
                     TargetHitConfirmed?.Invoke(dmg);
                     TryShowKillConfirm(hit.collider.gameObject, wasDead);
@@ -838,21 +882,17 @@ namespace MobileTacticalFPS.Weapons
                     cameraController?.AddWeaponKickShake(0.045f, 0.12f);
                     GetHud()?.PulseCrosshairSpread(18f);
 
-                    if (audio)
-                    {
-                        AudioClip impactClip = audio.PlayerHitClip ? audio.PlayerHitClip : audio.MinePlantClip;
-                        if (impactClip)
-                            audio.PlayAt(impactClip, hit.point, 0.75f, 0.04f, 0.5f);
-                    }
+                    if (audio && audio.PlayerHitClip)
+                        audio.PlayAt(audio.PlayerHitClip, hit.point, 0.75f, 0.04f, 0.5f);
                 }
                 else
                 {
-                    // World prop / environment hit.
+                    // World prop / environment hit (no C4 plant sound as impact).
                     cameraController?.AddWeaponKickShake(0.025f, 0.08f);
                     GetHud()?.PulseCrosshairSpread(10f);
 
-                    if (audio && audio.MinePlantClip)
-                        audio.PlayAt(audio.MinePlantClip, hit.point, 0.65f, 0.08f, 0.6f);
+                    if (audio && audio.PlayerHitClip)
+                        audio.PlayAt(audio.PlayerHitClip, hit.point, 0.55f, 0.1f, 0.55f);
                 }
 
                 break; // Only process the closest hit.
@@ -1035,12 +1075,10 @@ namespace MobileTacticalFPS.Weapons
         {
             TargetHitConfirmed?.Invoke(dmg);
 
-            // Kill confirm for rocket splash (ignore if Source is the player).
-            if (dmg.Source && !dmg.Source.transform.IsChildOf(transform) && dmg.Source != gameObject)
-            {
-                if (IsHealthDead(dmg.Source))
-                    GetHud()?.ShowKillConfirm("HEDEF İMHA");
-            }
+            // Kill confirm for rocket splash: check the victim that was actually hit, and only
+            // when this damage is what killed it (not an already-dead/escaped target).
+            if (dmg.Victim && !dmg.VictimWasDead && IsHealthDead(dmg.Victim))
+                GetHud()?.ShowKillConfirm("HEDEF İMHA");
         }
 
         private void PlayFireSfx(WeaponData data, Vector3 pos)
@@ -1214,10 +1252,21 @@ namespace MobileTacticalFPS.Weapons
                 _reloadRoutine = null;
             }
             CancelMeleeSwing();
+            // Old weapon's fire-rate cooldown must not carry over to the new one.
+            _nextFireTime = 0f;
         }
 
         private void HandleWeaponChanged(WeaponItem previous, WeaponItem current)
         {
+            // Reset per-weapon viewmodel state so the new weapon never inherits the
+            // previous one's ADS pose, recoil offsets or roll kick.
+            IsAiming = false;
+            _adsBlend = 0f;
+            _recoilPosOffset = Vector3.zero;
+            _recoilPitchOffset = 0f;
+            _viewmodelRollKick = 0f;
+            _nextFireTime = 0f;
+            cameraController?.SetAdsActive(false);
             SyncAmmoForWeapon(current);
         }
 

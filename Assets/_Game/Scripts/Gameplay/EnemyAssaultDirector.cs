@@ -25,6 +25,12 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField] private bool stealthEncounterMode = false;
         [SerializeField, Min(0.2f)] private float slotRefreshInterval = 0.55f;
         [SerializeField, Min(10f)] private float activeEngagementRadius = 75f;
+        [Tooltip("Bir asker aynı anda en fazla bu kadar saniye ateş önceliği (slot) tutar; sonra sıradaki askere devredilir.")]
+        [SerializeField, Min(1f)] private float maxSlotHoldSeconds = 6.5f;
+        [Tooltip("Slot için değerlendirilecek azami mesafe (m).")]
+        [SerializeField, Min(10f)] private float slotMaxRange = 55f;
+
+        private readonly Dictionary<EnemySoldierAI, float> _slotHoldSince = new Dictionary<EnemySoldierAI, float>();
 
         public static EnemyAssaultDirector ActiveInstance { get; private set; }
 
@@ -121,9 +127,18 @@ namespace MobileTacticalFPS.Gameplay
             }
         }
 
+        private MobileTacticalFPS.Mission.MissionManager _missionManager;
+
         private void UpdateTacticalPacing()
         {
             if (_cachedEnemies == null || _cachedEnemies.Length == 0)
+                return;
+
+            // Once the mission is over (completed/failed) the director must stop ordering
+            // new attacks: the player is already locked out of movement and weapons.
+            if (!_missionManager)
+                _missionManager = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionManager>();
+            if (_missionManager && _missionManager.State != MobileTacticalFPS.Mission.MissionState.InProgress)
                 return;
 
             // Filter to alive soldiers
@@ -141,30 +156,61 @@ namespace MobileTacticalFPS.Gameplay
             // Get player position
             Vector3 playerPos = target ? target.position : Vector3.zero;
 
-            // Sort by priority: already-alerted with LOS first, then nearest distance to player
+            // Sort by priority: soldiers actually in Attack state with line of sight and in
+            // range come first (so hidden/far guards can never park on the slots), then
+            // alerted, then nearest to the player.
             _aliveEnemiesBuffer.Sort((a, b) =>
             {
+                bool aEngaged = IsSlotEligible(a, playerPos);
+                bool bEngaged = IsSlotEligible(b, playerPos);
+                if (aEngaged != bEngaged)
+                    return aEngaged ? -1 : 1;
+
                 bool aAlerted = a.IsAlerted;
                 bool bAlerted = b.IsAlerted;
+                if (aAlerted != bAlerted)
+                    return aAlerted ? -1 : 1;
+
+                // Fair rotation: a soldier that has held a slot longer than maxSlotHoldSeconds
+                // drops behind equally-qualified waiting soldiers, so the same few men cannot
+                // monopolise the attack slots for the whole fight.
+                bool aStale = HasHeldSlotTooLong(a);
+                bool bStale = HasHeldSlotTooLong(b);
+                if (aStale != bStale)
+                    return aStale ? 1 : -1;
+
                 float aDist = Vector3.Distance(a.transform.position, playerPos);
                 float bDist = Vector3.Distance(b.transform.position, playerPos);
-
-                // Priority 1: Already alerted soldiers
-                if (aAlerted != bAlerted)
-                    return bAlerted ? 1 : -1;
-
-                // Priority 2: Soldiers with line of sight (if both alerted)
-                if (aAlerted && bAlerted && a.HasLineOfSight != b.HasLineOfSight)
-                    return a.HasLineOfSight ? -1 : 1;
-
-                // Priority 3: Distance to player
                 return aDist.CompareTo(bDist);
             });
 
             // Grant attack slots based on tactical pacing
             for (int i = 0; i < _aliveEnemiesBuffer.Count; i++)
             {
-                _aliveEnemiesBuffer[i].HasAttackSlot = i < maxSimultaneousAttackers;
+                EnemySoldierAI e = _aliveEnemiesBuffer[i];
+                bool grant = i < maxSimultaneousAttackers;
+                if (grant)
+                {
+                    e.HasAttackSlot = true;
+                    if (!_slotHoldSince.ContainsKey(e))
+                        _slotHoldSince[e] = Time.time;
+                }
+                else
+                {
+                    if (e.HasAttackSlot)
+                        _slotHoldSince.Remove(e);
+                    e.HasAttackSlot = false;
+                }
+            }
+
+            // Prune dead / destroyed entries from the hold table.
+            if (_slotHoldSince.Count > 0)
+            {
+                _slotHoldOnceBuffer.Clear();
+                foreach (var kv in _slotHoldSince)
+                    if (kv.Key == null || kv.Key.IsDefeated) _slotHoldOnceBuffer.Add(kv.Key);
+                for (int i = 0; i < _slotHoldOnceBuffer.Count; i++)
+                    _slotHoldSince.Remove(_slotHoldOnceBuffer[i]);
             }
 
             // Handle non-stealth mode (Levels 6, 7, 9)
@@ -177,6 +223,22 @@ namespace MobileTacticalFPS.Gameplay
                 // Handle stealth mode (Level 8)
                 UpdateStealthHUD(_aliveEnemiesBuffer);
             }
+        }
+
+        private readonly List<EnemySoldierAI> _slotHoldOnceBuffer = new List<EnemySoldierAI>();
+
+        private bool IsSlotEligible(EnemySoldierAI e, Vector3 playerPos)
+        {
+            if (e == null || !e.IsAlerted)
+                return false;
+            if (e.CurrentState != EnemySoldierState.Attack || !e.HasLineOfSight)
+                return false;
+            return Vector3.Distance(e.transform.position, playerPos) <= slotMaxRange;
+        }
+
+        private bool HasHeldSlotTooLong(EnemySoldierAI e)
+        {
+            return e != null && _slotHoldSince.TryGetValue(e, out float since) && Time.time - since >= maxSlotHoldSeconds;
         }
 
         private void GrantTacticalAlerts(List<EnemySoldierAI> aliveEnemies, Vector3 playerPos)
@@ -209,7 +271,7 @@ namespace MobileTacticalFPS.Gameplay
                     EnemySoldierAI candidate = _nearbyEnemiesBuffer[i];
                     if (candidate && !candidate.IsAlerted && !_pendingAlerts.Contains(candidate))
                     {
-                        float staggerDelay = 0.6f + (i * 1.2f); // 0.6s, 1.8s, 3.0s, etc.
+                        float staggerDelay = 0.8f + (i * 1.5f); // 0.8s, 2.3s, 3.8s, 5.3s
                         _pendingAlerts.Add(candidate);
                         StartCoroutine(AlertOne(candidate, staggerDelay));
                     }

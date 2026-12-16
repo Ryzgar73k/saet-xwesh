@@ -1,5 +1,6 @@
 using System;
 using MobileTacticalFPS.Audio;
+using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
@@ -142,6 +143,16 @@ namespace MobileTacticalFPS.Mission
             if (!_playerMotor)
                 return;
 
+            // A dead player can never capture the hangar: stop progress and hide the bar.
+            HealthComponent playerHealth = _playerMotor.GetComponent<HealthComponent>();
+            if (playerHealth && playerHealth.IsDead)
+            {
+                _isCapturing = false;
+                if (_missionHud)
+                    _missionHud.SetCaptureProgress(false, 0f, string.Empty);
+                return;
+            }
+
             // Check flat distance to player
             float playerDist = Vector3.Distance(
                 new Vector3(_playerMotor.transform.position.x, 0f, _playerMotor.transform.position.z),
@@ -220,21 +231,32 @@ namespace MobileTacticalFPS.Mission
             }
         }
 
+        private float _nextGuardRefreshTime;
+
         private int CountAliveGuardsWithinRadius()
         {
-            if (_cachedGuards == null)
+            // Re-scan once per second: guards enabled or spawned after Start must block the
+            // capture too, and destroyed guards must drop out of the count.
+            if (_cachedGuards == null || Time.time >= _nextGuardRefreshTime)
+            {
+                _nextGuardRefreshTime = Time.time + 1f;
                 _cachedGuards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
+            }
 
+            Vector3 center = transform.position;
             int count = 0;
             for (int i = 0; i < _cachedGuards.Length; i++)
             {
                 EnemySoldierAI guard = _cachedGuards[i];
-                if (guard && !guard.IsDefeated)
-                {
-                    float dist = Vector3.Distance(transform.position, guard.transform.position);
-                    if (dist <= guardClearRadius)
-                        count++;
-                }
+                if (!guard || guard.IsDefeated)
+                    continue;
+
+                // Flat distance: a guard on a roof or another floor still belongs to the hangar,
+                // and vertical offset must not make a nearby guard invisible to the player.
+                Vector3 delta = guard.transform.position - center;
+                delta.y = 0f;
+                if (delta.sqrMagnitude <= guardClearRadius * guardClearRadius)
+                    count++;
             }
             return count;
         }

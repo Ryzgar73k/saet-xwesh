@@ -37,6 +37,10 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private Button restartMissionButton;
         [SerializeField] private Button mainMenuNavButton;
 
+        [Header("Modal Dimmer")]
+        [Tooltip("Optional full-screen Image behind the panel. Kept enabled only while the panel is open.")]
+        [SerializeField] private Image dimmerImage;
+
         [Header("Behaviour")]
         [SerializeField] private bool startOpen;
         [SerializeField] private bool pauseTimeWhenOpen = true;
@@ -88,20 +92,44 @@ namespace MobileTacticalFPS.UI
 
             if (panelRoot)
                 panelRoot.SetActive(startOpen);
+            IsOpen = panelRoot && panelRoot.activeSelf;
+            SyncDimmer();
         }
+
+        /// <summary>True while any settings panel is open (drives ESC ownership and input gating).</summary>
+        public static bool IsOpen { get; private set; }
+
+        public static bool AnyModalOpen => IsOpen;
 
         private void Update()
         {
-            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && MissionManagerExists())
-            {
-                MissionManager mgr = FindAnyObjectByType<MissionManager>();
-                if (mgr != null && mgr.State == MissionState.InProgress)
-                    Toggle();
-            }
+            // ESC always closes an open settings panel (in levels AND the main menu),
+            // and never opens one from gameplay. DesktopInputSource yields ESC while
+            // a panel is open so the two never fight over the same key press.
+            bool escDown = Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
+            if (escDown && panelRoot && panelRoot.activeSelf)
+                Close();
+
+            SyncDimmer();
+        }
+
+        private void SyncDimmer()
+        {
+            if (!dimmerImage)
+                return;
+
+            bool open = panelRoot && panelRoot.activeSelf;
+            if (dimmerImage.enabled != open)
+                dimmerImage.enabled = open;
+            if (dimmerImage.raycastTarget != open)
+                dimmerImage.raycastTarget = open;
         }
 
         private void OnDestroy()
         {
+            FlushPendingSettings();
+            if (panelRoot && panelRoot.activeSelf)
+                IsOpen = false;
             LookSensitivitySettings.Changed -= OnSensitivityChanged;
             LookSensitivitySettings.AimAssistChanged -= OnAimAssistChanged;
             GameAudioSettings.Changed -= RefreshAudioLabels;
@@ -129,17 +157,21 @@ namespace MobileTacticalFPS.UI
                 return;
 
             panelRoot.SetActive(true);
+            IsOpen = true;
             RefreshLabel(LookSensitivitySettings.Value);
             RefreshAimAssistLabel(LookSensitivitySettings.AimAssistEnabled);
 
-            bool inGameplay = MissionManagerExists();
-            if (pauseTimeWhenOpen && !_pausedByThisController && inGameplay)
+            MissionManager mgr = FindAnyObjectByType<MissionManager>();
+            bool missionInProgress = mgr != null && mgr.State == MissionState.InProgress;
+
+            if (pauseTimeWhenOpen && !_pausedByThisController && missionInProgress)
             {
                 Time.timeScale = 0f;
                 _pausedByThisController = true;
             }
 
-            if (inGameplay)
+            // In gameplay (or main menu) opening settings releases the cursor so the UI is usable.
+            if (missionInProgress || mgr == null)
                 SetGameplayCursorLocked(false);
         }
 
@@ -147,6 +179,8 @@ namespace MobileTacticalFPS.UI
         {
             if (panelRoot)
                 panelRoot.SetActive(false);
+            IsOpen = false;
+            FlushPendingSettings();
 
             RestoreTimeScale();
 
@@ -158,11 +192,37 @@ namespace MobileTacticalFPS.UI
             }
         }
 
+        private bool _sensitivityDirty;
+
         private void OnSensitivityChanged(float value)
         {
             if (!Mathf.Approximately(value, LookSensitivitySettings.Value))
-                LookSensitivitySettings.SetValue(value);
+            {
+                // Dragging the slider notifies every frame; keep the value live in memory but
+                // defer the disk write until the panel closes / the app pauses.
+                LookSensitivitySettings.SetValue(value, persist: false);
+                _sensitivityDirty = true;
+            }
             RefreshLabel(LookSensitivitySettings.Value);
+        }
+
+        private void FlushPendingSettings()
+        {
+            if (!_sensitivityDirty)
+                return;
+            _sensitivityDirty = false;
+            LookSensitivitySettings.Flush();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                FlushPendingSettings();
+        }
+
+        private void OnApplicationQuit()
+        {
+            FlushPendingSettings();
         }
 
         private void OnAimAssistChanged(bool enabled)
@@ -198,6 +258,7 @@ namespace MobileTacticalFPS.UI
             RestoreTimeScale();
             if (panelRoot)
                 panelRoot.SetActive(false);
+            IsOpen = false;
             SetGameplayCursorLocked(false);
             MissionManager mgr = FindAnyObjectByType<MissionManager>();
             mgr?.LoadMainMenu();
@@ -255,27 +316,6 @@ namespace MobileTacticalFPS.UI
         private static bool MissionManagerExists()
         {
             return FindAnyObjectByType<MissionManager>() != null;
-        }
-    }
-
-    /// <summary>
-    /// Keeps the dimmer layer in sync with the settings panel so the dialog is
-    /// modal without an extra controller wiring step.
-    /// </summary>
-    [DisallowMultipleComponent]
-    public class SettingsDimmerBinder : MonoBehaviour
-    {
-        public GameObject Panel;
-        public Image Dimmer;
-
-        private void Update()
-        {
-            if (!Panel || !Dimmer)
-                return;
-
-            bool panelOpen = Panel.activeSelf;
-            Dimmer.enabled = panelOpen;
-            Dimmer.raycastTarget = panelOpen;
         }
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using FpsGame.Weapons;
 using UnityEngine;
 
@@ -6,7 +7,9 @@ namespace MobileTacticalFPS.Progression
     /// <summary>
     /// Applies the selected skin colours to the currently equipped weapon's
     /// renderers. Materials are cloned per renderer so the shared prefab assets
-    /// are never modified.
+    /// are never modified; the original materials are snapshotted before the
+    /// first change so re-skinning (weapon switch or shop purchase) always
+    /// starts from the untouched palette and never leaks runtime instances.
     /// </summary>
     [DisallowMultipleComponent]
     public class WeaponSkinApplier : MonoBehaviour
@@ -17,10 +20,45 @@ namespace MobileTacticalFPS.Progression
         private WeaponItem _lastWeapon;
         private float _nextCheck;
 
+        private struct RendererSnapshot
+        {
+            public Renderer renderer;
+            public Material[] original;
+        }
+
+        private readonly List<RendererSnapshot> _snapshots = new List<RendererSnapshot>();
+        private readonly List<Material> _runtimeMaterials = new List<Material>();
+
         private void Awake()
         {
             if (!weaponSwitcher)
                 weaponSwitcher = GetComponent<WeaponSwitcher>();
+        }
+
+        private void OnEnable()
+        {
+            PlayerProgress.Changed += HandleProgressChanged;
+        }
+
+        private void OnDisable()
+        {
+            PlayerProgress.Changed -= HandleProgressChanged;
+        }
+
+        private void OnDestroy()
+        {
+            RestoreOriginals();
+        }
+
+        private void HandleProgressChanged()
+        {
+            // A skin was bought/equipped: re-apply immediately to the held weapon.
+            WeaponItem current = weaponSwitcher ? weaponSwitcher.CurrentWeapon : _lastWeapon;
+            if (current)
+            {
+                _lastWeapon = current;
+                Apply(current);
+            }
         }
 
         private void Update()
@@ -37,8 +75,29 @@ namespace MobileTacticalFPS.Progression
             Apply(current);
         }
 
+        private void RestoreOriginals()
+        {
+            for (int i = 0; i < _snapshots.Count; i++)
+            {
+                RendererSnapshot snap = _snapshots[i];
+                if (snap.renderer)
+                    snap.renderer.sharedMaterials = snap.original;
+            }
+            _snapshots.Clear();
+
+            for (int i = 0; i < _runtimeMaterials.Count; i++)
+            {
+                if (_runtimeMaterials[i])
+                    Destroy(_runtimeMaterials[i]);
+            }
+            _runtimeMaterials.Clear();
+        }
+
         public void Apply(WeaponItem weapon)
         {
+            // Put the previous weapon/skin back to its shared assets and free the clones.
+            RestoreOriginals();
+
             if (!weapon)
                 return;
 
@@ -62,10 +121,11 @@ namespace MobileTacticalFPS.Progression
                 if (!renderer)
                     continue;
 
-                Material[] materials = renderer.sharedMaterials;
-                for (int i = 0; i < materials.Length; i++)
+                Material[] original = renderer.sharedMaterials;
+                Material[] materials = new Material[original.Length];
+                for (int i = 0; i < original.Length; i++)
                 {
-                    Material source = materials[i];
+                    Material source = original[i];
                     if (!source)
                         continue;
 
@@ -83,7 +143,9 @@ namespace MobileTacticalFPS.Progression
                         inst.SetColor("_EmissionColor", skin.accentColor * 0.35f);
                     }
                     materials[i] = inst;
+                    _runtimeMaterials.Add(inst);
                 }
+                _snapshots.Add(new RendererSnapshot { renderer = renderer, original = original });
                 renderer.sharedMaterials = materials;
             }
         }

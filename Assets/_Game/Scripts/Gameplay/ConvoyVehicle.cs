@@ -42,6 +42,10 @@ namespace FpsGame.Gameplay
 
         [Header("Movement & Grounding")]
         [SerializeField, Min(0f)] private float moveSpeed = 5f;
+        [Tooltip("Konvoyun hareket etmeye başlamadan önce beklediği süre (oyuncuya mevzilenme zamanı verir).")]
+        [SerializeField, Min(0f)] private float departureDelay = 12f;
+        [Tooltip("Konvoyun rotayı tamamlaması için garanti edilen en kısa süre (sn). Otomatik hız sınırı uygulanır.")]
+        [SerializeField, Min(0f)] private float minRouteSeconds = 55f;
         [SerializeField, Min(1f)] private float turnSpeed = 140f;
         [SerializeField, Min(0.1f)] private float waypointReachThreshold = 1.5f;
         [SerializeField] private float groundSnapOffset = 0.02f;
@@ -137,14 +141,70 @@ namespace FpsGame.Gameplay
 
         private void Start()
         {
+            _departureAt = Time.time + Mathf.Max(0f, departureDelay);
             InitializePath();
             SnapToGround();
             _initialized = true;
         }
 
+        private float _departureAt;
+        private float _routeSpeedScale = 1f;
+
+        private float EffectiveMoveSpeed()
+        {
+            return Mathf.Max(0f, moveSpeed) * _routeSpeedScale;
+        }
+
+        private Vector3 _lastSafeWreckPosition;
+        private bool _hasSafeWreckPosition;
+        private bool _wreckFrozen;
+
+        /// <summary>
+        /// A knocked-out vehicle becomes a dynamic rigidbody and can be launched past the
+        /// terrain edge. If it falls out of the world it is restored to its last grounded
+        /// position and frozen so the wreck never disappears below the map.
+        /// </summary>
+        private void KeepWreckInBounds()
+        {
+            if (!_rigidbody || _wreckFrozen)
+                return;
+
+            Vector3 p = _rigidbody.position;
+            if (p.y > -6f)
+            {
+                _lastSafeWreckPosition = p;
+                _hasSafeWreckPosition = true;
+                return;
+            }
+
+            if (p.y < -25f)
+            {
+                _rigidbody.linearVelocity = Vector3.zero;
+                _rigidbody.angularVelocity = Vector3.zero;
+                if (_hasSafeWreckPosition)
+                {
+                    Vector3 restore = _lastSafeWreckPosition;
+                    restore.y = ResolveGroundHeight(restore, restore.y) + 0.05f;
+                    _rigidbody.position = restore;
+                    transform.position = restore;
+                }
+                _rigidbody.isKinematic = true;
+                _wreckFrozen = true;
+            }
+        }
+
         private void FixedUpdate()
         {
-            if (!_initialized || IsHitByBlast || _routeComplete || HasEscaped || !_rigidbody)
+            if (!_initialized || !_rigidbody)
+                return;
+
+            if (IsHitByBlast)
+            {
+                KeepWreckInBounds();
+                return;
+            }
+
+            if (_routeComplete || HasEscaped)
                 return;
 
             UpdateOvertakeState();
@@ -246,6 +306,20 @@ namespace FpsGame.Gameplay
             {
                 _useSpline = true;
                 _splineT = Mathf.Clamp(startProgressOffset, 0f, 0.99f);
+
+                // Approximate route length by sampling so speed can be capped to minRouteSeconds.
+                float routeLen = 0f;
+                const int samples = 64;
+                Vector3 prev = splinePath.EvaluatePosition(0f);
+                for (int i = 1; i <= samples; i++)
+                {
+                    Vector3 cur = splinePath.EvaluatePosition(i / (float)samples);
+                    routeLen += Vector3.Distance(prev, cur);
+                    prev = cur;
+                }
+                _routeSpeedScale = (minRouteSeconds > 0.1f && moveSpeed > 0.01f && routeLen > 1f)
+                    ? Mathf.Clamp01(routeLen / (minRouteSeconds * moveSpeed))
+                    : 1f;
                 if (splinePath.Evaluate(_splineT, out float3 pos, out float3 tangent, out float3 _))
                 {
                     Vector3 worldPos = (Vector3)pos;
@@ -289,7 +363,14 @@ namespace FpsGame.Gameplay
             // Compute live traffic speed scale BEFORE advancing _splineT so stopped vehicles truly halt
             float targetSpeedScale = ComputeLiveTrafficSpeedScale(deltaTime);
             _currentSpeedScale = Mathf.MoveTowards(_currentSpeedScale, targetSpeedScale, 3.5f * deltaTime);
-            float stepDist = Mathf.Max(0f, moveSpeed) * _currentSpeedScale * deltaTime;
+
+            // Hold at the start line for departureDelay seconds so the player can set up an
+            // ambush, then never let the convoy race through the whole route faster than
+            // minRouteSeconds (a full route must stay defendable at every level).
+            if (Time.time < _departureAt)
+                return;
+
+            float stepDist = EffectiveMoveSpeed() * _currentSpeedScale * deltaTime;
 
             if (stepDist > 0.0001f)
             {
@@ -498,7 +579,10 @@ namespace FpsGame.Gameplay
             float targetSpeedScale = ComputeLiveTrafficSpeedScale(deltaTime);
             _currentSpeedScale = Mathf.MoveTowards(_currentSpeedScale, targetSpeedScale, 3.5f * deltaTime);
 
-            float baseStep = Mathf.Max(0f, moveSpeed) * deltaTime * _currentSpeedScale;
+            if (Time.time < _departureAt)
+                return;
+
+            float baseStep = EffectiveMoveSpeed() * deltaTime * _currentSpeedScale;
             Vector3 nextPosition = position + direction * baseStep;
             nextPosition += left * (_lateralOffset - previousOffset);
             nextPosition.y = ResolveGroundHeight(nextPosition, position.y);

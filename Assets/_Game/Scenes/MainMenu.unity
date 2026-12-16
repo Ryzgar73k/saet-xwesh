@@ -6542,21 +6542,6 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 893980892}
   m_CullTransparentMesh: 1
---- !u!115 &927473278
-MonoScript:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_Name: 
-  serializedVersion: 7
-  m_DefaultReferences: {}
-  m_Icon: {fileID: 0}
-  m_Type: 0
-  m_ExecutionOrder: 0
-  m_ClassName: SettingsDimmerBinder
-  m_Namespace: MobileTacticalFPS.UI
-  m_AssemblyName: MobileTacticalFPS.Runtime
 --- !u!1 &937412631
 GameObject:
   m_ObjectHideFlags: 0
@@ -9778,7 +9763,6 @@ GameObject:
   m_Component:
   - component: {fileID: 1347491355}
   - component: {fileID: 1347491357}
-  - component: {fileID: 1347491356}
   m_Layer: 0
   m_Name: SettingsRoot
   m_TagString: Untagged
@@ -9808,20 +9792,6 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
---- !u!114 &1347491356
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1347491354}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 927473278}
-  m_Name: 
-  m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.UI.SettingsDimmerBinder
-  Panel: {fileID: 1969889005}
-  Dimmer: {fileID: 1019019049}
 --- !u!114 &1347491357
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -9844,7 +9814,13 @@ MonoBehaviour:
   sfxValueText: {fileID: 691141679}
   musicButton: {fileID: 1806851529}
   musicValueText: {fileID: 69751261}
+  aimAssistButton: {fileID: 0}
+  aimAssistValueText: {fileID: 0}
+  restartMissionButton: {fileID: 0}
+  mainMenuNavButton: {fileID: 0}
+  dimmerImage: {fileID: 1019019049}
   startOpen: 0
+  pauseTimeWhenOpen: 1
 --- !u!1 &1372156001
 GameObject:
   m_ObjectHideFlags: 0

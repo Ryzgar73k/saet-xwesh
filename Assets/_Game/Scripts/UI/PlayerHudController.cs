@@ -130,6 +130,7 @@ namespace MobileTacticalFPS.UI
             {
                 playerHealth.OnDamaged += HandlePlayerDamaged;
                 playerHealth.OnDied += HandlePlayerDied;
+                playerHealth.OnHealed += HandlePlayerHealed;
             }
         }
 
@@ -151,6 +152,14 @@ namespace MobileTacticalFPS.UI
             {
                 playerHealth.OnDamaged -= HandlePlayerDamaged;
                 playerHealth.OnDied -= HandlePlayerDied;
+                playerHealth.OnHealed -= HandlePlayerHealed;
+            }
+
+            if (_trackedEmplacement)
+            {
+                _trackedEmplacement.HeatChanged -= HandleEmplacementHeatChanged;
+                _trackedEmplacement.TargetHitConfirmed -= HandleHitConfirmed;
+                _trackedEmplacement = null;
             }
         }
 
@@ -179,7 +188,10 @@ namespace MobileTacticalFPS.UI
 
             bool isAiming = weaponController && weaponController.IsAiming;
 
-            bool isScoped = isAiming && weaponSwitcher && weaponSwitcher.CurrentWeapon &&
+            // The sniper/RPG scope overlay belongs to the hand-held scoped weapon only: while
+            // mounted on the Bixi emplacement (or dead) the player's weapon is holstered and
+            // its stale "aiming" state must not paint a scope over the mounted view.
+            bool isScoped = !_trackedEmplacement && isAiming && weaponSwitcher && weaponSwitcher.CurrentWeapon &&
                             IsScopedWeapon(weaponSwitcher.CurrentWeapon);
             if (scopeOverlay && scopeOverlay.activeSelf != isScoped)
                 scopeOverlay.SetActive(isScoped);
@@ -627,11 +639,16 @@ namespace MobileTacticalFPS.UI
             ShowDirectionalDamage(info);
         }
 
+        private void HandlePlayerHealed(float newHp)
+        {
+            RefreshPlayerHealthHud();
+        }
+
         private void HandlePlayerDied(DamageInfo info)
         {
             RefreshPlayerHealthHud();
-            if (damageOverlayGroup)
-                damageOverlayGroup.alpha = 0.65f;
+            // The overlay fades out in UpdateDamageOverlay; do not slam it to a fixed alpha.
+            _damageFlashTimer = 0f;
         }
 
         // ── Health HUD ────────────────────────────────────────────────────────
@@ -677,7 +694,15 @@ namespace MobileTacticalFPS.UI
                 return;
 
             if (playerHealth && playerHealth.IsDead)
+            {
+                // Fade the red vignette out on death instead of freezing it at the last hit's
+                // alpha (that left the whole fail panel tinted red).
+                _damageFlashTimer = 0f;
+                _lowHealthPulsePhase = 0f;
+                float deadAlpha = Mathf.MoveTowards(damageOverlayGroup.alpha, 0f, dt * 1.6f);
+                damageOverlayGroup.alpha = deadAlpha;
                 return;
+            }
 
             if (_damageFlashTimer > 0f)
             {

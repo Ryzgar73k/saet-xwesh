@@ -97,6 +97,12 @@ namespace MobileTacticalFPS.Mission
 
         private void Start()
         {
+            // Re-discover once everything has run Awake/OnEnable: targets enabled during
+            // Start (or spawned slightly later) must be tracked, otherwise the level can
+            // never complete. Subscribe keeps existing handlers (we unsubscribe first).
+            SubscribeTargets(false);
+            DiscoverTargets();
+            SubscribeTargets(true);
             RecountAndEvaluate();
         }
 
@@ -114,12 +120,20 @@ namespace MobileTacticalFPS.Mission
             foreach (MonoBehaviour mb in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude))
             {
                 if (mb is IMissionTarget target && !_targets.Contains(target))
+                {
+                    // Convoys that have not been activated/moved yet still count (they are
+                    // always active), but a target already flagged defeated is still a target.
                     _targets.Add(target);
+                }
             }
 
-            TotalTargets = levelConfig && levelConfig.targetCountOverride > 0
-                ? levelConfig.targetCountOverride
-                : _targets.Count;
+            int discovered = _targets.Count;
+            int overrideCount = levelConfig ? levelConfig.targetCountOverride : 0;
+            // Trust the live scene count when it is known; the override is only a fallback
+            // for scenes whose targets are all spawned at runtime.
+            TotalTargets = discovered > 0 ? discovered : Mathf.Max(0, overrideCount);
+            if (overrideCount > 0 && overrideCount != discovered && discovered > 0)
+                Debug.LogWarning($"[MissionManager] targetCountOverride={overrideCount} but {discovered} IMissionTarget(s) found; using discovered count.");
         }
 
         private void SubscribeTargets(bool subscribe)
@@ -154,24 +168,28 @@ namespace MobileTacticalFPS.Mission
             if (State != MissionState.InProgress)
                 return;
 
-            SetState(MissionState.Failed, $"{target.TargetDisplayName} kaçış noktasına ulaştı!");
+            RecountAndEvaluate();
         }
 
         private void RecountAndEvaluate()
         {
             int defeated = 0;
-            bool anyEscaped = false;
+            int escaped = 0;
+            int active = 0;
             string escapedName = null;
+            string lastEscapedName = null;
 
             foreach (IMissionTarget t in _targets)
             {
                 if (t == null) continue;
                 if (t.IsDefeated) defeated++;
-                if (t.HasEscaped)
+                else if (t.HasEscaped)
                 {
-                    anyEscaped = true;
-                    escapedName = t.TargetDisplayName;
+                    escaped++;
+                    lastEscapedName = t.TargetDisplayName;
+                    if (escapedName == null) escapedName = lastEscapedName;
                 }
+                else active++;
             }
 
             DefeatedTargets = defeated;
@@ -180,15 +198,17 @@ namespace MobileTacticalFPS.Mission
             if (State != MissionState.InProgress)
                 return;
 
-            if (anyEscaped)
+            // A single straggler escaping does not end the mission while other targets remain
+            // in play; the mission only fails when nothing killable is left and something got away.
+            if (escaped > 0 && active == 0 && defeated < TotalTargets)
             {
-                SetState(MissionState.Failed, $"{escapedName} kaçış noktasına ulaştı!");
+                SetState(MissionState.Failed, string.IsNullOrEmpty(lastEscapedName) ? "Hedef ka\u00e7\u0131\u015f noktas\u0131na ula\u015ft\u0131!" : lastEscapedName + " ka\u00e7\u0131\u015f noktas\u0131na ula\u015ft\u0131!");
                 return;
             }
 
-            if (TotalTargets > 0 && DefeatedTargets >= TotalTargets)
+            if (TotalTargets > 0 && DefeatedTargets >= TotalTargets && escaped == 0)
             {
-                SetState(MissionState.Completed, "T\u00FCm hedefler etkisiz hale getirildi.");
+                SetState(MissionState.Completed, "T\u00fcm hedefler etkisiz hale getirildi.");
                 PlayerProgress.AddGold(75);
             }
         }
@@ -259,6 +279,18 @@ namespace MobileTacticalFPS.Mission
 
             State = next;
             FailureReason = reason ?? string.Empty;
+
+            // End of mission (win or lose): freeze gameplay so the player cannot keep firing,
+            // moving or dying behind the result panel; the result UI becomes the only input target.
+            if (next != MissionState.InProgress)
+            {
+                if (EmplacementWeapon.ActiveMounted)
+                    EmplacementWeapon.ActiveMounted.Dismount();
+                if (weaponController)
+                    weaponController.SetExternalLock(true);
+                if (playerMotor)
+                    playerMotor.SetMovementLocked(true);
+            }
 
             if (inputSource)
                 inputSource.SetCursorLocked(false);

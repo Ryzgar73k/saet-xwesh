@@ -60,14 +60,26 @@ namespace MobileTacticalFPS.Input
             }
         }
 
-        public static void SetValue(float value)
+        /// <summary>
+        /// Updates the sensitivity. Pass <paramref name="persist"/> = false while a slider is
+        /// being dragged and call <see cref="Flush"/> once the interaction ends, so a drag does
+        /// not hit the disk on every frame.
+        /// </summary>
+        public static void SetValue(float value, bool persist = true)
         {
             float clamped = Mathf.Clamp(value, MinValue, MaxValue);
             _value = clamped;
             _loaded = true;
             PlayerPrefs.SetFloat(PrefsKey, clamped);
-            PlayerPrefs.Save();
+            if (persist)
+                PlayerPrefs.Save();
             Changed?.Invoke(clamped);
+        }
+
+        /// <summary>Writes pending PlayerPrefs changes to disk.</summary>
+        public static void Flush()
+        {
+            PlayerPrefs.Save();
         }
 
         public static void SetAimAssistEnabled(bool enabled)

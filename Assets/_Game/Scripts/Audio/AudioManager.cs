@@ -43,14 +43,23 @@ namespace MobileTacticalFPS.Audio
         {
             if (Instance && Instance != this)
             {
-                Destroy(gameObject);
+                // Only the duplicate component is removed; other components on the same
+                // GameObject (if any) must survive.
+                Destroy(this);
                 return;
             }
 
             Instance = this;
             BuildPool();
             BuildMusicSource();
+        }
+
+        private void OnEnable()
+        {
+            AudioSettings.Changed -= RefreshVolumes;
             AudioSettings.Changed += RefreshVolumes;
+            if (Instance == this)
+                RefreshVolumes();
         }
 
         private void OnDisable()

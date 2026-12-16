@@ -394,8 +394,21 @@ namespace MobileTacticalFPS.Weapons
                 HeatChanged?.Invoke(_heat, _isOverheated);
         }
 
+        private float _nextReferenceRetry;
+
         private void ResolvePlayerReferences()
         {
+            bool allResolved = _playerMotor && _cameraController && _playerWeaponController &&
+                               _mineController && _combinedInput && _inputSource != null;
+            if (allResolved)
+                return;
+
+            // When a reference is still missing (e.g. spawned later) retry twice per second
+            // instead of scanning the scene with FindAnyObjectByType on every single frame.
+            if (Time.unscaledTime < _nextReferenceRetry)
+                return;
+            _nextReferenceRetry = Time.unscaledTime + 0.5f;
+
             if (!_playerMotor) _playerMotor = FindAnyObjectByType<PlayerMotor>();
             if (!_cameraController) _cameraController = FindAnyObjectByType<CameraModeController>();
             if (!_playerWeaponController) _playerWeaponController = FindAnyObjectByType<WeaponController>();
@@ -408,18 +421,29 @@ namespace MobileTacticalFPS.Weapons
                 _inputSource = _playerMotor.GetComponent<IPlayerInputSource>();
         }
 
+        private static bool TouchHudActive()
+        {
+            CombinedPlayerInputSource combined = FindAnyObjectByType<CombinedPlayerInputSource>();
+            if (combined != null)
+                return combined.IsTouchHudActive;
+            return Application.isMobilePlatform;
+        }
+
         private void RefreshInteractPrompt()
         {
             if (!_combinedInput)
                 return;
 
+            // Touch players have no E key: the on-screen button label must not show "[E]".
+            bool touch = TouchHudActive();
             if (IsMounted)
-                _combinedInput.SetInteractButtonVisible(true, "ÇIK [E]");
+                _combinedInput.SetInteractButtonVisible(true, touch ? "\u0130N" : "\u0130N [E]");
             else if (_playerInRange)
-                _combinedInput.SetInteractButtonVisible(true, "MEVZİ [E]");
+                _combinedInput.SetInteractButtonVisible(true, touch ? "MEVZ\u0130" : "MEVZ\u0130 [E]");
             else
-                _combinedInput.SetInteractButtonVisible(false, "MEVZİ");
+                _combinedInput.SetInteractButtonVisible(false, "MEVZ\u0130");
         }
+
 
         private void CreateTracerLine()
         {

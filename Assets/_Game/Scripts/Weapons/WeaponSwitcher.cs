@@ -56,9 +56,23 @@ namespace FpsGame.Weapons
             InitializeLoadout();
         }
 
+        private MobileTacticalFPS.Weapons.WeaponController _weaponController;
+
+        private bool IsExternallyLocked()
+        {
+            if (!_weaponController)
+                _weaponController = GetComponent<MobileTacticalFPS.Weapons.WeaponController>();
+            return _weaponController && _weaponController.IsExternallyLocked;
+        }
+
         private void Update()
         {
             if (!enableInputSourceSwitching || weapons.Count == 0)
+                return;
+
+            // While mounted on the Bixi emplacement (or after death / mission end) the
+            // player cannot cycle weapons from the keyboard.
+            if (IsExternallyLocked())
                 return;
 
             if (_inputSource == null)
@@ -170,6 +184,9 @@ namespace FpsGame.Weapons
 
         public bool EquipByIndex(int targetIndex)
         {
+            if (IsExternallyLocked())
+                return false;
+
             if (targetIndex < 0 || targetIndex >= weapons.Count)
                 return false;
 

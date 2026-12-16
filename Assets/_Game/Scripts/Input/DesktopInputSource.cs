@@ -48,8 +48,18 @@ namespace MobileTacticalFPS.Input
         /// </summary>
         public bool SuppressMouseCapture { get; set; }
 
+        // Mouse look guards: the Input System can report a huge bogus delta on the frame
+        // the cursor gets locked, or while the window is unfocused/minimized. Without these
+        // guards the camera snaps to the sky when the player alt-tabs.
+        private float _lookGraceUntil;
+        private bool  _wasFocused = true;
+        private const float LookLockGraceSeconds = 0.12f;
+
         private void Start()
         {
+            _missionManager = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionManager>();
+            _missionLookupDone = true;
+
             if (Application.isMobilePlatform)
             {
                 SetCursorLocked(false);
@@ -66,40 +76,56 @@ namespace MobileTacticalFPS.Input
             Keyboard kb = Keyboard.current;
             Mouse mouse = Mouse.current;
 
+            // Single source of truth for "is the game accepting gameplay input right now":
+            // paused (timeScale 0), settings modal open, window unfocused, or mission ended.
+            bool focused = Application.isFocused || Application.isMobilePlatform;
+            bool modalOpen = MobileTacticalFPS.UI.SettingsPanelController.AnyModalOpen;
+            bool gameplayBlocked = modalOpen
+                                   || !focused
+                                   || Time.timeScale <= 0.0001f
+                                   || !MissionAcceptsInput();
+
             if (kb != null)
             {
                 if (allowF1TouchHudToggle && kb.f1Key.wasPressedThisFrame)
                     TouchHudToggleRequested = true;
 
-                if (allowEscapeToggle && kb.escapeKey.wasPressedThisFrame)
+                // ESC unlocks the cursor only when no modal panel owns the key.
+                // (SettingsPanelController consumes ESC to close its own panel.)
+                if (allowEscapeToggle && !modalOpen && kb.escapeKey.wasPressedThisFrame)
                     SetCursorLocked(false);
 
-                Vector2 move = Vector2.zero;
-                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) move.y += 1f;
-                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) move.y -= 1f;
-                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) move.x += 1f;
-                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1f;
-                if (move.sqrMagnitude > 1f) move.Normalize();
-                Move = move;
-
-                Sprint = kb.leftShiftKey.isPressed && move.y > 0.1f && !IsCrouching;
-
-                if (kb.spaceKey.wasPressedThisFrame)
-                    JumpPressed = true;
-
-                if (kb.cKey.wasPressedThisFrame)
+                if (!gameplayBlocked)
                 {
-                    CrouchTogglePressed = true;
-                    IsCrouching = !IsCrouching;
+                    Vector2 move = Vector2.zero;
+                    if (kb.wKey.isPressed || kb.upArrowKey.isPressed) move.y += 1f;
+                    if (kb.sKey.isPressed || kb.downArrowKey.isPressed) move.y -= 1f;
+                    if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) move.x += 1f;
+                    if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) move.x -= 1f;
+                    if (move.sqrMagnitude > 1f) move.Normalize();
+                    Move = move;
+
+                    Sprint = kb.leftShiftKey.isPressed && move.y > 0.1f && !IsCrouching;
+
+                    if (kb.spaceKey.wasPressedThisFrame)
+                        JumpPressed = true;
+
+                    if (kb.cKey.wasPressedThisFrame)
+                        CrouchTogglePressed = true;
+
+                    if (kb.rKey.wasPressedThisFrame) ReloadPressed = true;
+                    if (kb.eKey.wasPressedThisFrame) InteractPressed = true;
+                    if (kb.fKey.wasPressedThisFrame) DetonatePressed = true;
+                    if (kb.vKey.wasPressedThisFrame) CameraTogglePressed = true;
+                    if (kb.qKey.wasPressedThisFrame) SwitchWeaponNextPressed = true;
+
+                    RequestedWeaponSlot = ReadDigitSlot(kb);
                 }
-
-                if (kb.rKey.wasPressedThisFrame) ReloadPressed = true;
-                if (kb.eKey.wasPressedThisFrame) InteractPressed = true;
-                if (kb.fKey.wasPressedThisFrame) DetonatePressed = true;
-                if (kb.vKey.wasPressedThisFrame) CameraTogglePressed = true;
-                if (kb.qKey.wasPressedThisFrame) SwitchWeaponNextPressed = true;
-
-                RequestedWeaponSlot = ReadDigitSlot(kb);
+                else
+                {
+                    Move = Vector2.zero;
+                    Sprint = false;
+                }
             }
             else
             {
@@ -109,12 +135,22 @@ namespace MobileTacticalFPS.Input
 
             if (mouse != null && !SuppressMouseCapture)
             {
-                if (!IsCursorLocked && allowEscapeToggle && mouse.leftButton.wasPressedThisFrame && !IsPointerOverUi())
+                // Re-lock the cursor on click only during live gameplay (never behind a modal
+                // or on the result screen, where a click must stay a UI click).
+                if (!IsCursorLocked && allowEscapeToggle && !gameplayBlocked && !modalOpen
+                    && mouse.leftButton.wasPressedThisFrame && !IsPointerOverUi())
                 {
                     SetCursorLocked(true);
                 }
 
-                bool canReadLook = !suppressMouseLookWhenUnlocked || IsCursorLocked;
+                if (focused && !_wasFocused)
+                    _lookGraceUntil = Time.unscaledTime + LookLockGraceSeconds;
+                _wasFocused = focused;
+
+                bool gameplayMouse = !gameplayBlocked
+                                     && (!suppressMouseLookWhenUnlocked || IsCursorLocked);
+
+                bool canReadLook = gameplayMouse && Time.unscaledTime >= _lookGraceUntil;
                 if (canReadLook)
                 {
                     Vector2 rawDelta = Vector2.ClampMagnitude(mouse.delta.ReadValue(), maxMouseDeltaPerFrame);
@@ -128,7 +164,7 @@ namespace MobileTacticalFPS.Input
                     LookDelta = Vector2.zero;
                 }
 
-                if (IsCursorLocked || !IsPointerOverUi())
+                if (gameplayMouse)
                 {
                     FireHeld = mouse.leftButton.isPressed;
                     FirePressed = mouse.leftButton.wasPressedThisFrame;
@@ -141,9 +177,12 @@ namespace MobileTacticalFPS.Input
                     AimHeld = false;
                 }
 
-                float scrollY = mouse.scroll.ReadValue().y;
-                if (Mathf.Abs(scrollY) > 0.01f)
-                    SwitchWeaponNextPressed = true;
+                if (gameplayMouse)
+                {
+                    float scrollY = mouse.scroll.ReadValue().y;
+                    if (Mathf.Abs(scrollY) > 0.01f)
+                        SwitchWeaponNextPressed = true;
+                }
             }
             else
             {
@@ -154,6 +193,25 @@ namespace MobileTacticalFPS.Input
             }
         }
 
+        /// <summary>
+        /// Mission-scene gameplay input is only accepted while a mission is in progress.
+        /// Returns true in scenes without a MissionManager (sandbox / menus).
+        /// </summary>
+        private bool MissionAcceptsInput()
+        {
+            if (!_missionManager && !_missionLookupDone)
+            {
+                _missionLookupDone = true;
+                _missionManager = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionManager>();
+            }
+
+            return _missionManager == null ||
+                   _missionManager.State == MobileTacticalFPS.Mission.MissionState.InProgress;
+        }
+
+        private MobileTacticalFPS.Mission.MissionManager _missionManager;
+        private bool _missionLookupDone;
+
         public void SetCrouching(bool crouching)
         {
             IsCrouching = crouching;
@@ -163,6 +221,9 @@ namespace MobileTacticalFPS.Input
         {
             if (Application.isMobilePlatform)
                 locked = false;
+
+            if (locked && !IsCursorLocked)
+                _lookGraceUntil = Time.unscaledTime + LookLockGraceSeconds;
 
             IsCursorLocked = locked;
             Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;

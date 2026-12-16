@@ -901,64 +901,11 @@ namespace MobileTacticalFPS.Editor
                     }
                 }
 
-                foreach (Renderer renderer in root.GetComponentsInChildren<Renderer>(true))
-                {
-                    if (!renderer || renderer.gameObject.name == "EnemyMarker")
-                        continue;
-
-                    Material[] materials = renderer.sharedMaterials;
-                    for (int i = 0; i < materials.Length; i++)
-                    {
-                        if (materials[i])
-                            materials[i] = GetBrighterMaterial(materials[i]);
-                    }
-                    renderer.sharedMaterials = materials;
-                    MarkDirty(renderer);
-                }
+                // Enemies keep the original tactical palette. Earlier revisions replaced
+                // every renderer material with a copy under Materials/EnemyHighVis and
+                // repeated builder runs chained "_HV..." names until the copies became
+                // pale glowing beige. The scenes were cleaned back to the base materials.
             }
-        }
-
-        private static readonly Dictionary<Material, Material> VisibleMaterials = new Dictionary<Material, Material>();
-
-        private static Material GetBrighterMaterial(Material source)
-        {
-            Material cached;
-            if (VisibleMaterials.TryGetValue(source, out cached) && cached)
-                return cached;
-
-            string sourcePath = AssetDatabase.GetAssetPath(source);
-            string key = string.IsNullOrEmpty(sourcePath) ? source.name : sourcePath;
-            int hash = StableHash(key) & 0x7fffffff;
-            string fileName = Sanitize(source.name) + "_HV" + hash.ToString("X6") + ".mat";
-            string assetPath = MaterialDir + "/EnemyHighVis/" + fileName;
-
-            Material existing = AssetDatabase.LoadAssetAtPath<Material>(assetPath);
-            if (existing)
-            {
-                VisibleMaterials[source] = existing;
-                return existing;
-            }
-
-            Material copy = new Material(source);
-            copy.name = Path.GetFileNameWithoutExtension(fileName);
-
-            Color baseColor = copy.HasProperty("_BaseColor") ? copy.GetColor("_BaseColor") : copy.color;
-            Color brighter = Color.Lerp(baseColor, new Color(0.88f, 0.73f, 0.46f, baseColor.a), 0.30f);
-            brighter = new Color(brighter.r * 1.18f, brighter.g * 1.18f, brighter.b * 1.18f, baseColor.a);
-
-            if (copy.HasProperty("_BaseColor")) copy.SetColor("_BaseColor", brighter);
-            if (copy.HasProperty("_Color")) copy.SetColor("_Color", brighter);
-            if (copy.HasProperty("_EmissionColor"))
-            {
-                copy.EnableKeyword("_EMISSION");
-                copy.SetColor("_EmissionColor", new Color(0.20f, 0.08f, 0.03f));
-            }
-            if (copy.HasProperty("_Smoothness")) copy.SetFloat("_Smoothness", 0.35f);
-
-            Directory.CreateDirectory(Path.GetDirectoryName(assetPath));
-            AssetDatabase.CreateAsset(copy, assetPath);
-            VisibleMaterials[source] = copy;
-            return copy;
         }
 
         private static void EnsureEnemyMarkerMaterial()

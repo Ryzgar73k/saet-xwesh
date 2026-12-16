@@ -58,7 +58,8 @@ namespace MobileTacticalFPS.Weapons
             Transform ownerRoot,
             LayerMask hitMask,
             GameObject explosionVfxPrefab,
-            AudioClip explosionClip)
+            AudioClip explosionClip,
+            float maxRange = 0f)
         {
             _velocity = direction.normalized * Mathf.Max(5f, speed);
             _gravityDrop = Mathf.Max(0f, gravityDrop);
@@ -71,6 +72,8 @@ namespace MobileTacticalFPS.Weapons
             _explosionVfxPrefab = explosionVfxPrefab;
             _explosionClip = explosionClip;
             _spawnTime = Time.time;
+            if (maxRange > 0.5f)
+                maxLifetime = Mathf.Clamp(maxRange / Mathf.Max(5f, speed) + 0.35f, 1f, 12f);
             _vehicles = FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Exclude);
 
             if (_velocity.sqrMagnitude > 0.01f)
@@ -192,6 +195,7 @@ namespace MobileTacticalFPS.Weapons
                     continue;
 
                 float falloff = Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(1f - dist / _explosionRadius));
+                GameObject vehicleGo = vehicle.gameObject;
                 DamageInfo dmg = new DamageInfo
                 {
                     Amount = _explosionDamage * falloff,
@@ -199,7 +203,9 @@ namespace MobileTacticalFPS.Weapons
                     HitNormal = normal,
                     Direction = (vehicle.transform.position - point).normalized,
                     Source = _ownerRoot ? _ownerRoot.gameObject : gameObject,
-                    Type = DamageType.Rocket
+                    Type = DamageType.Rocket,
+                    Victim = vehicleGo,
+                    VictimWasDead = vehicle.IsHitByBlast || vehicle.HasEscaped
                 };
 
                 vehicle.TakeDamage(dmg);
@@ -215,9 +221,19 @@ namespace MobileTacticalFPS.Weapons
                 if (!col)
                     continue;
 
+                // Never damage, push or stagger the shooter with their own rocket.
+                if (_ownerRoot && col.transform.IsChildOf(_ownerRoot))
+                    continue;
+
                 IDamageable dmgTarget = col.GetComponentInParent<IDamageable>();
                 if (dmgTarget != null && damagedTargets.Add(dmgTarget))
                 {
+                    Component victimComp = dmgTarget as Component;
+                    GameObject victimGo = victimComp ? victimComp.gameObject : col.gameObject;
+                    bool wasDead = false;
+                    HealthComponent victimHealth = victimComp ? victimComp.GetComponentInParent<HealthComponent>() : null;
+                    if (victimHealth)
+                        wasDead = victimHealth.IsDead;
                     DamageInfo dmg = new DamageInfo
                     {
                         Amount = _explosionDamage,
@@ -225,7 +241,9 @@ namespace MobileTacticalFPS.Weapons
                         HitNormal = normal,
                         Direction = (col.transform.position - point).normalized,
                         Source = _ownerRoot ? _ownerRoot.gameObject : gameObject,
-                        Type = DamageType.Rocket
+                        Type = DamageType.Rocket,
+                        Victim = victimGo,
+                        VictimWasDead = wasDead
                     };
                     dmgTarget.TakeDamage(dmg);
                     HitConfirmed?.Invoke(dmg);
