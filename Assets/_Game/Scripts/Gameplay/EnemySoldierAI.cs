@@ -62,6 +62,15 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField] private Transform rightLegPivot;
         [SerializeField] private GameObject muzzleFlashPrefab;
 
+        [Header("Tactical Pacing & Hybrid Stealth")]
+        [SerializeField] private bool stealthModeEnabled = false;
+        [SerializeField, Range(40f, 150f)] private float stealthFov = 92f;
+        [SerializeField, Min(4f)] private float stealthSightRange = 22f;
+        [SerializeField, Min(0.2f)] private float detectionFillRate = 0.62f;
+        [SerializeField, Min(0.2f)] private float detectionDecayRate = 0.45f;
+        [SerializeField, Min(4f)] private float localAlarmRadius = 18f;
+        [SerializeField] private bool useCombatSlotBudget = true;
+
         private NavMeshAgent _agent;
         private HealthComponent _playerHealth;
         private Transform _playerTransform;
@@ -85,6 +94,12 @@ namespace MobileTacticalFPS.Gameplay
         private float _deathAnimProgress = 1f;
         private bool _isCollapsing;
 
+        // Stealth state
+        private float _stealthDetection;
+        private Vector3 _repositionTarget;
+        private bool _isRepositioning;
+        private float _nextRepositionTime;
+
         public string TargetDisplayName => targetDisplayName;
         public EnemySoldierState CurrentState { get; private set; } = EnemySoldierState.PatrolGuard;
         public float CurrentHealth => _currentHealth;
@@ -93,6 +108,11 @@ namespace MobileTacticalFPS.Gameplay
         public bool HasEscaped => false;
         public bool HasLineOfSight => _hasLineOfSight;
         public int PatrolWaypointCount => patrolWaypoints != null ? patrolWaypoints.Length : 0;
+
+        public bool HasAttackSlot { get; set; } = true;
+        public bool IsAlerted => _alerted;
+        public bool StealthModeEnabled => stealthModeEnabled;
+        public float StealthDetectionNormalized => _stealthDetection;
 
         public event Action<IMissionTarget> TargetDefeated;
         public event Action<IMissionTarget> TargetEscaped;
@@ -147,6 +167,12 @@ namespace MobileTacticalFPS.Gameplay
                 EvaluatePerception();
             }
 
+            // Handle stealth detection when in stealth mode
+            if (stealthModeEnabled && !_alerted)
+            {
+                UpdateStealthDetection(Time.deltaTime);
+            }
+
             switch (CurrentState)
             {
                 case EnemySoldierState.PatrolGuard:
@@ -161,6 +187,12 @@ namespace MobileTacticalFPS.Gameplay
                     UpdateAttack(Time.deltaTime);
                     UpdateProceduralLimbs(Time.deltaTime, aiming: true);
                     break;
+            }
+
+            // Handle tactical repositioning after burst
+            if (_isRepositioning && _agent && _agent.enabled && _agent.isOnNavMesh)
+            {
+                UpdateRepositioning(Time.deltaTime);
             }
         }
 
@@ -185,6 +217,42 @@ namespace MobileTacticalFPS.Gameplay
                 SetState(EnemySoldierState.AlertAdvance);
         }
 
+        public void TriggerLocalizedAlarm(Vector3 threatPosition)
+        {
+            if (IsDefeated)
+                return;
+
+            _alerted = true;
+            _lastKnownPlayerPos = threatPosition;
+
+            // Play subtle warning beep
+            if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
+                AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip, transform.position, 0.25f, 0.08f, 0.6f);
+
+            // Alert nearby guards within local alarm radius
+            if (EnemyAssaultDirector.ActiveInstance != null)
+            {
+                EnemySoldierAI[] nearbyGuards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
+                foreach (EnemySoldierAI guard in nearbyGuards)
+                {
+                    if (guard == null || guard == this || guard.IsDefeated)
+                        continue;
+
+                    float dist = Vector3.Distance(transform.position, guard.transform.position);
+                    if (dist <= localAlarmRadius)
+                    {
+                        guard.TriggerAlert(threatPosition);
+                    }
+                }
+            }
+
+            // If in stealth mode, transition to combat state immediately
+            if (stealthModeEnabled && CurrentState == EnemySoldierState.PatrolGuard)
+            {
+                SetState(EnemySoldierState.AlertAdvance);
+            }
+        }
+
         public void TakeDamage(DamageInfo info)
         {
             if (IsDefeated || info.Amount <= 0f)
@@ -198,21 +266,29 @@ namespace MobileTacticalFPS.Gameplay
                     mult = headshotMultiplier;
             }
 
+            float previousHealth = _currentHealth;
             _currentHealth = Mathf.Max(0f, _currentHealth - info.Amount * mult);
             Damaged?.Invoke(info);
+
+            // Check for stealth kill (silent kill while not alerted)
+            if (_currentHealth <= 0f && !_alerted)
+            {
+                // Silent kill - do NOT trigger alarm
+                Die();
+                return;
+            }
+
+            // If hit and survived, or loud gunfire alert, trigger localized alarm
+            if (info.Type == DamageType.Bullet && previousHealth > 0f)
+            {
+                TriggerLocalizedAlarm(info.Source ? info.Source.transform.position : transform.position);
+            }
 
             if (_currentHealth <= 0f)
             {
                 Die();
                 return;
             }
-
-            // Aggro onto attacker even from outside initial FOV
-            ResolvePlayer();
-            if (_playerTransform)
-                TriggerAlert(_playerTransform.position);
-            else if (info.Source)
-                TriggerAlert(info.Source.transform.position);
         }
 
         private void Die()
@@ -223,6 +299,7 @@ namespace MobileTacticalFPS.Gameplay
             CurrentState = EnemySoldierState.Dead;
             _hasLineOfSight = false;
             _burstShotsRemaining = 0;
+            _stealthDetection = 0f;
 
             if (_agent)
             {
@@ -285,6 +362,75 @@ namespace MobileTacticalFPS.Gameplay
             }
         }
 
+        private void UpdateStealthDetection(float dt)
+        {
+            if (!_playerTransform)
+                return;
+
+            // Compute effective sight range (reduced when player crouches)
+            float effectiveSightRange = stealthSightRange;
+            PlayerMotor playerMotor = _playerTransform ? _playerTransform.GetComponent<PlayerMotor>() : null;
+            bool playerCrouching = playerMotor && playerMotor.IsCrouching;
+            if (playerCrouching)
+            {
+                effectiveSightRange = stealthSightRange * 0.65f;
+            }
+
+            // Compute effective proximity radius
+            float effectiveProximityRadius = playerCrouching ? 3.5f : 6.5f;
+
+            Vector3 playerEye = GetPlayerTargetPoint();
+            Vector3 origin = eyePoint ? eyePoint.position : (transform.position + Vector3.up * 1.55f);
+            Vector3 toPlayer = playerEye - origin;
+            float dist = toPlayer.magnitude;
+            float flatDist = new Vector3(toPlayer.x, 0f, toPlayer.z).magnitude;
+
+            // Check if player is within effective range
+            if (dist > effectiveSightRange && flatDist > effectiveProximityRadius)
+            {
+                // Decay detection when player is out of range
+                _stealthDetection = Mathf.Max(0f, _stealthDetection - detectionDecayRate * dt);
+                return;
+            }
+
+            // Check if player is within FOV (for vision cone detection)
+            Vector3 flatToPlayer = new Vector3(toPlayer.x, 0f, toPlayer.z);
+            float angle = flatToPlayer.sqrMagnitude > 0.01f
+                ? Vector3.Angle(transform.forward, flatToPlayer.normalized)
+                : 0f;
+
+            // Check for clear ray to player
+            bool hasLineOfSight = HasClearRayToPlayer(origin, toPlayer.normalized, dist);
+
+            // Compute distance factor (closer = faster detection)
+            float distanceFactor = 1f - Mathf.Clamp01(flatDist / effectiveSightRange);
+
+            // Determine if player should be detected
+            bool detected = false;
+
+            // Vision cone check (with reduced FOV for stealth)
+            bool withinCone = angle <= stealthFov * 0.5f;
+
+            // Proximity check (for when player is behind cover or very close)
+            bool withinProximity = flatDist <= effectiveProximityRadius;
+
+            if ((withinCone || withinProximity) && hasLineOfSight)
+            {
+                float fillAmount = detectionFillRate * distanceFactor * (playerCrouching ? 0.65f : 1.0f) * losCheckInterval;
+                _stealthDetection = Mathf.Min(1f, _stealthDetection + fillAmount);
+
+                if (_stealthDetection >= 1f)
+                {
+                    TriggerLocalizedAlarm(_playerTransform.position);
+                }
+            }
+            else
+            {
+                // Decay detection when player is not in view
+                _stealthDetection = Mathf.Max(0f, _stealthDetection - detectionDecayRate * dt);
+            }
+        }
+
         private bool HasClearRayToPlayer(Vector3 origin, Vector3 dir, float distance)
         {
             RaycastHit[] hits = Physics.RaycastAll(origin, dir, distance, sightAndShotMask, QueryTriggerInteraction.Ignore);
@@ -344,6 +490,37 @@ namespace MobileTacticalFPS.Gameplay
 
         private void UpdateAttack(float dt)
         {
+            // Tactical budget check: if no attack slot, don't fire!
+            if (useCombatSlotBudget && EnemyAssaultDirector.ActiveInstance != null && !HasAttackSlot)
+            {
+                // Hold flanking/reserve position instead of rushing or firing
+                if (_agent && _agent.enabled && _agent.isOnNavMesh && !_agent.isStopped)
+                {
+                    _agent.isStopped = true;
+                }
+
+                // If alerted, hold at increased range; else stay in PatrolGuard
+                if (_alerted && CurrentState == EnemySoldierState.Attack)
+                {
+                    float reserveRange = preferredAttackRange * 1.15f;
+                    Vector3 playerPos = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
+                    float dist = Vector3.Distance(transform.position, playerPos);
+
+                    if (dist > reserveRange)
+                    {
+                        _agent.isStopped = false;
+                        _agent.SetDestination(playerPos);
+                    }
+                    else
+                    {
+                        _agent.isStopped = true;
+                    }
+                }
+
+                // Don't fire when no slot available
+                return;
+            }
+
             if (_agent && _agent.enabled && _agent.isOnNavMesh && !_agent.isStopped)
             {
                 _agent.isStopped = true;
@@ -361,10 +538,7 @@ namespace MobileTacticalFPS.Gameplay
             if (_burstShotsRemaining <= 0)
             {
                 if (Time.time >= _nextBurstTime)
-                {
                     _burstShotsRemaining = shotsPerBurst;
-                    _nextBurstShotTime = Time.time;
-                }
                 return;
             }
 
@@ -375,8 +549,62 @@ namespace MobileTacticalFPS.Gameplay
                 if (_burstShotsRemaining > 0)
                     _nextBurstShotTime = Time.time + timeBetweenBurstShots;
                 else
+                {
                     _nextBurstTime = Time.time + burstCooldown + UnityEngine.Random.Range(0f, 0.35f);
+
+                    // Tactical repositioning after burst (50% chance)
+                    if (UnityEngine.Random.value >= 0.5f && _agent && _agent.enabled && _agent.isOnNavMesh)
+                    {
+                        StartTacticalReposition();
+                    }
+                }
             }
+        }
+
+        private void StartTacticalReposition()
+        {
+            _isRepositioning = true;
+            _nextRepositionTime = Time.time + 1.5f; // Reposition for ~1.5s
+
+            // Sample a nearby NavMesh point 3-5m sideways
+            Vector3 sideOffset = transform.right * UnityEngine.Random.Range(-5f, 5f);
+            Vector3 targetPos = transform.position + sideOffset;
+
+            // Use NavMesh.SamplePosition to find a valid point
+            NavMeshHit hit;
+            if (NavMesh.SamplePosition(targetPos, out hit, 3f, NavMesh.AllAreas))
+            {
+                _repositionTarget = hit.position;
+            }
+            else
+            {
+                // Fallback to simple offset if sample fails
+                _repositionTarget = targetPos;
+            }
+        }
+
+        private void UpdateRepositioning(float dt)
+        {
+            if (!_agent || !_agent.enabled || !_agent.isOnNavMesh)
+            {
+                _isRepositioning = false;
+                return;
+            }
+
+            if (Time.time >= _nextRepositionTime)
+            {
+                _isRepositioning = false;
+                _agent.isStopped = false;
+                return;
+            }
+
+            // Briefly strafe to reposition target
+            _agent.isStopped = false;
+            _agent.SetDestination(_repositionTarget);
+
+            // Face the player while repositioning
+            if (_playerTransform)
+                FacePoint(_playerTransform.position, dt, 6f);
         }
 
         private void FireAtPlayer()
@@ -390,10 +618,14 @@ namespace MobileTacticalFPS.Gameplay
 
             float spread = shotSpreadDegrees;
             PlayerMotor playerMotor = _playerTransform ? _playerTransform.GetComponent<PlayerMotor>() : null;
+
+            // FIX: Crouching makes player HARDER to hit (spread *= 1.25f)
             if (playerMotor && playerMotor.IsCrouching)
-                spread *= 0.8f;
+                spread *= 1.25f;
+
+            // FIX: Sprinting/strafing makes player HARDER to hit (spread *= 1.20f)
             if (playerMotor && playerMotor.PlanarSpeed > 4f)
-                spread *= 0.9f;
+                spread *= 1.20f;
 
             float sx = UnityEngine.Random.Range(-spread, spread);
             float sy = UnityEngine.Random.Range(-spread, spread);
@@ -575,6 +807,31 @@ namespace MobileTacticalFPS.Gameplay
             if (_tracerLine)
                 _tracerLine.enabled = false;
             _tracerRoutine = null;
+        }
+
+        // Public static helper for gunshot sound notification
+        public static void NotifyGunshotSound(Vector3 position, float hearingRadius = 22f)
+        {
+            EnemySoldierAI[] guards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
+            foreach (EnemySoldierAI guard in guards)
+            {
+                if (guard == null || guard.IsDefeated || !guard.stealthModeEnabled)
+                    continue;
+
+                float dist = Vector3.Distance(position, guard.transform.position);
+                if (dist <= hearingRadius)
+                {
+                    // Guards within hearing radius become suspicious
+                    if (guard._stealthDetection < 1f)
+                    {
+                        guard._stealthDetection = Mathf.Min(1f, guard._stealthDetection + 0.45f);
+                    }
+                    else
+                    {
+                        guard.TriggerLocalizedAlarm(position);
+                    }
+                }
+            }
         }
     }
 }
