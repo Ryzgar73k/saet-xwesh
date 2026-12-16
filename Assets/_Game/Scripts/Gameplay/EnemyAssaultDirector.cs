@@ -1,6 +1,5 @@
 using System.Collections;
-using MobileTacticalFPS.Gameplay;
-using MobileTacticalFPS.Mission;
+using System.Collections.Generic;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
 using UnityEngine;
@@ -30,9 +29,13 @@ namespace MobileTacticalFPS.Gameplay
         public static EnemyAssaultDirector ActiveInstance { get; private set; }
 
         private EnemySoldierAI[] _cachedEnemies;
-        private float _nextRefreshTime;
-        private int _initialWaveCount;
-        private float _initialWaveTimer;
+        private PlayerHudController _playerHud;
+        private readonly HashSet<EnemySoldierAI> _pendingAlerts = new HashSet<EnemySoldierAI>();
+        private readonly List<EnemySoldierAI> _aliveEnemiesBuffer = new List<EnemySoldierAI>();
+        private readonly List<EnemySoldierAI> _nearbyEnemiesBuffer = new List<EnemySoldierAI>();
+        private float _stealthHudTimer;
+
+        private const float StealthHudUpdateInterval = 0.12f;
 
         private void OnEnable()
         {
@@ -43,6 +46,8 @@ namespace MobileTacticalFPS.Gameplay
         {
             if (ActiveInstance == this)
                 ActiveInstance = null;
+
+            _pendingAlerts.Clear();
         }
 
         private void Start()
@@ -54,11 +59,38 @@ namespace MobileTacticalFPS.Gameplay
                     target = motor.transform;
             }
 
+            _playerHud = FindAnyObjectByType<PlayerHudController>();
+
             // Cache enemies once at start
             RefreshEnemyCache();
 
             // Start tactical coordinator loop
             StartCoroutine(TacticalCoordinatorRoutine());
+        }
+
+        private void Update()
+        {
+            if (!stealthEncounterMode)
+                return;
+
+            _stealthHudTimer += Time.deltaTime;
+            if (_stealthHudTimer < StealthHudUpdateInterval)
+                return;
+
+            _stealthHudTimer = 0f;
+
+            if (_cachedEnemies == null || _cachedEnemies.Length == 0)
+                return;
+
+            _aliveEnemiesBuffer.Clear();
+            for (int i = 0; i < _cachedEnemies.Length; i++)
+            {
+                EnemySoldierAI enemy = _cachedEnemies[i];
+                if (enemy && !enemy.IsDefeated)
+                    _aliveEnemiesBuffer.Add(enemy);
+            }
+
+            UpdateStealthHUD(_aliveEnemiesBuffer);
         }
 
         private void RefreshEnemyCache()
@@ -68,13 +100,17 @@ namespace MobileTacticalFPS.Gameplay
 
         private IEnumerator TacticalCoordinatorRoutine()
         {
+            int tickCount = 0;
+
             while (true)
             {
-                yield return null;
+                yield return new WaitForSeconds(slotRefreshInterval);
+                tickCount++;
 
-                // Refresh cache periodically to handle new spawns/deaths
-                if (_cachedEnemies == null || _cachedEnemies.Length == 0 || Time.frameCount % 60 == 0)
+                // Refresh cache every 4 ticks or when null/empty to handle new spawns/deaths
+                if (_cachedEnemies == null || _cachedEnemies.Length == 0 || tickCount >= 4)
                 {
+                    tickCount = 0;
                     RefreshEnemyCache();
                 }
 
@@ -91,21 +127,22 @@ namespace MobileTacticalFPS.Gameplay
                 return;
 
             // Filter to alive soldiers
-            var aliveEnemies = new System.Collections.Generic.List<EnemySoldierAI>();
-            foreach (var enemy in _cachedEnemies)
+            _aliveEnemiesBuffer.Clear();
+            for (int i = 0; i < _cachedEnemies.Length; i++)
             {
+                EnemySoldierAI enemy = _cachedEnemies[i];
                 if (enemy && !enemy.IsDefeated)
-                    aliveEnemies.Add(enemy);
+                    _aliveEnemiesBuffer.Add(enemy);
             }
 
-            if (aliveEnemies.Count == 0)
+            if (_aliveEnemiesBuffer.Count == 0)
                 return;
 
             // Get player position
             Vector3 playerPos = target ? target.position : Vector3.zero;
 
             // Sort by priority: already-alerted with LOS first, then nearest distance to player
-            aliveEnemies.Sort((a, b) =>
+            _aliveEnemiesBuffer.Sort((a, b) =>
             {
                 bool aAlerted = a.IsAlerted;
                 bool bAlerted = b.IsAlerted;
@@ -125,46 +162,40 @@ namespace MobileTacticalFPS.Gameplay
             });
 
             // Grant attack slots based on tactical pacing
-            for (int i = 0; i < aliveEnemies.Count; i++)
+            for (int i = 0; i < _aliveEnemiesBuffer.Count; i++)
             {
-                if (i < maxSimultaneousAttackers)
-                {
-                    aliveEnemies[i].HasAttackSlot = true;
-                }
-                else
-                {
-                    aliveEnemies[i].HasAttackSlot = false;
-                }
+                _aliveEnemiesBuffer[i].HasAttackSlot = i < maxSimultaneousAttackers;
             }
 
             // Handle non-stealth mode (Levels 6, 7, 9)
             if (!stealthEncounterMode)
             {
-                GrantTacticalAlerts(aliveEnemies, playerPos);
+                GrantTacticalAlerts(_aliveEnemiesBuffer, playerPos);
             }
             else
             {
                 // Handle stealth mode (Level 8)
-                UpdateStealthHUD(aliveEnemies);
+                UpdateStealthHUD(_aliveEnemiesBuffer);
             }
         }
 
-        private void GrantTacticalAlerts(System.Collections.Generic.List<EnemySoldierAI> aliveEnemies, Vector3 playerPos)
+        private void GrantTacticalAlerts(List<EnemySoldierAI> aliveEnemies, Vector3 playerPos)
         {
             // Find enemies within engagement radius
-            var nearbyEnemies = new System.Collections.Generic.List<EnemySoldierAI>();
-            foreach (var enemy in aliveEnemies)
+            _nearbyEnemiesBuffer.Clear();
+            for (int i = 0; i < aliveEnemies.Count; i++)
             {
+                EnemySoldierAI enemy = aliveEnemies[i];
                 if (enemy && Vector3.Distance(enemy.transform.position, playerPos) <= activeEngagementRadius)
-                    nearbyEnemies.Add(enemy);
+                    _nearbyEnemiesBuffer.Add(enemy);
             }
 
             // Alert only up to maxSimultaneousAttackers nearest alive soldiers
             // Staggered gently by 0.6s-1.8s on initial wave
-            if (nearbyEnemies.Count > 0)
+            if (_nearbyEnemiesBuffer.Count > 0)
             {
                 // Sort by distance for staggering
-                nearbyEnemies.Sort((a, b) =>
+                _nearbyEnemiesBuffer.Sort((a, b) =>
                 {
                     float aDist = Vector3.Distance(a.transform.position, playerPos);
                     float bDist = Vector3.Distance(b.transform.position, playerPos);
@@ -172,13 +203,15 @@ namespace MobileTacticalFPS.Gameplay
                 });
 
                 // Alert up to maxSimultaneousAttackers with staggered delays
-                int alertCount = Mathf.Min(maxSimultaneousAttackers, nearbyEnemies.Count);
+                int alertCount = Mathf.Min(maxSimultaneousAttackers, _nearbyEnemiesBuffer.Count);
                 for (int i = 0; i < alertCount; i++)
                 {
-                    if (nearbyEnemies[i] && !nearbyEnemies[i].IsAlerted)
+                    EnemySoldierAI candidate = _nearbyEnemiesBuffer[i];
+                    if (candidate && !candidate.IsAlerted && !_pendingAlerts.Contains(candidate))
                     {
                         float staggerDelay = 0.6f + (i * 1.2f); // 0.6s, 1.8s, 3.0s, etc.
-                        StartCoroutine(AlertOne(nearbyEnemies[i], staggerDelay));
+                        _pendingAlerts.Add(candidate);
+                        StartCoroutine(AlertOne(candidate, staggerDelay));
                     }
                 }
             }
@@ -186,18 +219,24 @@ namespace MobileTacticalFPS.Gameplay
 
         private IEnumerator AlertOne(EnemySoldierAI enemy, float delay)
         {
-            yield return new WaitForSeconds(delay);
-            if (enemy && target)
-                enemy.TriggerAlert(target.position);
+            try
+            {
+                yield return new WaitForSeconds(delay);
+                if (enemy && !enemy.IsDefeated && target)
+                    enemy.TriggerAlert(target.position);
+            }
+            finally
+            {
+                _pendingAlerts.Remove(enemy);
+            }
         }
 
-        private void UpdateStealthHUD(System.Collections.Generic.List<EnemySoldierAI> aliveEnemies)
+        private void UpdateStealthHUD(List<EnemySoldierAI> aliveEnemies)
         {
-            // Find MissionHudController and PlayerHudController
-            MissionHudController missionHud = FindAnyObjectByType<MissionHudController>();
-            PlayerHudController playerHud = FindAnyObjectByType<PlayerHudController>();
+            if (!_playerHud)
+                _playerHud = FindAnyObjectByType<PlayerHudController>();
 
-            if (!missionHud && !playerHud)
+            if (!_playerHud)
                 return;
 
             // Compute max stealth detection
@@ -205,8 +244,9 @@ namespace MobileTacticalFPS.Gameplay
             bool anyAlerted = false;
             string label = "GİZLİ";
 
-            foreach (var enemy in aliveEnemies)
+            for (int i = 0; i < aliveEnemies.Count; i++)
             {
+                EnemySoldierAI enemy = aliveEnemies[i];
                 if (enemy && enemy.StealthModeEnabled)
                 {
                     maxDetection = Mathf.Max(maxDetection, enemy.StealthDetectionNormalized);
@@ -230,18 +270,7 @@ namespace MobileTacticalFPS.Gameplay
             }
 
             // Update HUD
-            if (playerHud)
-                playerHud.SetStealthState(true, maxDetection, anyAlerted, label);
-
-            // Update capture progress if applicable
-            if (missionHud)
-            {
-                HangarCaptureZone captureZone = FindAnyObjectByType<HangarCaptureZone>();
-                if (captureZone && captureZone.enabled)
-                {
-                    missionHud.SetCaptureProgress(captureZone.enabled, captureZone.CaptureProgress, captureZone.CaptureStatusText);
-                }
-            }
+            _playerHud.SetStealthState(true, maxDetection, anyAlerted, label);
         }
     }
 }

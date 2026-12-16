@@ -1,6 +1,6 @@
+using System;
 using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Gameplay;
-using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
 using UnityEngine;
@@ -35,12 +35,20 @@ namespace MobileTacticalFPS.Mission
         private PlayerHudController _playerHud;
         private LineRenderer _captureRing;
         private Transform _captureRingTransform;
+        private Material _ringMaterial;
+        private EnemySoldierAI[] _cachedGuards;
 
         public string TargetDisplayName => targetDisplayName;
         public bool IsDefeated { get; private set; }
         public bool HasEscaped => false;
+        public bool IsCapturing => _isCapturing;
         public float CaptureProgress => _progress;
         public string CaptureStatusText { get; private set; }
+
+        public event Action<IMissionTarget> TargetDefeated;
+#pragma warning disable CS0067
+        public event Action<IMissionTarget> TargetEscaped;
+#pragma warning restore CS0067
 
         private void Awake()
         {
@@ -53,10 +61,17 @@ namespace MobileTacticalFPS.Mission
 
         private void Start()
         {
-            // Cache references
+            // Cache references once
             _playerMotor = FindAnyObjectByType<PlayerMotor>();
             _missionHud = FindAnyObjectByType<MissionHudController>();
             _playerHud = FindAnyObjectByType<PlayerHudController>();
+            _cachedGuards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
+        }
+
+        private void OnDestroy()
+        {
+            if (_ringMaterial)
+                Destroy(_ringMaterial);
         }
 
         private void BuildCaptureRing()
@@ -74,23 +89,20 @@ namespace MobileTacticalFPS.Mission
             _captureRing.receiveShadows = false;
             _captureRing.loop = true;
 
-            // Create material for the ring
+            // Create material for the ring and store reference for cleanup in OnDestroy
             Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
             if (shader)
             {
-                Material mat = new Material(shader);
-                mat.color = new Color(0.24f, 0.65f, 1f, 0.7f);
-                mat.SetColor("_EmissionColor", new Color(0.24f, 0.65f, 1f, 1f));
-                mat.EnableKeyword("_EMISSION");
-                _captureRing.sharedMaterial = mat;
+                _ringMaterial = new Material(shader);
+                _ringMaterial.color = new Color(0.24f, 0.65f, 1f, 0.7f);
+                _ringMaterial.SetColor("_EmissionColor", new Color(0.24f, 0.65f, 1f, 1f));
+                _ringMaterial.EnableKeyword("_EMISSION");
+                _captureRing.sharedMaterial = _ringMaterial;
             }
 
-            // Position ring at ground level
+            // Position ring at local ground height
             _captureRingTransform = ringObj.transform;
-            _captureRingTransform.position = new Vector3(
-                transform.position.x,
-                transform.position.y + ringHeight,
-                transform.position.z);
+            _captureRingTransform.localPosition = new Vector3(0f, ringHeight, 0f);
 
             UpdateRingVisuals();
         }
@@ -186,16 +198,20 @@ namespace MobileTacticalFPS.Mission
                     if (_progress <= 0.01f)
                     {
                         _progress = 0f;
+                        CaptureStatusText = string.Empty;
                         if (_missionHud)
                             _missionHud.SetCaptureProgress(false, 0f, string.Empty);
                     }
-                    else if (_missionHud)
+                    else
                     {
-                        _missionHud.SetCaptureProgress(true, _progress, "KAPTÜRE İZİN VERİLMEDİ");
+                        CaptureStatusText = "BÖLGEDEN AYRILDINIZ";
+                        if (_missionHud)
+                            _missionHud.SetCaptureProgress(true, _progress, CaptureStatusText);
                     }
                 }
                 else if (_missionHud)
                 {
+                    CaptureStatusText = string.Empty;
                     _missionHud.SetCaptureProgress(false, 0f, string.Empty);
                 }
 
@@ -206,10 +222,13 @@ namespace MobileTacticalFPS.Mission
 
         private int CountAliveGuardsWithinRadius()
         {
+            if (_cachedGuards == null)
+                _cachedGuards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
+
             int count = 0;
-            EnemySoldierAI[] guards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
-            foreach (var guard in guards)
+            for (int i = 0; i < _cachedGuards.Length; i++)
             {
+                EnemySoldierAI guard = _cachedGuards[i];
                 if (guard && !guard.IsDefeated)
                 {
                     float dist = Vector3.Distance(transform.position, guard.transform.position);
@@ -222,7 +241,7 @@ namespace MobileTacticalFPS.Mission
 
         private void UpdateRingVisualColor(Color color)
         {
-            if (!_captureRing || !_captureRing.sharedMaterial)
+            if (!_captureRing || !_ringMaterial)
                 return;
 
             _captureRing.startColor = color;
@@ -231,13 +250,15 @@ namespace MobileTacticalFPS.Mission
             // Adjust emission based on progress
             float emissionAlpha = 0.5f + (_progress * 0.5f);
             Color emission = new Color(color.r, color.g, color.b, emissionAlpha);
-            _captureRing.sharedMaterial.SetColor("_EmissionColor", emission);
+            _ringMaterial.SetColor("_EmissionColor", emission);
         }
 
         private void CompleteCapture()
         {
             IsDefeated = true;
+            _isCapturing = false;
             _progress = 1f;
+            CaptureStatusText = string.Empty;
 
             // Hide capture bar
             if (_missionHud)
@@ -257,8 +278,5 @@ namespace MobileTacticalFPS.Mission
             // Invoke target defeated event
             TargetDefeated?.Invoke(this);
         }
-
-        public event System.Action<IMissionTarget> TargetDefeated;
-        public event System.Action<IMissionTarget> TargetEscaped;
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections;
 using FpsGame.Weapons;
 using MobileTacticalFPS.Combat;
+using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.Weapons;
 using TMPro;
@@ -65,7 +66,6 @@ namespace MobileTacticalFPS.UI
         // Compass
         private static readonly string[] CardinalLabels = { "K", "KD", "D", "GD", "G", "GB", "B", "KB" };
         private static readonly float[] CardinalAngles = { 0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f };
-        private const float CompassWindowDeg = 90f;
 
         // Crosshair spread
         private float _crosshairSpreadOffset;
@@ -290,17 +290,10 @@ namespace MobileTacticalFPS.UI
             _tickRaycastTimer = TickRaycastInterval;
 
             Transform camTransform = null;
-            Camera cam = null;
             if (cameraController != null && cameraController.ActiveCamera != null)
-            {
-                cam = cameraController.ActiveCamera;
-                camTransform = cam.transform;
-            }
+                camTransform = cameraController.ActiveCamera.transform;
             else if (Camera.main != null)
-            {
-                cam = Camera.main;
-                camTransform = cam.transform;
-            }
+                camTransform = Camera.main.transform;
 
             if (camTransform == null)
             {
@@ -311,15 +304,21 @@ namespace MobileTacticalFPS.UI
             Ray ray = new Ray(camTransform.position, camTransform.forward);
             bool hitsEnemy = false;
 
-            if (Physics.Raycast(ray, out RaycastHit hit, 500f))
+            if (Physics.Raycast(ray, out RaycastHit hit, 500f, ~0, QueryTriggerInteraction.Ignore))
             {
-                // Check the hit object and its parents for IDamageable, excluding the player.
+                // Check the hit object and its parents for IDamageable, excluding the player and defeated targets.
                 GameObject hitGo = hit.collider.gameObject;
                 bool isPlayer = playerMotor != null && hitGo.transform.IsChildOf(playerMotor.transform);
                 if (!isPlayer)
                 {
                     IDamageable damageable = hitGo.GetComponentInParent<IDamageable>();
-                    hitsEnemy = damageable != null;
+                    if (damageable != null)
+                    {
+                        IMissionTarget target = hitGo.GetComponentInParent<IMissionTarget>();
+                        HealthComponent hc = hitGo.GetComponentInParent<HealthComponent>();
+                        bool isDefeated = (target != null && target.IsDefeated) || (hc != null && hc.IsDead);
+                        hitsEnemy = !isDefeated;
+                    }
                 }
             }
 
@@ -588,7 +587,7 @@ namespace MobileTacticalFPS.UI
 
             if (reloading)
             {
-                ammoText.text = "RELOADING...";
+                ammoText.text = "DOLDURULUYOR...";
                 return;
             }
 

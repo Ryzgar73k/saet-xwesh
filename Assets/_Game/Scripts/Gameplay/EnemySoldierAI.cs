@@ -72,6 +72,7 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField] private bool useCombatSlotBudget = true;
 
         private NavMeshAgent _agent;
+        private PlayerMotor _playerMotor;
         private HealthComponent _playerHealth;
         private Transform _playerTransform;
         private LineRenderer _tracerLine;
@@ -115,7 +116,9 @@ namespace MobileTacticalFPS.Gameplay
         public float StealthDetectionNormalized => _stealthDetection;
 
         public event Action<IMissionTarget> TargetDefeated;
+#pragma warning disable CS0067
         public event Action<IMissionTarget> TargetEscaped;
+#pragma warning restore CS0067
         public event Action<DamageInfo> Damaged;
 
         private void Awake()
@@ -161,16 +164,15 @@ namespace MobileTacticalFPS.Gameplay
                 return;
             }
 
-            if (Time.time >= _nextLosCheckTime)
-            {
-                _nextLosCheckTime = Time.time + losCheckInterval;
-                EvaluatePerception();
-            }
-
-            // Handle stealth detection when in stealth mode
+            // In stealth mode before alert, use gradual stealth detection only (bypass instant EvaluatePerception)
             if (stealthModeEnabled && !_alerted)
             {
                 UpdateStealthDetection(Time.deltaTime);
+            }
+            else if (Time.time >= _nextLosCheckTime)
+            {
+                _nextLosCheckTime = Time.time + losCheckInterval;
+                EvaluatePerception();
             }
 
             switch (CurrentState)
@@ -300,6 +302,7 @@ namespace MobileTacticalFPS.Gameplay
             _hasLineOfSight = false;
             _burstShotsRemaining = 0;
             _stealthDetection = 0f;
+            _isRepositioning = false;
 
             if (_agent)
             {
@@ -369,8 +372,7 @@ namespace MobileTacticalFPS.Gameplay
 
             // Compute effective sight range (reduced when player crouches)
             float effectiveSightRange = stealthSightRange;
-            PlayerMotor playerMotor = _playerTransform ? _playerTransform.GetComponent<PlayerMotor>() : null;
-            bool playerCrouching = playerMotor && playerMotor.IsCrouching;
+            bool playerCrouching = _playerMotor && _playerMotor.IsCrouching;
             if (playerCrouching)
             {
                 effectiveSightRange = stealthSightRange * 0.65f;
@@ -405,9 +407,6 @@ namespace MobileTacticalFPS.Gameplay
             // Compute distance factor (closer = faster detection)
             float distanceFactor = 1f - Mathf.Clamp01(flatDist / effectiveSightRange);
 
-            // Determine if player should be detected
-            bool detected = false;
-
             // Vision cone check (with reduced FOV for stealth)
             bool withinCone = angle <= stealthFov * 0.5f;
 
@@ -416,7 +415,7 @@ namespace MobileTacticalFPS.Gameplay
 
             if ((withinCone || withinProximity) && hasLineOfSight)
             {
-                float fillAmount = detectionFillRate * distanceFactor * (playerCrouching ? 0.65f : 1.0f) * losCheckInterval;
+                float fillAmount = detectionFillRate * Mathf.Lerp(0.4f, 1.35f, distanceFactor) * (playerCrouching ? 0.55f : 1.0f) * dt;
                 _stealthDetection = Mathf.Min(1f, _stealthDetection + fillAmount);
 
                 if (_stealthDetection >= 1f)
@@ -493,25 +492,26 @@ namespace MobileTacticalFPS.Gameplay
             // Tactical budget check: if no attack slot, don't fire!
             if (useCombatSlotBudget && EnemyAssaultDirector.ActiveInstance != null && !HasAttackSlot)
             {
-                // Hold flanking/reserve position instead of rushing or firing
-                if (_agent && _agent.enabled && _agent.isOnNavMesh && !_agent.isStopped)
+                if (_agent && _agent.enabled && _agent.isOnNavMesh)
                 {
-                    _agent.isStopped = true;
-                }
-
-                // If alerted, hold at increased range; else stay in PatrolGuard
-                if (_alerted && CurrentState == EnemySoldierState.Attack)
-                {
-                    float reserveRange = preferredAttackRange * 1.15f;
-                    Vector3 playerPos = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
-                    float dist = Vector3.Distance(transform.position, playerPos);
-
-                    if (dist > reserveRange)
+                    // If alerted, hold at increased range; else stay stopped
+                    if (_alerted && CurrentState == EnemySoldierState.Attack)
                     {
-                        _agent.isStopped = false;
-                        _agent.SetDestination(playerPos);
+                        float reserveRange = preferredAttackRange * 1.15f;
+                        Vector3 playerPos = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
+                        float dist = Vector3.Distance(transform.position, playerPos);
+
+                        if (dist > reserveRange)
+                        {
+                            _agent.isStopped = false;
+                            _agent.SetDestination(playerPos);
+                        }
+                        else
+                        {
+                            _agent.isStopped = true;
+                        }
                     }
-                    else
+                    else if (!_agent.isStopped)
                     {
                         _agent.isStopped = true;
                     }
@@ -521,7 +521,7 @@ namespace MobileTacticalFPS.Gameplay
                 return;
             }
 
-            if (_agent && _agent.enabled && _agent.isOnNavMesh && !_agent.isStopped)
+            if (!_isRepositioning && _agent && _agent.enabled && _agent.isOnNavMesh && !_agent.isStopped)
             {
                 _agent.isStopped = true;
             }
@@ -563,6 +563,9 @@ namespace MobileTacticalFPS.Gameplay
 
         private void StartTacticalReposition()
         {
+            if (!_agent || !_agent.enabled || !_agent.isOnNavMesh)
+                return;
+
             _isRepositioning = true;
             _nextRepositionTime = Time.time + 1.5f; // Reposition for ~1.5s
 
@@ -571,8 +574,7 @@ namespace MobileTacticalFPS.Gameplay
             Vector3 targetPos = transform.position + sideOffset;
 
             // Use NavMesh.SamplePosition to find a valid point
-            NavMeshHit hit;
-            if (NavMesh.SamplePosition(targetPos, out hit, 3f, NavMesh.AllAreas))
+            if (NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 3f, NavMesh.AllAreas))
             {
                 _repositionTarget = hit.position;
             }
@@ -581,6 +583,9 @@ namespace MobileTacticalFPS.Gameplay
                 // Fallback to simple offset if sample fails
                 _repositionTarget = targetPos;
             }
+
+            _agent.isStopped = false;
+            _agent.SetDestination(_repositionTarget);
         }
 
         private void UpdateRepositioning(float dt)
@@ -594,13 +599,8 @@ namespace MobileTacticalFPS.Gameplay
             if (Time.time >= _nextRepositionTime)
             {
                 _isRepositioning = false;
-                _agent.isStopped = false;
                 return;
             }
-
-            // Briefly strafe to reposition target
-            _agent.isStopped = false;
-            _agent.SetDestination(_repositionTarget);
 
             // Face the player while repositioning
             if (_playerTransform)
@@ -617,14 +617,13 @@ namespace MobileTacticalFPS.Gameplay
             Vector3 baseDir = (playerTarget - origin).normalized;
 
             float spread = shotSpreadDegrees;
-            PlayerMotor playerMotor = _playerTransform ? _playerTransform.GetComponent<PlayerMotor>() : null;
 
             // FIX: Crouching makes player HARDER to hit (spread *= 1.25f)
-            if (playerMotor && playerMotor.IsCrouching)
+            if (_playerMotor && _playerMotor.IsCrouching)
                 spread *= 1.25f;
 
             // FIX: Sprinting/strafing makes player HARDER to hit (spread *= 1.20f)
-            if (playerMotor && playerMotor.PlanarSpeed > 4f)
+            if (_playerMotor && _playerMotor.PlanarSpeed > 4f)
                 spread *= 1.20f;
 
             float sx = UnityEngine.Random.Range(-spread, spread);
@@ -751,11 +750,12 @@ namespace MobileTacticalFPS.Gameplay
 
         private void ResolvePlayer()
         {
-            if (!_playerTransform)
+            if (!_playerTransform || !_playerMotor)
             {
                 PlayerMotor motor = FindAnyObjectByType<PlayerMotor>();
                 if (motor)
                 {
+                    _playerMotor = motor;
                     _playerTransform = motor.transform;
                     _playerHealth = motor.GetComponent<HealthComponent>();
                 }

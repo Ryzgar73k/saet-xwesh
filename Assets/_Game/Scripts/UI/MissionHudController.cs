@@ -2,7 +2,6 @@ using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Weapons;
 using TMPro;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace MobileTacticalFPS.UI
 {
@@ -43,6 +42,7 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private TMP_Text captureStatusText;
 
         private bool _wasMounted;
+        private EmplacementWeapon[] _emplacements;
 
         private void Awake()
         {
@@ -99,6 +99,8 @@ namespace MobileTacticalFPS.UI
 
         private void Start()
         {
+            _emplacements = FindObjectsByType<EmplacementWeapon>(FindObjectsInactive.Exclude);
+
             if (missionManager)
             {
                 if (missionTitleText && missionManager.Config)
@@ -115,12 +117,6 @@ namespace MobileTacticalFPS.UI
         private void Update()
         {
             RefreshEmplacementStatus();
-
-            Keyboard kb = Keyboard.current;
-            if (kb != null && (kb.mKey.wasPressedThisFrame || kb.tabKey.wasPressedThisFrame))
-            {
-                OnMainMenuClicked();
-            }
         }
 
         // ── Capture zone public API ───────────────────────────────────────────
@@ -205,12 +201,16 @@ namespace MobileTacticalFPS.UI
             if (interactionPromptText)
             {
                 EmplacementWeapon nearby = null;
-                foreach (EmplacementWeapon emp in FindObjectsByType<EmplacementWeapon>(FindObjectsInactive.Exclude))
+                if (_emplacements != null)
                 {
-                    if (emp && emp.IsPlayerInRange)
+                    for (int i = 0; i < _emplacements.Length; i++)
                     {
-                        nearby = emp;
-                        break;
+                        EmplacementWeapon emp = _emplacements[i];
+                        if (emp && emp.IsPlayerInRange)
+                        {
+                            nearby = emp;
+                            break;
+                        }
                     }
                 }
 

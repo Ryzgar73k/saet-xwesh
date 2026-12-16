@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using FpsGame.Gameplay;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Mission;
 using Unity.Mathematics;
@@ -287,29 +286,39 @@ namespace FpsGame.Gameplay
             if (!splinePath || splinePath.Spline == null || splinePath.Spline.Count < 2)
                 return;
 
-            float stepDist = Mathf.Max(0f, moveSpeed) * deltaTime;
-            if (stepDist <= 0f)
-                return;
+            // Compute live traffic speed scale BEFORE advancing _splineT so stopped vehicles truly halt
+            float targetSpeedScale = ComputeLiveTrafficSpeedScale(deltaTime);
+            _currentSpeedScale = Mathf.MoveTowards(_currentSpeedScale, targetSpeedScale, 3.5f * deltaTime);
+            float stepDist = Mathf.Max(0f, moveSpeed) * _currentSpeedScale * deltaTime;
 
-            splinePath.Spline.GetPointAtLinearDistance(_splineT, stepDist, out float nextT);
-
-            if (nextT >= 0.999f)
+            if (stepDist > 0.0001f)
             {
-                if (endOfPathBehavior == EndOfPathBehavior.Loop)
+                splinePath.Spline.GetPointAtLinearDistance(_splineT, stepDist, out float nextT);
+
+                if (nextT >= 0.999f)
                 {
-                    nextT = 0f;
+                    if (endOfPathBehavior == EndOfPathBehavior.Loop)
+                    {
+                        nextT = 0f;
+                    }
+                    else
+                    {
+                        _splineT = 1f;
+                        _routeComplete = true;
+                        HasEscaped = true;
+                        TargetEscaped?.Invoke(this);
+                        return;
+                    }
                 }
-                else
-                {
-                    _splineT = 1f;
-                    _routeComplete = true;
-                    HasEscaped = true;
-                    TargetEscaped?.Invoke(this);
-                    return;
-                }
+
+                _splineT = nextT;
+            }
+            else if (Mathf.Approximately(_lateralOffset, _targetLateralOffset))
+            {
+                // Stopped cleanly with no lateral overtake slide needed
+                return;
             }
 
-            _splineT = nextT;
             if (!splinePath.Evaluate(_splineT, out float3 pos, out float3 tangent, out float3 _))
                 return;
 
@@ -335,11 +344,6 @@ namespace FpsGame.Gameplay
                 _rigidbody.MoveRotation(rot);
             }
 
-            // Apply speed scaling from traffic computation
-            float targetSpeedScale = ComputeLiveTrafficSpeedScale(deltaTime);
-            _currentSpeedScale = Mathf.MoveTowards(_currentSpeedScale, targetSpeedScale, 2.5f * deltaTime);
-            desiredPos += flatDir * (stepDist * _currentSpeedScale - stepDist);
-
             _rigidbody.MovePosition(desiredPos);
         }
 
@@ -354,6 +358,7 @@ namespace FpsGame.Gameplay
             forward = forward.sqrMagnitude < 0.0001f ? Vector3.forward : forward.normalized;
             Vector3 left = Vector3.Cross(forward, Vector3.up);
 
+            float maxCheckDist = Mathf.Max(brakeDistance, minFollowingDistance, 9.5f);
             float targetScale = 1f;
 
             foreach (ConvoyVehicle other in ActiveVehicles)
@@ -365,11 +370,7 @@ namespace FpsGame.Gameplay
                 delta.y = 0f;
 
                 float ahead = Vector3.Dot(delta, forward);
-                if (ahead <= 0f)
-                    continue;
-
-                // Skip if too far for live vehicles or wrecks
-                if (ahead >= brakeDistance && ahead >= 9.5f)
+                if (ahead <= 0f || ahead >= maxCheckDist)
                     continue;
 
                 // Check lateral offset to see if this vehicle is in our lane corridor
@@ -382,7 +383,6 @@ namespace FpsGame.Gameplay
                     // This is a wreck - check if we need to pass it
                     if (ahead < 9.5f)
                     {
-                        // We're close to the wreck - check if we're clear to pass
                         float lateralClearance = Mathf.Abs(lateral - _lateralOffset);
                         if (lateralClearance < 2.6f)
                         {
@@ -391,18 +391,20 @@ namespace FpsGame.Gameplay
                         }
                     }
                 }
-                else if (ahead < brakeDistance)
+                else
                 {
-                    // This is a live vehicle ahead
+                    // Live vehicle ahead in our lane corridor
                     if (ahead <= minFollowingDistance)
                     {
                         // Too close - full stop to prevent stacking
                         return 0f;
                     }
 
-                    // Compute smooth brake factor
-                    float brakeFactor = Mathf.InverseLerp(minFollowingDistance, brakeDistance, ahead);
-                    targetScale = Mathf.Min(targetScale, brakeFactor);
+                    if (ahead < brakeDistance)
+                    {
+                        float brakeFactor = Mathf.InverseLerp(minFollowingDistance, brakeDistance, ahead);
+                        targetScale = Mathf.Min(targetScale, brakeFactor);
+                    }
                 }
             }
 
@@ -494,7 +496,7 @@ namespace FpsGame.Gameplay
 
             // Apply speed scaling from traffic computation
             float targetSpeedScale = ComputeLiveTrafficSpeedScale(deltaTime);
-            _currentSpeedScale = Mathf.MoveTowards(_currentSpeedScale, targetSpeedScale, 2.5f * deltaTime);
+            _currentSpeedScale = Mathf.MoveTowards(_currentSpeedScale, targetSpeedScale, 3.5f * deltaTime);
 
             float baseStep = Mathf.Max(0f, moveSpeed) * deltaTime * _currentSpeedScale;
             Vector3 nextPosition = position + direction * baseStep;

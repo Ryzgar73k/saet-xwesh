@@ -4,6 +4,7 @@ using MobileTacticalFPS.Mission;
 using GameAudioSettings = MobileTacticalFPS.Audio.AudioSettings;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace MobileTacticalFPS.UI
@@ -89,6 +90,16 @@ namespace MobileTacticalFPS.UI
                 panelRoot.SetActive(startOpen);
         }
 
+        private void Update()
+        {
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && MissionManagerExists())
+            {
+                MissionManager mgr = FindAnyObjectByType<MissionManager>();
+                if (mgr != null && mgr.State == MissionState.InProgress)
+                    Toggle();
+            }
+        }
+
         private void OnDestroy()
         {
             LookSensitivitySettings.Changed -= OnSensitivityChanged;
@@ -121,11 +132,15 @@ namespace MobileTacticalFPS.UI
             RefreshLabel(LookSensitivitySettings.Value);
             RefreshAimAssistLabel(LookSensitivitySettings.AimAssistEnabled);
 
-            if (pauseTimeWhenOpen && !_pausedByThisController && MissionManagerExists())
+            bool inGameplay = MissionManagerExists();
+            if (pauseTimeWhenOpen && !_pausedByThisController && inGameplay)
             {
                 Time.timeScale = 0f;
                 _pausedByThisController = true;
             }
+
+            if (inGameplay)
+                SetGameplayCursorLocked(false);
         }
 
         public void Close()
@@ -134,6 +149,13 @@ namespace MobileTacticalFPS.UI
                 panelRoot.SetActive(false);
 
             RestoreTimeScale();
+
+            if (!Application.isMobilePlatform)
+            {
+                MissionManager mgr = FindAnyObjectByType<MissionManager>();
+                if (mgr != null && mgr.State == MissionState.InProgress)
+                    SetGameplayCursorLocked(true);
+            }
         }
 
         private void OnSensitivityChanged(float value)
@@ -174,7 +196,9 @@ namespace MobileTacticalFPS.UI
         private void OnMainMenuNavClicked()
         {
             RestoreTimeScale();
-            Close();
+            if (panelRoot)
+                panelRoot.SetActive(false);
+            SetGameplayCursorLocked(false);
             MissionManager mgr = FindAnyObjectByType<MissionManager>();
             mgr?.LoadMainMenu();
         }
@@ -206,6 +230,26 @@ namespace MobileTacticalFPS.UI
                 Time.timeScale = 1f;
                 _pausedByThisController = false;
             }
+        }
+
+        private static void SetGameplayCursorLocked(bool locked)
+        {
+            CombinedPlayerInputSource combined = FindAnyObjectByType<CombinedPlayerInputSource>();
+            if (combined != null)
+            {
+                combined.SetCursorLocked(locked);
+                return;
+            }
+
+            DesktopInputSource desktop = FindAnyObjectByType<DesktopInputSource>();
+            if (desktop != null)
+            {
+                desktop.SetCursorLocked(locked);
+                return;
+            }
+
+            Cursor.lockState = locked ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !locked;
         }
 
         private static bool MissionManagerExists()

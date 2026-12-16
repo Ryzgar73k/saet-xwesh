@@ -116,6 +116,8 @@ namespace MobileTacticalFPS.Gameplay
 
         private static float _lastGlobalDroneRocketTime = -10f;
         private const float GlobalMinDroneVolleyGap = 2.4f;
+        private static Material _sharedRocketBodyMat;
+        private static Material _sharedRocketTrailMat;
 
         public string TargetDisplayName => targetDisplayName;
         public float MaxHealth => maxHealth;
@@ -135,7 +137,7 @@ namespace MobileTacticalFPS.Gameplay
             CurrentHealth = maxHealth;
             EnsurePhysicsComponents();
             InitializeSplinePosition();
-            _hoverPhase = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            _hoverPhase = Random.Range(0f, Mathf.PI * 2f);
 
             // Randomize drone patrol parameters
             _orbitAngle = Random.Range(0f, 360f);
@@ -423,31 +425,67 @@ namespace MobileTacticalFPS.Gameplay
             if (!_chaseTarget)
                 return false;
 
-            // Raycast from drone to player, ignoring both the drone and player colliders
-            LayerMask ignoreMask = ~(1 << _chaseTarget.gameObject.layer);
-
             Vector3 dronePos = transform.position + Vector3.up * 0.5f;
             Vector3 playerPos = _chaseTarget.position + Vector3.up * 1f;
             Vector3 direction = playerPos - dronePos;
             float distance = direction.magnitude;
-            direction.Normalize();
 
-            if (Physics.Linecast(dronePos, playerPos, out RaycastHit hit, ~0, QueryTriggerInteraction.Ignore))
+            if (distance <= 0.001f)
+                return true;
+
+            direction /= distance;
+
+            RaycastHit[] hits = Physics.RaycastAll(dronePos, direction, distance, ~0, QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+            for (int i = 0; i < hits.Length; i++)
             {
-                // Check if we hit something solid between drone and player
-                Transform hitTransform = hit.collider.transform;
-                // Allow hits on player (at end) but block by anything in between
-                if (!hitTransform.IsChildOf(_chaseTarget))
-                {
-                    // Check if the hit is actually the player (very close to end)
-                    if (Vector3.Distance(hit.point, playerPos) > 0.5f)
-                    {
-                        return false;
-                    }
-                }
+                Collider hitCollider = hits[i].collider;
+                if (!hitCollider)
+                    continue;
+
+                if (hitCollider.transform.IsChildOf(transform))
+                    continue;
+
+                if (hitCollider.GetComponentInParent<AirTarget>() != null)
+                    continue;
+
+                // First non-drone hit determines LOS
+                return hitCollider.transform.IsChildOf(_chaseTarget);
             }
 
             return true;
+        }
+
+        private static Material GetSharedRocketBodyMaterial()
+        {
+            if (!_sharedRocketBodyMat)
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Universal Render Pipeline/Lit");
+                if (shader)
+                {
+                    _sharedRocketBodyMat = new Material(shader);
+                    Color hot = new Color(1f, 0.45f, 0.12f, 1f);
+                    if (_sharedRocketBodyMat.HasProperty("_BaseColor"))
+                        _sharedRocketBodyMat.SetColor("_BaseColor", hot);
+                    if (_sharedRocketBodyMat.HasProperty("_Color"))
+                        _sharedRocketBodyMat.SetColor("_Color", hot);
+                }
+            }
+
+            return _sharedRocketBodyMat;
+        }
+
+        private static Material GetSharedRocketTrailMaterial()
+        {
+            if (!_sharedRocketTrailMat)
+            {
+                Shader trailShader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                if (trailShader)
+                    _sharedRocketTrailMat = new Material(trailShader);
+            }
+
+            return _sharedRocketTrailMat;
         }
 
         private void FireDroneRocket()
@@ -470,15 +508,9 @@ namespace MobileTacticalFPS.Gameplay
             Renderer renderer = body.GetComponent<Renderer>();
             if (renderer)
             {
-                Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Universal Render Pipeline/Lit");
-                if (shader)
-                {
-                    Material mat = new Material(shader);
-                    Color hot = new Color(1f, 0.45f, 0.12f, 1f);
-                    if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", hot);
-                    if (mat.HasProperty("_Color")) mat.SetColor("_Color", hot);
-                    renderer.sharedMaterial = mat;
-                }
+                Material bodyMat = GetSharedRocketBodyMaterial();
+                if (bodyMat)
+                    renderer.sharedMaterial = bodyMat;
             }
 
             TrailRenderer trail = rocketGo.AddComponent<TrailRenderer>();
@@ -486,9 +518,10 @@ namespace MobileTacticalFPS.Gameplay
             trail.startWidth = 0.18f;
             trail.endWidth = 0.02f;
             trail.minVertexDistance = 0.05f;
-            Shader trailShader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            if (trailShader)
-                trail.material = new Material(trailShader);
+            Material trailMat = GetSharedRocketTrailMaterial();
+            if (trailMat)
+                trail.sharedMaterial = trailMat;
+
             Gradient gradient = new Gradient();
             gradient.SetKeys(
                 new[] { new GradientColorKey(new Color(1f, 0.6f, 0.2f), 0f), new GradientColorKey(new Color(0.4f, 0.38f, 0.35f), 1f) },
@@ -498,8 +531,9 @@ namespace MobileTacticalFPS.Gameplay
             DroneRocket rocket = rocketGo.AddComponent<DroneRocket>();
             rocket.Launch(_chaseTarget, chaseRocketSpeed, chaseRocketDamage, chaseRocketRadius, gameObject);
 
-            // Play subtle telegraph beep
-            AudioManager.Instance?.PlayUi(AudioManager.Instance.MineBeepClip, 0.15f);
+            // Subtle 3D launch SFX instead of UI mine beep
+            if (AudioManager.Instance && AudioManager.Instance.RpgLaunchClip)
+                AudioManager.Instance.PlayAt(AudioManager.Instance.RpgLaunchClip, spawn, 0.22f, 0.08f, 0.75f);
 
             // Update global coordinator
             _lastGlobalDroneRocketTime = Time.time;
@@ -561,9 +595,9 @@ namespace MobileTacticalFPS.Gameplay
                 _rb.linearVelocity = forwardCarry + hitPush + Vector3.down * 2.5f;
 
                 Vector3 torque = new Vector3(
-                    UnityEngine.Random.Range(-0.4f, 0.7f),
-                    UnityEngine.Random.Range(-1f, 1f),
-                    UnityEngine.Random.Range(-1f, 1f)).normalized * crashSpinTorque * Mathf.Deg2Rad;
+                    Random.Range(-0.4f, 0.7f),
+                    Random.Range(-1f, 1f),
+                    Random.Range(-1f, 1f)).normalized * crashSpinTorque * Mathf.Deg2Rad;
                 _rb.AddTorque(torque, ForceMode.VelocityChange);
             }
 

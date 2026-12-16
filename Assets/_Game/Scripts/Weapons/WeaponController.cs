@@ -5,6 +5,7 @@ using FpsGame.Weapons;
 using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Input;
+using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
 using UnityEngine;
@@ -65,6 +66,7 @@ namespace MobileTacticalFPS.Weapons
         private Material     _tracerMaterial;
         private Coroutine    _tracerRoutine;
         private Coroutine    _reloadRoutine;
+        private Coroutine    _meleeRoutine;
 
         private float   _nextFireTime;
         private float   _adsBlend;
@@ -80,35 +82,35 @@ namespace MobileTacticalFPS.Weapons
         private float _viewmodelRollKick;
 
         // Melee swing state.
-        private bool    _isMeleeSwinging;
-        private Vector3 _meleePosOffset;
+        private bool       _isMeleeSwinging;
+        private Vector3    _meleePosOffset;
         private Quaternion _meleeRotOffset = Quaternion.identity;
-        private bool    _meleeHitExecuted;
+        private bool       _meleeHitExecuted;
 
         // HUD (lazy, optional).
         private PlayerHudController _hud;
         private bool _hudSearched;
 
         // ── Aim Assist state ──────────────────────────────────────────────────────
-        private float  _aaNextScanTime;
-        private float  _aaNextCacheRefresh;
-        private readonly List<HealthComponent> _aaCandidateCache = new List<HealthComponent>();
+        private float _aaNextScanTime;
+        private float _aaNextCacheRefresh;
+        private readonly List<Component> _aaCandidateCache = new List<Component>();
 
         // Profile defaults used when data values are zero.
-        private const float AA_DEFAULT_SLOWDOWN_RADIUS  = 7.0f;
-        private const float AA_DEFAULT_MAGNETISM_ANGLE  = 4.2f;
-        private const float AA_DEFAULT_STRENGTH         = 0.65f;
+        private const float AA_DEFAULT_SLOWDOWN_RADIUS = 7.0f;
+        private const float AA_DEFAULT_MAGNETISM_ANGLE = 4.2f;
+        private const float AA_DEFAULT_STRENGTH        = 0.65f;
 
         // ══════════════════════════════════════════════════════════════════════════
         // Public properties (all original properties preserved)
         // ══════════════════════════════════════════════════════════════════════════
 
-        public bool IsReloading            => _reloadRoutine != null;
-        public bool IsAiming               { get; private set; }
-        public bool IsExternallyLocked     { get; private set; }
-        public int  CurrentAmmo            { get; private set; }
-        public int  CurrentReserveAmmo     { get; private set; }
-        public int  MagazineSize           { get; private set; }
+        public bool IsReloading               => _reloadRoutine != null;
+        public bool IsAiming                  { get; private set; }
+        public bool IsExternallyLocked        { get; private set; }
+        public int  CurrentAmmo               { get; private set; }
+        public int  CurrentReserveAmmo        { get; private set; }
+        public int  MagazineSize              { get; private set; }
         public bool CurrentHasInfiniteReserve { get; private set; }
 
         // ══════════════════════════════════════════════════════════════════════════
@@ -133,6 +135,7 @@ namespace MobileTacticalFPS.Weapons
                     StopCoroutine(_reloadRoutine);
                     _reloadRoutine = null;
                 }
+                CancelMeleeSwing();
             }
             else if (weaponSwitcher && weaponSwitcher.CurrentWeapon)
             {
@@ -208,7 +211,7 @@ namespace MobileTacticalFPS.Weapons
                 Camera cam = cameraController && cameraController.ActiveCamera
                     ? cameraController.ActiveCamera
                     : Camera.main;
-                StartCoroutine(MeleeSwingRoutine(current, data, cam));
+                _meleeRoutine = StartCoroutine(MeleeSwingRoutine(current, data, cam));
                 return true;
             }
 
@@ -299,7 +302,7 @@ namespace MobileTacticalFPS.Weapons
                     Camera cam = cameraController && cameraController.ActiveCamera
                         ? cameraController.ActiveCamera
                         : Camera.main;
-                    StartCoroutine(MeleeSwingRoutine(current, data, cam));
+                    _meleeRoutine = StartCoroutine(MeleeSwingRoutine(current, data, cam));
                 }
 
                 UpdateProceduralViewmodel(current, data, Time.deltaTime);
@@ -360,19 +363,22 @@ namespace MobileTacticalFPS.Weapons
             if (!cam)
                 return;
 
-            // Refresh candidate list every 0.4 s (zero GC).
+            // Refresh candidate list every 0.4 s.
             if (Time.time >= _aaNextCacheRefresh)
             {
                 _aaNextCacheRefresh = Time.time + 0.4f;
                 _aaCandidateCache.Clear();
-                HealthComponent[] all = FindObjectsByType<HealthComponent>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
-                foreach (HealthComponent hc in all)
+                MonoBehaviour[] all = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude);
+                for (int i = 0; i < all.Length; i++)
                 {
-                    if (hc.IsDead)
+                    MonoBehaviour mb = all[i];
+                    if (!mb || !(mb is IDamageable))
                         continue;
-                    if (hc.transform.IsChildOf(transform) || hc.gameObject == gameObject)
+                    if (mb.transform.IsChildOf(transform) || mb.gameObject == gameObject)
                         continue;
-                    _aaCandidateCache.Add(hc);
+                    if (IsTargetDefeatedOrDead(mb))
+                        continue;
+                    _aaCandidateCache.Add(mb);
                 }
             }
 
@@ -385,8 +391,8 @@ namespace MobileTacticalFPS.Weapons
 
             AimAssistProfile prof = data.aimAssistProfile;
             float slowdownRadius = prof.slowdownRadius > 0f ? prof.slowdownRadius : AA_DEFAULT_SLOWDOWN_RADIUS;
-            float magnetismAngle = prof.magnetismAngle  > 0f ? prof.magnetismAngle  : AA_DEFAULT_MAGNETISM_ANGLE;
-            float strength       = prof.strength        > 0f ? prof.strength        : AA_DEFAULT_STRENGTH;
+            float magnetismAngle = prof.magnetismAngle > 0f ? prof.magnetismAngle : AA_DEFAULT_MAGNETISM_ANGLE;
+            float strength       = prof.strength       > 0f ? prof.strength       : AA_DEFAULT_STRENGTH;
 
             float   bestAngle    = float.MaxValue;
             Vector3 bestAimPoint = Vector3.zero;
@@ -396,25 +402,28 @@ namespace MobileTacticalFPS.Weapons
 
             for (int i = 0; i < _aaCandidateCache.Count; i++)
             {
-                HealthComponent hc = _aaCandidateCache[i];
-                if (!hc || hc.IsDead)
+                Component candidate = _aaCandidateCache[i];
+                if (!candidate || IsTargetDefeatedOrDead(candidate))
                     continue;
 
-                Collider col = hc.GetComponent<Collider>();
+                Collider col = candidate.GetComponent<Collider>();
+                if (!col)
+                    col = candidate.GetComponentInChildren<Collider>();
+
                 Vector3 aimPoint = col
                     ? col.bounds.center + Vector3.up * 0.15f
-                    : hc.transform.position + Vector3.up * 0.15f;
+                    : candidate.transform.position + Vector3.up * 0.15f;
 
                 float dist = Vector3.Distance(camPos, aimPoint);
-                if (dist > aaRange)
+                if (dist > aaRange || dist < 0.01f)
                     continue;
 
-                float angle = Vector3.Angle(camForward, aimPoint - camPos);
+                Vector3 dirToAim = (aimPoint - camPos) / dist;
+                float angle = Vector3.Angle(camForward, dirToAim);
                 if (angle >= bestAngle)
                     continue;
 
-                // LOS check.
-                if (Physics.Linecast(camPos, aimPoint, hitMask, QueryTriggerInteraction.Ignore))
+                if (!HasLineOfSightToCandidate(camPos, dirToAim, dist, candidate))
                     continue;
 
                 bestAngle    = angle;
@@ -442,6 +451,61 @@ namespace MobileTacticalFPS.Weapons
             }
         }
 
+        private bool HasLineOfSightToCandidate(Vector3 origin, Vector3 direction, float distance, Component candidate)
+        {
+            RaycastHit[] hits = Physics.RaycastAll(origin, direction, distance, hitMask, QueryTriggerInteraction.Ignore);
+            if (hits.Length == 0)
+                return true;
+
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            IDamageable candidateDamageable = candidate as IDamageable ?? candidate.GetComponentInParent<IDamageable>();
+
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider hitCol = hits[i].collider;
+                if (!hitCol)
+                    continue;
+                if (hitCol.transform.IsChildOf(transform) || hitCol.gameObject == gameObject)
+                    continue;
+
+                if (hitCol.transform == candidate.transform || hitCol.transform.IsChildOf(candidate.transform))
+                    return true;
+
+                if (candidateDamageable != null)
+                {
+                    IDamageable hitDamageable = hitCol.GetComponentInParent<IDamageable>();
+                    if (ReferenceEquals(hitDamageable, candidateDamageable))
+                        return true;
+                }
+
+                return false;
+            }
+
+            return true;
+        }
+
+        private static bool IsTargetDefeatedOrDead(Component c)
+        {
+            if (!c)
+                return true;
+
+            if (c is IMissionTarget directTarget && directTarget.IsDefeated)
+                return true;
+
+            IMissionTarget parentTarget = c.GetComponentInParent<IMissionTarget>();
+            if (parentTarget != null && parentTarget.IsDefeated)
+                return true;
+
+            if (c is HealthComponent directHealth && directHealth.IsDead)
+                return true;
+
+            HealthComponent parentHealth = c.GetComponentInParent<HealthComponent>();
+            if (parentHealth && parentHealth.IsDead)
+                return true;
+
+            return false;
+        }
+
         // ══════════════════════════════════════════════════════════════════════════
         // Firing
         // ══════════════════════════════════════════════════════════════════════════
@@ -451,15 +515,15 @@ namespace MobileTacticalFPS.Weapons
             _nextFireTime = Time.time + (1f / Mathf.Max(0.1f, data.fireRate));
 
             AmmoBucket bucket = GetOrCreateBucket(item.WeaponId, data);
-            bucket.InMag  = Mathf.Max(0, bucket.InMag - 1);
-            CurrentAmmo   = bucket.InMag;
+            bucket.InMag       = Mathf.Max(0, bucket.InMag - 1);
+            CurrentAmmo        = bucket.InMag;
             CurrentReserveAmmo = bucket.Reserve;
 
             // ADS reduces viewmodel recoil by 35%.
             float vmRecoilScale  = IsAiming ? 0.65f : 1.0f;
             float camRecoilScale = IsAiming ? 0.55f : 1.0f;   // 45% reduction while ADS.
 
-            _recoilPosOffset  += new Vector3(0f, 0.006f, -data.viewmodelRecoilBack * vmRecoilScale);
+            _recoilPosOffset   += new Vector3(0f, 0.006f, -data.viewmodelRecoilBack * vmRecoilScale);
             _recoilPitchOffset -= data.viewmodelRecoilUp * vmRecoilScale;
 
             // Viewmodel roll kick (COD feel).
@@ -471,7 +535,7 @@ namespace MobileTacticalFPS.Weapons
                 cameraController.AddRecoil(data.recoilKick.x * camRecoilScale, yawJitter);
             }
 
-            Camera cam      = cameraController && cameraController.ActiveCamera
+            Camera cam        = cameraController && cameraController.ActiveCamera
                 ? cameraController.ActiveCamera
                 : Camera.main;
             Vector3 muzzlePos = ResolveMuzzleOrigin(item, cam);
@@ -551,8 +615,8 @@ namespace MobileTacticalFPS.Weapons
                 float sphereRadius = IsAiming ? 0.34f : 0.22f;
                 float maxRange     = Mathf.Min(data.range, 100f);
 
-                AimAssistProfile prof  = data.aimAssistProfile;
-                float magnetismAngle   = prof.magnetismAngle > 0f ? prof.magnetismAngle : AA_DEFAULT_MAGNETISM_ANGLE;
+                AimAssistProfile prof = data.aimAssistProfile;
+                float magnetismAngle  = prof.magnetismAngle > 0f ? prof.magnetismAngle : AA_DEFAULT_MAGNETISM_ANGLE;
 
                 RaycastHit[] sphereHits = Physics.SphereCastAll(
                     ray, sphereRadius, maxRange, hitMask, QueryTriggerInteraction.Ignore);
@@ -567,11 +631,11 @@ namespace MobileTacticalFPS.Weapons
                     if (damageable == null)
                         continue;
 
-                    // Must be a live HealthComponent and not the player.
-                    HealthComponent hc = sHit.collider.GetComponentInParent<HealthComponent>();
-                    if (!hc || hc.IsDead)
+                    Component dmgComponent = damageable as Component;
+                    if (dmgComponent != null && (dmgComponent.transform.IsChildOf(transform) || dmgComponent.gameObject == gameObject))
                         continue;
-                    if (hc.transform.IsChildOf(transform) || hc.gameObject == gameObject)
+
+                    if (IsTargetDefeatedOrDead(dmgComponent != null ? dmgComponent : sHit.collider))
                         continue;
 
                     // Angle check.
@@ -590,7 +654,7 @@ namespace MobileTacticalFPS.Weapons
                         Source    = gameObject,
                         Type      = DamageType.Bullet
                     };
-                    bool wasDead = hc.IsDead;
+                    bool wasDead = IsHealthDead(sHit.collider.gameObject);
                     damageable.TakeDamage(dmg);
                     TargetHitConfirmed?.Invoke(dmg);
                     TryShowKillConfirm(sHit.collider.gameObject, wasDead);
@@ -645,13 +709,26 @@ namespace MobileTacticalFPS.Weapons
         // Melee
         // ══════════════════════════════════════════════════════════════════════════
 
+        private void CancelMeleeSwing()
+        {
+            if (_meleeRoutine != null)
+            {
+                StopCoroutine(_meleeRoutine);
+                _meleeRoutine = null;
+            }
+
+            _isMeleeSwinging = false;
+            _meleePosOffset  = Vector3.zero;
+            _meleeRotOffset  = Quaternion.identity;
+        }
+
         private IEnumerator MeleeSwingRoutine(WeaponItem item, WeaponData data, Camera cam)
         {
-            _isMeleeSwinging = true;
+            _isMeleeSwinging  = true;
             _meleeHitExecuted = false;
 
             float cooldown = Mathf.Max(0.1f, 1f / Mathf.Max(0.1f, data.fireRate));
-            _nextFireTime    = Time.time + cooldown;
+            _nextFireTime  = Time.time + cooldown;
 
             const float totalDuration  = 0.42f;
             const float windupEnd      = 0.08f;
@@ -707,9 +784,10 @@ namespace MobileTacticalFPS.Weapons
                 yield return null;
             }
 
-            _meleePosOffset = Vector3.zero;
-            _meleeRotOffset = Quaternion.identity;
+            _meleePosOffset  = Vector3.zero;
+            _meleeRotOffset  = Quaternion.identity;
             _isMeleeSwinging = false;
+            _meleeRoutine    = null;
         }
 
         private void PerformMeleeHit(WeaponData data, Camera cam)
@@ -782,10 +860,8 @@ namespace MobileTacticalFPS.Weapons
 
             if (!hitAnything)
             {
-                // Whiff feedback — keep every swing feeling alive.
+                // Subtle camera micro-shake on whiff.
                 cameraController?.AddWeaponKickShake(0.008f, 0.05f);
-                if (audio && audio.MineBeepClip)
-                    audio.PlayAt(audio.MineBeepClip, cam.transform.position + cam.transform.forward, 0.35f, 0.0f, 0.0f);
             }
         }
 
@@ -807,16 +883,21 @@ namespace MobileTacticalFPS.Weapons
         {
             if (!go)
                 return false;
+
+            IMissionTarget target = go.GetComponentInParent<IMissionTarget>();
+            if (target != null && target.IsDefeated)
+                return true;
+
             HealthComponent hc = go.GetComponentInParent<HealthComponent>();
             return hc && hc.IsDead;
         }
 
         private void TryShowKillConfirm(GameObject hitGo, bool wasDead)
         {
-            if (wasDead)
+            if (wasDead || !hitGo)
                 return;
-            HealthComponent hc = hitGo ? hitGo.GetComponentInParent<HealthComponent>() : null;
-            if (hc && hc.IsDead)
+
+            if (IsHealthDead(hitGo))
                 GetHud()?.ShowKillConfirm("HEDEF İMHA");
         }
 
@@ -927,8 +1008,8 @@ namespace MobileTacticalFPS.Weapons
                             Shader.Find("Universal Render Pipeline/Unlit") ??
                             Shader.Find("Standard");
             Material mat = new Material(shader);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
-            if (mat.HasProperty("_Color"))     mat.SetColor("_Color",     color);
+            if (mat.HasProperty("_BaseColor"))  mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_Color"))      mat.SetColor("_Color",     color);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
             if (mat.HasProperty("_Metallic"))   mat.SetFloat("_Metallic",   0.35f);
             return mat;
@@ -954,11 +1035,10 @@ namespace MobileTacticalFPS.Weapons
         {
             TargetHitConfirmed?.Invoke(dmg);
 
-            // Kill confirm for rocket splash.
-            if (dmg.Source)
+            // Kill confirm for rocket splash (ignore if Source is the player).
+            if (dmg.Source && !dmg.Source.transform.IsChildOf(transform) && dmg.Source != gameObject)
             {
-                HealthComponent hc = dmg.Source.GetComponentInParent<HealthComponent>();
-                if (hc && hc.IsDead)
+                if (IsHealthDead(dmg.Source))
                     GetHud()?.ShowKillConfirm("HEDEF İMHA");
             }
         }
@@ -1110,8 +1190,8 @@ namespace MobileTacticalFPS.Weapons
             {
                 int needed   = Mathf.Max(0, data.magazineSize - bucket.InMag);
                 int transfer = Mathf.Min(needed, bucket.Reserve);
-                bucket.InMag    += transfer;
-                bucket.Reserve  -= transfer;
+                bucket.InMag   += transfer;
+                bucket.Reserve -= transfer;
             }
 
             MagazineSize              = data.magazineSize;
@@ -1133,6 +1213,7 @@ namespace MobileTacticalFPS.Weapons
                 StopCoroutine(_reloadRoutine);
                 _reloadRoutine = null;
             }
+            CancelMeleeSwing();
         }
 
         private void HandleWeaponChanged(WeaponItem previous, WeaponItem current)
@@ -1211,13 +1292,13 @@ namespace MobileTacticalFPS.Weapons
             GameObject go = new GameObject("BulletTracer");
             go.transform.SetParent(transform, false);
             _tracerLine = go.AddComponent<LineRenderer>();
-            _tracerLine.positionCount   = 2;
-            _tracerLine.startWidth      = tracerWidth;
-            _tracerLine.endWidth        = tracerWidth * 0.4f;
-            _tracerLine.useWorldSpace   = true;
+            _tracerLine.positionCount     = 2;
+            _tracerLine.startWidth        = tracerWidth;
+            _tracerLine.endWidth          = tracerWidth * 0.4f;
+            _tracerLine.useWorldSpace     = true;
             _tracerLine.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            _tracerLine.receiveShadows  = false;
-            _tracerLine.enabled         = false;
+            _tracerLine.receiveShadows    = false;
+            _tracerLine.enabled           = false;
 
             Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
             if (shader)
