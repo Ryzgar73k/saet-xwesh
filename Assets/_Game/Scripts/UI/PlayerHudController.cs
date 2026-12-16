@@ -550,8 +550,8 @@ namespace MobileTacticalFPS.UI
             {
                 int pct = Mathf.RoundToInt(heatNormalized * 100f);
                 ammoText.text = isOverheated
-                    ? $"SOĞUYOR... ({pct}%)"
-                    : $"SINIRSIZ | ISI: {pct}%";
+                    ? $"SOĞUYOR {pct}%"
+                    : $"ISI: {pct}%";
             }
         }
 
