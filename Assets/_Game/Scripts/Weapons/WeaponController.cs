@@ -97,10 +97,15 @@ namespace MobileTacticalFPS.Weapons
         private float _aaNextCacheRefresh;
         private readonly List<Component> _aaCandidateCache = new List<Component>();
 
-        // Profile defaults used when data values are zero.
-        private const float AA_DEFAULT_SLOWDOWN_RADIUS = 7.0f;
-        private const float AA_DEFAULT_MAGNETISM_ANGLE = 4.2f;
-        private const float AA_DEFAULT_STRENGTH        = 0.65f;
+        // Profile defaults used when data values are zero (existing assets keep working).
+        private const float AA_DEFAULT_SLOWDOWN_RADIUS   = 7.0f;
+        private const float AA_DEFAULT_MAGNETISM_ANGLE   = 4.2f;
+        private const float AA_DEFAULT_STRENGTH          = 0.65f;
+        private const float AA_DEFAULT_SLOWDOWN_MULT     = 0.40f;
+        private const float AA_DEFAULT_MAX_ANGULAR_SPEED = 12.0f;
+        private const float AA_DEFAULT_SMOOTH_TIME       = 0.16f;
+        private const float AA_PROJECTILE_SLOWDOWN_LERP  = 0.25f;
+        private const float AA_PROJECTILE_MIN_SLOWDOWN   = 0.85f;
 
         // ══════════════════════════════════════════════════════════════════════════
         // Public properties (all original properties preserved)
@@ -401,12 +406,14 @@ namespace MobileTacticalFPS.Weapons
             // Per-weapon opt-out (WeaponFeelTuner writes this flag).
             AimAssistProfile prof = data.aimAssistProfile;
             if (!prof.enabled)
+            {
+                cameraController?.ClearSoftMagnetism();
                 return;
+            }
 
             // Throttle per-frame work to every 0.06 s.
             if (Time.time < _aaNextScanTime)
                 return;
-            float scanDeltaTime = Mathf.Max(0.001f, Time.time - _aaLastScanTime);
             _aaLastScanTime = Time.time;
             _aaNextScanTime = Time.time + 0.06f;
 
@@ -414,7 +421,17 @@ namespace MobileTacticalFPS.Weapons
 
             float slowdownRadius = prof.slowdownRadius > 0f ? prof.slowdownRadius : AA_DEFAULT_SLOWDOWN_RADIUS;
             float magnetismAngle = prof.magnetismAngle > 0f ? prof.magnetismAngle : AA_DEFAULT_MAGNETISM_ANGLE;
-            float strength       = prof.strength       > 0f ? prof.strength       : AA_DEFAULT_STRENGTH;
+            float strength       = prof.magnetismStrength > 0f ? prof.magnetismStrength : AA_DEFAULT_STRENGTH;
+            float slowdownMult   = prof.slowdownMultiplier > 0f
+                ? Mathf.Clamp(prof.slowdownMultiplier, 0.35f, 0.55f)
+                : AA_DEFAULT_SLOWDOWN_MULT;
+            float maxAngularSpeed = prof.maxAngularSpeed > 0f ? prof.maxAngularSpeed : AA_DEFAULT_MAX_ANGULAR_SPEED;
+            float smoothTime      = prof.magnetismSmoothTime > 0f ? prof.magnetismSmoothTime : AA_DEFAULT_SMOOTH_TIME;
+
+            bool isProjectile = data.archetype == WeaponArchetype.RocketLauncher;
+            // Projectile/rocket weapons: magnetism toward target center is always off so the
+            // player can freely lead moving helicopters/vehicles; only a light slowdown stays.
+            bool allowMagnetism = !isProjectile && !prof.disableMagnetismForProjectiles;
 
             float   bestAngle    = float.MaxValue;
             Vector3 bestAimPoint = Vector3.zero;
@@ -453,25 +470,38 @@ namespace MobileTacticalFPS.Weapons
             }
 
             if (bestAngle == float.MaxValue)
+            {
+                cameraController?.ClearSoftMagnetism();
                 return;
+            }
 
             bool isMovingOrLooking = playerMotor && playerMotor.PlanarSpeed > 0.1f;
             bool isLooking         = _inputSource != null &&
                                      (_inputSource.LookDelta.sqrMagnitude > 0.01f);
+            bool hasActiveInput    = IsAiming || wantsFire || isLooking || isMovingOrLooking;
 
+            // Layer 1: Friction (slowdown). Soft, adjustable, over the whole slowdown cone.
             if (bestAngle <= slowdownRadius)
             {
-                float t = bestAngle / slowdownRadius;
-                cameraController?.SetLookSlowdownMultiplier(Mathf.Lerp(0.48f, 0.85f, t));
+                float t = Mathf.Clamp01(bestAngle / slowdownRadius);
+                float nearMult = isProjectile
+                    ? Mathf.Max(AA_PROJECTILE_MIN_SLOWDOWN, Mathf.Lerp(1f, slowdownMult, AA_PROJECTILE_SLOWDOWN_LERP))
+                    : slowdownMult;
+                cameraController?.SetLookSlowdownMultiplier(Mathf.Lerp(nearMult, 0.9f, t));
             }
 
-            if (bestAngle <= magnetismAngle &&
-                (IsAiming || wantsFire || isMovingOrLooking || isLooking))
+            // Layer 2: Soft magnetism. Hitscan only, only while the player is actively
+            // aiming/moving/firing, SmoothDamp + hard max deg/s inside CameraModeController.
+            if (allowMagnetism && bestAngle <= magnetismAngle && hasActiveInput)
             {
-                float nudgeStrength = strength * (IsAiming ? 1.15f : 0.75f);
-                // Scans run at ~16 Hz, so advance the aim by the time since the previous scan
-                // instead of a single frame delta (otherwise the nudge is ~4x weaker than tuned).
-                cameraController?.NudgeAimToward(bestAimPoint, nudgeStrength, scanDeltaTime);
+                float scaledStrength = strength * (IsAiming ? 1.0f : 0.75f);
+                float scaledMaxSpeed = maxAngularSpeed * Mathf.Clamp01(scaledStrength);
+                cameraController?.SetSoftMagnetismTarget(
+                    bestAimPoint, magnetismAngle, scaledMaxSpeed, smoothTime);
+            }
+            else
+            {
+                cameraController?.ClearSoftMagnetism();
             }
         }
 
@@ -646,8 +676,10 @@ namespace MobileTacticalFPS.Weapons
 
                 AimAssistProfile prof = data.aimAssistProfile;
                 float magnetismAngle  = prof.magnetismAngle > 0f ? prof.magnetismAngle : AA_DEFAULT_MAGNETISM_ANGLE;
+                if (magnetismAngle > 0f && prof.magnetismStrength > 0f)
+                    magnetismAngle = Mathf.Min(magnetismAngle, 2.5f);
 
-                if (prof.enabled)
+                if (prof.enabled && !prof.disableMagnetismForProjectiles)
                 {
                     RaycastHit[] sphereHits = Physics.SphereCastAll(
                         ray, sphereRadius, maxRange, hitMask, QueryTriggerInteraction.Ignore);

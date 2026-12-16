@@ -66,8 +66,22 @@ namespace MobileTacticalFPS.Player
         // ── ADS / slowdown state ───────────────────────────────────────────────────
         private bool   _adsActive;
         private float  _lookSlowdown          = 1f;
+        private float  _targetLookSlowdown    = 1f;
         private float  _slowdownRefreshTimer  = 0f;
         private const  float SlowdownRelaxTime = 0.12f;   // seconds before auto-relax
+        private const  float SlowdownSmoothSpeed = 10f;
+
+        // ── soft magnetism (never writes _yaw/_pitch directly) ─────────────────────
+        private bool   _hasMagnetismTarget;
+        private float  _magnetismTargetYaw;
+        private float  _magnetismTargetPitch;
+        private float  _magnetismMaxAngle;
+        private float  _magnetismMaxAngularSpeed = 12f;
+        private float  _magnetismSmoothTime = 0.16f;
+        private float  _magnetismYawOffset;
+        private float  _magnetismPitchOffset;
+        private float  _magnetismYawVelocity;
+        private float  _magnetismPitchVelocity;
 
         // ── micro-shake (weapon kick) ──────────────────────────────────────────────
         private float _kickIntensity;
@@ -129,9 +143,11 @@ namespace MobileTacticalFPS.Player
             if (_inputSource != null && _inputSource.CameraTogglePressed && cameraPolicy == LevelCameraPolicy.Toggleable)
                 ToggleCameraMode();
 
+            Vector2 lookInput = Vector2.zero;
             if (_inputSource != null)
             {
                 Vector2 look = _inputSource.LookDelta;
+                lookInput = look;
 
                 // ADS precision: scale delta by 0.62 while aiming.
                 float adsScale = _adsActive ? 0.62f : 1.0f;
@@ -139,7 +155,8 @@ namespace MobileTacticalFPS.Player
                 // Slowdown multiplier auto-relaxes if not refreshed this frame.
                 _slowdownRefreshTimer -= Time.deltaTime;
                 if (_slowdownRefreshTimer <= 0f)
-                    _lookSlowdown = Mathf.MoveTowards(_lookSlowdown, 1f, Time.deltaTime * 8f);
+                    _targetLookSlowdown = 1f;
+                _lookSlowdown = Mathf.MoveTowards(_lookSlowdown, _targetLookSlowdown, Time.deltaTime * SlowdownSmoothSpeed);
 
                 float effectiveScale = adsScale * _lookSlowdown;
 
@@ -147,6 +164,7 @@ namespace MobileTacticalFPS.Player
                 _pitch  = Mathf.Clamp(_pitch - look.y * effectiveScale, minPitch, maxPitch);
             }
 
+            UpdateSoftMagnetism(Time.deltaTime, lookInput);
             UpdateEyeHeight(Time.deltaTime);
             UpdateRecoilAndShake(Time.deltaTime);
             ApplyPivotRotation();
@@ -218,6 +236,7 @@ namespace MobileTacticalFPS.Player
 
         public void SetRotation(float yawDegrees, float pitchDegrees)
         {
+            ClearSoftMagnetism();
             _yaw   = yawDegrees;
             _pitch = Mathf.Clamp(pitchDegrees, minPitch, maxPitch);
             ApplyPivotRotation();
@@ -274,15 +293,15 @@ namespace MobileTacticalFPS.Player
         /// </summary>
         public void SetLookSlowdownMultiplier(float multiplier)
         {
-            _lookSlowdown         = Mathf.Clamp(multiplier, 0.35f, 1.0f);
+            _targetLookSlowdown   = Mathf.Clamp(multiplier, 0.35f, 1.0f);
             _slowdownRefreshTimer = SlowdownRelaxTime;
         }
 
         /// <summary>
-        /// Gently nudges yaw/pitch toward <paramref name="worldPoint"/> by at most
-        /// <c>strength * 28 * deltaTime</c> degrees. Never snaps — purely soft sticky tracking.
+        /// Registers a soft magnetism target. The camera itself advances the pull every frame
+        /// with SmoothDamp and a hard max angular speed, never snapping yaw/pitch directly.
         /// </summary>
-        public void NudgeAimToward(Vector3 worldPoint, float strength, float deltaTime)
+        public void SetSoftMagnetismTarget(Vector3 worldPoint, float maxAngleDegrees, float maxAngularSpeed, float smoothTime)
         {
             Camera cam = activeCamera;
             if (!cam)
@@ -293,18 +312,62 @@ namespace MobileTacticalFPS.Player
                 return;
 
             Vector3 dir = toTarget.normalized;
+            _magnetismTargetYaw   = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+            _magnetismTargetPitch = -Mathf.Asin(Mathf.Clamp(dir.y, -1f, 1f)) * Mathf.Rad2Deg;
+            _magnetismMaxAngle    = Mathf.Max(0f, maxAngleDegrees);
+            _magnetismMaxAngularSpeed = Mathf.Max(0.01f, maxAngularSpeed);
+            _magnetismSmoothTime  = Mathf.Max(0.01f, smoothTime);
+            _hasMagnetismTarget   = true;
+        }
 
-            // Desired yaw from world-space direction (horizontal).
-            float desiredYaw   = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
-            // Desired pitch: negative because pitch up = negative in our convention.
-            float desiredPitch = -Mathf.Asin(Mathf.Clamp(dir.y, -1f, 1f)) * Mathf.Rad2Deg;
+        /// <summary>Cancels magnetism immediately (no residual pull or camera fight).</summary>
+        public void ClearSoftMagnetism()
+        {
+            _hasMagnetismTarget      = false;
+            _magnetismYawOffset      = 0f;
+            _magnetismPitchOffset    = 0f;
+            _magnetismYawVelocity    = 0f;
+            _magnetismPitchVelocity  = 0f;
+        }
 
-            float maxStep = strength * 28f * deltaTime;
+        private void UpdateSoftMagnetism(float deltaTime, Vector2 lookInput)
+        {
+            if (!_hasMagnetismTarget)
+                return;
 
-            _yaw   = Mathf.MoveTowardsAngle(_yaw,   desiredYaw,   maxStep);
-            _pitch = Mathf.Clamp(
-                Mathf.MoveTowardsAngle(_pitch, desiredPitch, maxStep),
-                minPitch, maxPitch);
+            float yawDelta   = Mathf.DeltaAngle(_yaw,   _magnetismTargetYaw);
+            float pitchDelta = Mathf.DeltaAngle(_pitch, _magnetismTargetPitch);
+
+            // Player actively turning away from the target: release instantly, no resistance.
+            bool opposingYaw   = Mathf.Abs(lookInput.x) > 0.0001f && lookInput.x * yawDelta < 0f;
+            bool opposingPitch = Mathf.Abs(lookInput.y) > 0.0001f && (-lookInput.y) * pitchDelta < 0f;
+            if (opposingYaw || opposingPitch)
+            {
+                ClearSoftMagnetism();
+                return;
+            }
+
+            float desiredYawOffset = Mathf.Clamp(
+                yawDelta, -_magnetismMaxAngle, _magnetismMaxAngle);
+            float desiredPitchOffset = Mathf.Clamp(
+                pitchDelta, -_magnetismMaxAngle, _magnetismMaxAngle);
+
+            float prevYaw   = _magnetismYawOffset;
+            float prevPitch = _magnetismPitchOffset;
+
+            _magnetismYawOffset = Mathf.SmoothDampAngle(
+                _magnetismYawOffset, desiredYawOffset, ref _magnetismYawVelocity, _magnetismSmoothTime, Mathf.Infinity, deltaTime);
+            _magnetismPitchOffset = Mathf.SmoothDampAngle(
+                _magnetismPitchOffset, desiredPitchOffset, ref _magnetismPitchVelocity, _magnetismSmoothTime, Mathf.Infinity, deltaTime);
+
+            // Hard angular speed clamp (degrees per second).
+            float maxStep = _magnetismMaxAngularSpeed * deltaTime;
+            _magnetismYawOffset = prevYaw + Mathf.Clamp(_magnetismYawOffset - prevYaw, -maxStep, maxStep);
+            _magnetismPitchOffset = prevPitch + Mathf.Clamp(_magnetismPitchOffset - prevPitch, -maxStep, maxStep);
+
+            // Keep the assist offset itself within the configured cone.
+            _magnetismYawOffset = Mathf.Clamp(_magnetismYawOffset, -_magnetismMaxAngle, _magnetismMaxAngle);
+            _magnetismPitchOffset = Mathf.Clamp(_magnetismPitchOffset, -_magnetismMaxAngle, _magnetismMaxAngle);
         }
 
         /// <summary>
@@ -403,8 +466,8 @@ namespace MobileTacticalFPS.Player
 
         private void ApplyPivotRotation()
         {
-            float effectiveYaw   = _yaw   + _currentRecoil.y;
-            float effectivePitch = Mathf.Clamp(_pitch - _currentRecoil.x, -85f, 85f);
+            float effectiveYaw   = _yaw   + _magnetismYawOffset + _currentRecoil.y;
+            float effectivePitch = Mathf.Clamp(_pitch + _magnetismPitchOffset - _currentRecoil.x, -85f, 85f);
 
             transform.rotation = Quaternion.Euler(0f, effectiveYaw, 0f);
             if (cameraPivot)

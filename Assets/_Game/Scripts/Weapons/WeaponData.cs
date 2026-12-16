@@ -1,6 +1,7 @@
 using System;
 using FpsGame.Weapons;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 namespace MobileTacticalFPS.Weapons
 {
@@ -23,9 +24,21 @@ namespace MobileTacticalFPS.Weapons
     public struct AimAssistProfile
     {
         public bool enabled;
+        [Tooltip("Soft magnetism'in devreye girdiği maksimum açı (derece).")]
         [Range(0f, 15f)] public float magnetismAngle;
+        [Tooltip("Friction (yavaşlatma) etki yarıçapı (derece).")]
         [Range(0f, 10f)] public float slowdownRadius;
-        [Range(0f, 1f)] public float strength;
+        [Tooltip("Friction hedefe en yakınken hassasiyet çarpanı. 0 girilirse 0.40 kullanılır.")]
+        [Range(0f, 1f)] public float slowdownMultiplier;
+        [Tooltip("Soft magnetism çekiş gücü (0..1). 0 girilirse varsayılan kullanılır.")]
+        [FormerlySerializedAs("strength")]
+        [Range(0f, 1f)] public float magnetismStrength;
+        [Tooltip("Magnetismin izin verilen maksimum açısal hızı (derece/sn). 0 girilirse 12 kullanılır.")]
+        [Range(0f, 90f)] public float maxAngularSpeed;
+        [Tooltip("SmoothDamp yumuşatma süresi (sn). 0 girilirse 0.16 kullanılır.")]
+        [Range(0f, 1f)] public float magnetismSmoothTime;
+        [Tooltip("Açıkken projectile/roket silahlarında hedefe çekiş tamamen kapanır; sadece hafif yavaşlatma kalır.")]
+        public bool disableMagnetismForProjectiles;
     }
 
     [CreateAssetMenu(fileName = "WeaponData", menuName = "MobileTacticalFPS/Weapon Data")]

@@ -150,18 +150,17 @@ namespace MobileTacticalFPS.Editor
                 current.enabled       != enabled       ||
                 !Mathf.Approximately(current.magnetismAngle,  magnetismAngle)  ||
                 !Mathf.Approximately(current.slowdownRadius,  slowdownRadius)  ||
-                !Mathf.Approximately(current.strength,        strength);
+                !Mathf.Approximately(current.magnetismStrength, strength);
 
             if (!changed)
                 return false;
 
-            data.aimAssistProfile = new AimAssistProfile
-            {
-                enabled       = enabled,
-                magnetismAngle = magnetismAngle,
-                slowdownRadius = slowdownRadius,
-                strength       = strength
-            };
+            AimAssistProfile updated = current;
+            updated.enabled          = enabled;
+            updated.magnetismAngle   = magnetismAngle;
+            updated.slowdownRadius   = slowdownRadius;
+            updated.magnetismStrength = strength;
+            data.aimAssistProfile = updated;
             return true;
         }
     }
