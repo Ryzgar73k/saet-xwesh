@@ -17,7 +17,7 @@ MonoBehaviour:
   category: 2
   archetype: 0
   fireMode: 1
-  fireRate: 10
+  fireRate: 9.5
   damage: 30
   range: 180
   magazineSize: 30
@@ -30,14 +30,14 @@ MonoBehaviour:
   explosionDamage: 120
   explosionForce: 12
   explosionUpwardImpulse: 11
-  recoilKick: {x: 1.25, y: 0.45}
+  recoilKick: {x: 0.85, y: 0.28}
   viewmodelRecoilBack: 0.045
   viewmodelRecoilUp: 2.5
   adsPositionOffset: {x: 0, y: -0.055, z: 0.38}
-  adsFov: 52
-  adsSpeed: 14
+  adsFov: 54
+  adsSpeed: 15
   aimAssistProfile:
-    enabled: 0
-    magnetismAngle: 0
-    slowdownRadius: 0
-    strength: 0
+    enabled: 1
+    magnetismAngle: 4.5
+    slowdownRadius: 7.5
+    strength: 0.68

@@ -30,14 +30,14 @@ MonoBehaviour:
   explosionDamage: 120
   explosionForce: 12
   explosionUpwardImpulse: 11
-  recoilKick: {x: 1.75, y: 0.3}
+  recoilKick: {x: 1, y: 0.3}
   viewmodelRecoilBack: 0.055
   viewmodelRecoilUp: 4
   adsPositionOffset: {x: 0, y: -0.04, z: 0.32}
   adsFov: 58
   adsSpeed: 14
   aimAssistProfile:
-    enabled: 0
-    magnetismAngle: 0
-    slowdownRadius: 0
-    strength: 0
+    enabled: 1
+    magnetismAngle: 4.5
+    slowdownRadius: 7.5
+    strength: 0.65

@@ -47,6 +47,7 @@ namespace MobileTacticalFPS.Player
         [SerializeField, Min(1f)] private float recoilSnappiness = 18f;
         [SerializeField, Min(1f)] private float recoilReturnSpeed = 10f;
 
+        // ── private state ──────────────────────────────────────────────────────────
         private IPlayerInputSource _inputSource;
         private float _yaw;
         private float _pitch;
@@ -62,16 +63,32 @@ namespace MobileTacticalFPS.Player
         private float _currentTpsDistance;
         private Transform _externalMount;
 
-        public CameraViewMode CurrentMode { get; private set; }
-        public LevelCameraPolicy Policy => cameraPolicy;
-        public Camera ActiveCamera => activeCamera;
-        public Transform CameraPivot => cameraPivot;
-        public Transform WeaponHolder => weaponHolder;
-        public float Yaw => _yaw;
-        public float Pitch => _pitch;
-        public bool IsExternallyControlled => _externalMount != null;
+        // ── ADS / slowdown state ───────────────────────────────────────────────────
+        private bool   _adsActive;
+        private float  _lookSlowdown          = 1f;
+        private float  _slowdownRefreshTimer  = 0f;
+        private const  float SlowdownRelaxTime = 0.12f;   // seconds before auto-relax
+
+        // ── micro-shake (weapon kick) ──────────────────────────────────────────────
+        private float _kickIntensity;
+        private float _kickTimer;
+        private float _kickDuration;
+
+        // ── public read-only state ─────────────────────────────────────────────────
+        public CameraViewMode CurrentMode        { get; private set; }
+        public LevelCameraPolicy Policy          => cameraPolicy;
+        public Camera ActiveCamera               => activeCamera;
+        public Transform CameraPivot             => cameraPivot;
+        public Transform WeaponHolder            => weaponHolder;
+        public float Yaw                         => _yaw;
+        public float Pitch                       => _pitch;
+        public bool IsExternallyControlled       => _externalMount != null;
 
         public event Action<CameraViewMode> CameraModeChanged;
+
+        // ══════════════════════════════════════════════════════════════════════════
+        // Unity lifecycle
+        // ══════════════════════════════════════════════════════════════════════════
 
         private void Awake()
         {
@@ -88,10 +105,10 @@ namespace MobileTacticalFPS.Player
 
             ResolveInputSource();
 
-            _yaw = transform.eulerAngles.y;
+            _yaw   = transform.eulerAngles.y;
             _pitch = 0f;
-            _currentEyeHeight = standingEyeHeight;
-            _currentTpsDistance = tpsShoulderOffset.magnitude;
+            _currentEyeHeight    = standingEyeHeight;
+            _currentTpsDistance  = tpsShoulderOffset.magnitude;
 
             CameraViewMode initial = ResolveModeForPolicy(startingMode);
             ApplyMode(initial, forceNotify: true);
@@ -110,15 +127,24 @@ namespace MobileTacticalFPS.Player
             }
 
             if (_inputSource != null && _inputSource.CameraTogglePressed && cameraPolicy == LevelCameraPolicy.Toggleable)
-            {
                 ToggleCameraMode();
-            }
 
             if (_inputSource != null)
             {
                 Vector2 look = _inputSource.LookDelta;
-                _yaw += look.x;
-                _pitch = Mathf.Clamp(_pitch - look.y, minPitch, maxPitch);
+
+                // ADS precision: scale delta by 0.62 while aiming.
+                float adsScale = _adsActive ? 0.62f : 1.0f;
+
+                // Slowdown multiplier auto-relaxes if not refreshed this frame.
+                _slowdownRefreshTimer -= Time.deltaTime;
+                if (_slowdownRefreshTimer <= 0f)
+                    _lookSlowdown = Mathf.MoveTowards(_lookSlowdown, 1f, Time.deltaTime * 8f);
+
+                float effectiveScale = adsScale * _lookSlowdown;
+
+                _yaw   += look.x * effectiveScale;
+                _pitch  = Mathf.Clamp(_pitch - look.y * effectiveScale, minPitch, maxPitch);
             }
 
             UpdateEyeHeight(Time.deltaTime);
@@ -138,6 +164,10 @@ namespace MobileTacticalFPS.Player
                 _externalMount.position + shakeOffset,
                 _externalMount.rotation);
         }
+
+        // ══════════════════════════════════════════════════════════════════════════
+        // Existing public API (preserved exactly)
+        // ══════════════════════════════════════════════════════════════════════════
 
         public void SetExternalMount(Transform mount, float fovOverride = -1f)
         {
@@ -188,7 +218,7 @@ namespace MobileTacticalFPS.Player
 
         public void SetRotation(float yawDegrees, float pitchDegrees)
         {
-            _yaw = yawDegrees;
+            _yaw   = yawDegrees;
             _pitch = Mathf.Clamp(pitchDegrees, minPitch, maxPitch);
             ApplyPivotRotation();
         }
@@ -221,9 +251,79 @@ namespace MobileTacticalFPS.Player
                 return;
 
             _shakeIntensity = Mathf.Max(_shakeIntensity, intensity);
-            _shakeDuration = Mathf.Max(0.01f, duration);
-            _shakeTimer = _shakeDuration;
+            _shakeDuration  = Mathf.Max(0.01f, duration);
+            _shakeTimer     = _shakeDuration;
         }
+
+        // ══════════════════════════════════════════════════════════════════════════
+        // New COD-style public API
+        // ══════════════════════════════════════════════════════════════════════════
+
+        /// <summary>
+        /// Smoothly scales manual look delta by 0.62 while aiming down sights,
+        /// providing precision control identical to COD Mobile ADS feel.
+        /// </summary>
+        public void SetAdsActive(bool isAiming)
+        {
+            _adsActive = isAiming;
+        }
+
+        /// <summary>
+        /// Sets a temporary look slowdown multiplier (clamped to [0.35, 1.0]).
+        /// Automatically relaxes back to 1.0 if not refreshed each frame.
+        /// </summary>
+        public void SetLookSlowdownMultiplier(float multiplier)
+        {
+            _lookSlowdown         = Mathf.Clamp(multiplier, 0.35f, 1.0f);
+            _slowdownRefreshTimer = SlowdownRelaxTime;
+        }
+
+        /// <summary>
+        /// Gently nudges yaw/pitch toward <paramref name="worldPoint"/> by at most
+        /// <c>strength * 28 * deltaTime</c> degrees. Never snaps — purely soft sticky tracking.
+        /// </summary>
+        public void NudgeAimToward(Vector3 worldPoint, float strength, float deltaTime)
+        {
+            Camera cam = activeCamera;
+            if (!cam)
+                return;
+
+            Vector3 toTarget = worldPoint - cam.transform.position;
+            if (toTarget.sqrMagnitude < 0.0001f)
+                return;
+
+            Vector3 dir = toTarget.normalized;
+
+            // Desired yaw from world-space direction (horizontal).
+            float desiredYaw   = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+            // Desired pitch: negative because pitch up = negative in our convention.
+            float desiredPitch = -Mathf.Asin(Mathf.Clamp(dir.y, -1f, 1f)) * Mathf.Rad2Deg;
+
+            float maxStep = strength * 28f * deltaTime;
+
+            _yaw   = Mathf.MoveTowardsAngle(_yaw,   desiredYaw,   maxStep);
+            _pitch = Mathf.Clamp(
+                Mathf.MoveTowardsAngle(_pitch, desiredPitch, maxStep),
+                minPitch, maxPitch);
+        }
+
+        /// <summary>
+        /// Triggers a lightweight micro-shake on the camera — used for weapon fire and melee impact.
+        /// Stacks additively with existing explosion shake.
+        /// </summary>
+        public void AddWeaponKickShake(float intensity, float duration)
+        {
+            if (intensity <= 0f || duration <= 0f)
+                return;
+
+            _kickIntensity = Mathf.Max(_kickIntensity, intensity);
+            _kickDuration  = Mathf.Max(0.01f, duration);
+            _kickTimer     = _kickDuration;
+        }
+
+        // ══════════════════════════════════════════════════════════════════════════
+        // Private helpers
+        // ══════════════════════════════════════════════════════════════════════════
 
         private void ResolveInputSource()
         {
@@ -242,7 +342,7 @@ namespace MobileTacticalFPS.Player
             {
                 LevelCameraPolicy.FPSOnly => CameraViewMode.FirstPerson,
                 LevelCameraPolicy.TPSOnly => CameraViewMode.ThirdPerson,
-                _ => requested
+                _                         => requested
             };
         }
 
@@ -272,9 +372,9 @@ namespace MobileTacticalFPS.Player
             if (!cameraPivot)
                 return;
 
-            bool crouching = playerMotor && playerMotor.IsCrouching;
+            bool  crouching   = playerMotor && playerMotor.IsCrouching;
             float targetHeight = crouching ? crouchEyeHeight : standingEyeHeight;
-            _currentEyeHeight = Mathf.Lerp(_currentEyeHeight, targetHeight, 1f - Mathf.Exp(-eyeHeightLerpSpeed * deltaTime));
+            _currentEyeHeight  = Mathf.Lerp(_currentEyeHeight, targetHeight, 1f - Mathf.Exp(-eyeHeightLerpSpeed * deltaTime));
 
             Vector3 lp = cameraPivot.localPosition;
             lp.y = _currentEyeHeight;
@@ -283,7 +383,7 @@ namespace MobileTacticalFPS.Player
 
         private void UpdateRecoilAndShake(float deltaTime)
         {
-            _targetRecoil = Vector2.Lerp(_targetRecoil, Vector2.zero, 1f - Mathf.Exp(-recoilReturnSpeed * deltaTime));
+            _targetRecoil  = Vector2.Lerp(_targetRecoil,  Vector2.zero, 1f - Mathf.Exp(-recoilReturnSpeed  * deltaTime));
             _currentRecoil = Vector2.Lerp(_currentRecoil, _targetRecoil, 1f - Mathf.Exp(-recoilSnappiness * deltaTime));
 
             if (_shakeTimer > 0f)
@@ -292,11 +392,18 @@ namespace MobileTacticalFPS.Player
                 if (_shakeTimer <= 0f)
                     _shakeIntensity = 0f;
             }
+
+            if (_kickTimer > 0f)
+            {
+                _kickTimer = Mathf.Max(0f, _kickTimer - deltaTime);
+                if (_kickTimer <= 0f)
+                    _kickIntensity = 0f;
+            }
         }
 
         private void ApplyPivotRotation()
         {
-            float effectiveYaw = _yaw + _currentRecoil.y;
+            float effectiveYaw   = _yaw   + _currentRecoil.y;
             float effectivePitch = Mathf.Clamp(_pitch - _currentRecoil.x, -85f, 85f);
 
             transform.rotation = Quaternion.Euler(0f, effectiveYaw, 0f);
@@ -306,13 +413,21 @@ namespace MobileTacticalFPS.Player
 
         private Vector3 ComputeShakeOffset()
         {
+            Vector3 offset = Vector3.zero;
+
             if (_shakeTimer > 0f && _shakeDuration > 0f)
             {
                 float decay = _shakeTimer / _shakeDuration;
-                return UnityEngine.Random.insideUnitSphere * (_shakeIntensity * decay);
+                offset += UnityEngine.Random.insideUnitSphere * (_shakeIntensity * decay);
             }
 
-            return Vector3.zero;
+            if (_kickTimer > 0f && _kickDuration > 0f)
+            {
+                float decay = _kickTimer / _kickDuration;
+                offset += UnityEngine.Random.insideUnitSphere * (_kickIntensity * decay);
+            }
+
+            return offset;
         }
 
         private void UpdateCameraPose(float deltaTime)
@@ -332,8 +447,8 @@ namespace MobileTacticalFPS.Player
             // Third-person orbit with SphereCast obstacle pull-in.
             Vector3 pivotWorld = cameraPivot.position;
             Vector3 desiredLocal = tpsShoulderOffset;
-            float maxDist = desiredLocal.magnitude;
-            Vector3 worldDir = cameraPivot.TransformDirection(desiredLocal.normalized);
+            float   maxDist      = desiredLocal.magnitude;
+            Vector3 worldDir     = cameraPivot.TransformDirection(desiredLocal.normalized);
 
             float hitDist = maxDist;
             RaycastHit[] hits = Physics.SphereCastAll(

@@ -17,9 +17,9 @@ MonoBehaviour:
   category: 0
   archetype: 3
   fireMode: 0
-  fireRate: 2
-  damage: 35
-  range: 2.5
+  fireRate: 2.2
+  damage: 50
+  range: 2.8
   magazineSize: 1
   infiniteReserve: 1
   startingReserveAmmo: 0

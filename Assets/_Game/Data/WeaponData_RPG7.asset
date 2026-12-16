@@ -24,20 +24,20 @@ MonoBehaviour:
   infiniteReserve: 0
   startingReserveAmmo: 5
   reloadDuration: 1.9
-  projectileSpeed: 60
-  projectileGravityDrop: 1
+  projectileSpeed: 54
+  projectileGravityDrop: 1.4
   explosionRadius: 9
   explosionDamage: 120
   explosionForce: 12
   explosionUpwardImpulse: 11
-  recoilKick: {x: 3.8, y: 0.5}
+  recoilKick: {x: 2.6, y: 0.5}
   viewmodelRecoilBack: 0.09
   viewmodelRecoilUp: 5
   adsPositionOffset: {x: 0.04, y: -0.06, z: 0.44}
-  adsFov: 54
-  adsSpeed: 14
+  adsFov: 46
+  adsSpeed: 12
   aimAssistProfile:
-    enabled: 0
-    magnetismAngle: 0
-    slowdownRadius: 0
-    strength: 0
+    enabled: 1
+    magnetismAngle: 5
+    slowdownRadius: 8
+    strength: 0.55
