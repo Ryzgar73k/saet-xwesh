@@ -21,7 +21,8 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Min(1f)] private float reAlertInterval = 8f;
 
         [Header("Tactical Slot Pacing & Stealth")]
-        [SerializeField, Range(1, 8)] private int maxSimultaneousAttackers = 4;
+        [Tooltip("Aynı anda aktif ateş edebilecek azami bot sayısı (saldırı token'ı). Diğerleri siper değiştirir / yan açıya ilerler.")]
+        [SerializeField, Range(1, 8)] private int maxSimultaneousAttackers = 3;
         [SerializeField] private bool stealthEncounterMode = false;
         [SerializeField, Min(0.2f)] private float slotRefreshInterval = 0.55f;
         [SerializeField, Min(10f)] private float activeEngagementRadius = 75f;

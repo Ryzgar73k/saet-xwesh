@@ -1,4 +1,6 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Gameplay;
@@ -8,6 +10,15 @@ using UnityEngine;
 
 namespace MobileTacticalFPS.Mission
 {
+    public enum HangarRaidPhase
+    {
+        None = 0,
+        ExteriorClearance = 1,
+        InfiltrationCapture = 2,
+        CounterAttackDefense = 3,
+        Completed = 4
+    }
+
     /// <summary>
     /// Capture zone for hangar/warehouse securing objectives.
     /// Implements IMissionTarget for integration with MissionManager.
@@ -21,6 +32,15 @@ namespace MobileTacticalFPS.Mission
         [SerializeField, Min(1f)] private float captureDuration = 5.0f;
         [SerializeField] private bool requireNearbyGuardsCleared = true;
         [SerializeField, Min(5f)] private float guardClearRadius = 24f;
+
+        [Header("Three-Phase Taktiksel Görev (Level 08)")]
+        [SerializeField] private bool useThreePhaseRaid = false;
+        [Tooltip("Bu yarıçap dışındaki ilk nöbetçiler Aşama 1 'Çevre Temizliği' hedefleridir.")]
+        [SerializeField, Min(3f)] private float hangarInteriorRadius = 13f;
+        [SerializeField] private GameObject reinforcementPrefab;
+        [SerializeField] private Transform reinforcementEntranceA;
+        [SerializeField] private Transform reinforcementEntranceB;
+        [SerializeField, Min(0.5f)] private float reinforcementSpawnSpread = 2.2f;
 
         [Header("Visual Feedback")]
         [SerializeField] private Color captureColorEmerald = new Color(0.18f, 0.95f, 0.45f, 1f);
@@ -39,12 +59,26 @@ namespace MobileTacticalFPS.Mission
         private Material _ringMaterial;
         private EnemySoldierAI[] _cachedGuards;
 
+        private readonly List<EnemySoldierAI> _exteriorGuards = new List<EnemySoldierAI>();
+        private readonly List<EnemySoldierAI> _interiorGuards = new List<EnemySoldierAI>();
+        private readonly List<EnemySoldierAI> _waveGuards = new List<EnemySoldierAI>();
+        private MissionManager _missionManager;
+        private int _pendingWaveSpawns;
+        private int _totalWaveGuards;
+        private bool _captureNoticeShown;
+        private float _lastHudRefreshTime = -1f;
+
         public string TargetDisplayName => targetDisplayName;
         public bool IsDefeated { get; private set; }
         public bool HasEscaped => false;
         public bool IsCapturing => _isCapturing;
         public float CaptureProgress => _progress;
         public string CaptureStatusText { get; private set; }
+        public HangarRaidPhase RaidPhase { get; private set; } = HangarRaidPhase.None;
+        public bool UseThreePhaseRaid => useThreePhaseRaid;
+        public int ExteriorGuardsRemaining { get; private set; }
+        public int InteriorGuardsRemaining { get; private set; }
+        public int WaveGuardsRemaining { get; private set; }
 
         public event Action<IMissionTarget> TargetDefeated;
 #pragma warning disable CS0067
@@ -66,7 +100,52 @@ namespace MobileTacticalFPS.Mission
             _playerMotor = FindAnyObjectByType<PlayerMotor>();
             _missionHud = FindAnyObjectByType<MissionHudController>();
             _playerHud = FindAnyObjectByType<PlayerHudController>();
+            _missionManager = FindAnyObjectByType<MissionManager>();
             _cachedGuards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
+
+            if (useThreePhaseRaid)
+            {
+                if (_missionManager)
+                    captureDuration = Mathf.Max(1f, _missionManager.HangarCaptureDuration);
+                InitializeThreePhaseRaid();
+            }
+        }
+
+        private void InitializeThreePhaseRaid()
+        {
+            _exteriorGuards.Clear();
+            _interiorGuards.Clear();
+            _waveGuards.Clear();
+
+            Vector3 center = transform.position;
+            foreach (EnemySoldierAI guard in _cachedGuards)
+            {
+                if (!guard)
+                    continue;
+                Vector3 delta = guard.transform.position - center;
+                delta.y = 0f;
+                if (delta.magnitude > hangarInteriorRadius)
+                    _exteriorGuards.Add(guard);
+                else
+                    _interiorGuards.Add(guard);
+            }
+
+            ExteriorGuardsRemaining = _exteriorGuards.Count;
+            InteriorGuardsRemaining = _interiorGuards.Count;
+            WaveGuardsRemaining = 0;
+            _pendingWaveSpawns = 0;
+            _totalWaveGuards = 0;
+
+            if (_exteriorGuards.Count > 0)
+            {
+                RaidPhase = HangarRaidPhase.ExteriorClearance;
+            }
+            else
+            {
+                RaidPhase = HangarRaidPhase.InfiltrationCapture;
+            }
+
+            PublishObjectiveHud(true);
         }
 
         private void OnDestroy()
@@ -142,6 +221,12 @@ namespace MobileTacticalFPS.Mission
 
             if (!_playerMotor)
                 return;
+
+            if (useThreePhaseRaid)
+            {
+                UpdateThreePhaseRaid();
+                return;
+            }
 
             // A dead player can never capture the hangar: stop progress and hide the bar.
             HealthComponent playerHealth = _playerMotor.GetComponent<HealthComponent>();
@@ -231,6 +316,285 @@ namespace MobileTacticalFPS.Mission
             }
         }
 
+        // ── Three-phase hangar raid ───────────────────────────────────────────
+
+        private void UpdateThreePhaseRaid()
+        {
+            if (RaidPhase == HangarRaidPhase.None || RaidPhase == HangarRaidPhase.Completed)
+                return;
+
+            if (_missionManager == null)
+                _missionManager = FindAnyObjectByType<MissionManager>();
+
+            if (_missionManager && _missionManager.State != MissionState.InProgress)
+            {
+                if (_isCapturing)
+                    _isCapturing = false;
+                if (_missionHud)
+                    _missionHud.SetCaptureProgress(false, 0f, string.Empty);
+                return;
+            }
+
+            HealthComponent playerHealth = _playerMotor.GetComponent<HealthComponent>();
+            if (playerHealth && playerHealth.IsDead)
+            {
+                _isCapturing = false;
+                if (_missionHud)
+                    _missionHud.SetCaptureProgress(false, 0f, string.Empty);
+                return;
+            }
+
+            switch (RaidPhase)
+            {
+                case HangarRaidPhase.ExteriorClearance:
+                    UpdateExteriorClearance();
+                    break;
+                case HangarRaidPhase.InfiltrationCapture:
+                    UpdateInfiltrationCapture();
+                    break;
+                case HangarRaidPhase.CounterAttackDefense:
+                    UpdateCounterAttackDefense();
+                    break;
+            }
+        }
+
+        private static int CountAlive(List<EnemySoldierAI> guards)
+        {
+            int alive = 0;
+            for (int i = 0; i < guards.Count; i++)
+                if (guards[i] && !guards[i].IsDefeated)
+                    alive++;
+            return alive;
+        }
+
+        private void UpdateExteriorClearance()
+        {
+            ExteriorGuardsRemaining = CountAlive(_exteriorGuards);
+            InteriorGuardsRemaining = CountAlive(_interiorGuards);
+
+            if (ExteriorGuardsRemaining <= 0)
+            {
+                RaidPhase = HangarRaidPhase.InfiltrationCapture;
+                _progress = 0f;
+                _isCapturing = false;
+                if (_playerHud)
+                    _playerHud.ShowKillConfirm("AŞAMA 2: HANGARA SIZ!");
+                if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)
+                    AudioManager.Instance.PlayUi(AudioManager.Instance.MineBeepClip, 0.7f);
+                PublishObjectiveHud(true);
+                return;
+            }
+
+            _isCapturing = false;
+            PublishObjectiveHud(false);
+        }
+
+        private void UpdateInfiltrationCapture()
+        {
+            InteriorGuardsRemaining = CountAlive(_interiorGuards);
+            Vector3 playerPos = _playerMotor.transform.position;
+            Vector3 center = transform.position;
+            Vector2 a = new Vector2(playerPos.x - center.x, playerPos.z - center.z);
+            bool playerInside = a.magnitude <= captureRadius;
+
+            if (InteriorGuardsRemaining > 0)
+            {
+                _isCapturing = false;
+                _progress = Mathf.Max(0f, _progress - Time.deltaTime * 0.25f);
+                UpdateRingVisualColor(captureColorRed);
+                string label = playerInside
+                    ? $"HANGAR İÇİNDEKİ BİRLİKLER ({InteriorGuardsRemaining})"
+                    : $"HANGARA GİRİŞ YOK — İÇERİDE {InteriorGuardsRemaining} BİRLİK";
+                if (_missionHud)
+                    _missionHud.SetCaptureProgress(true, Mathf.Clamp01(_progress), label);
+                PublishObjectiveHud(false);
+                return;
+            }
+
+            if (playerInside)
+            {
+                _isCapturing = true;
+                _progress = Mathf.Clamp01(_progress + Time.deltaTime / Mathf.Max(1f, captureDuration));
+                UpdateRingVisualColor(captureColorEmerald);
+                int pct = Mathf.RoundToInt(_progress * 100f);
+                string label = $"HANGAR ELE GEÇİRİLİYOR %{pct}";
+                CaptureStatusText = label;
+                if (_missionHud)
+                    _missionHud.SetCaptureProgress(true, _progress, label);
+                PublishObjectiveHud(false);
+
+                if (_progress >= 1f)
+                    BeginCounterAttack();
+            }
+            else
+            {
+                _isCapturing = false;
+                if (_progress > 0f)
+                {
+                    _progress = Mathf.Max(0f, _progress - Time.deltaTime * 0.25f);
+                    if (_missionHud)
+                        _missionHud.SetCaptureProgress(true, _progress, "BÖLGEDEN AYRILDINIZ — ELE GEÇİRME DURDU");
+                }
+                else if (_missionHud)
+                {
+                    _missionHud.SetCaptureProgress(true, 0f, "HANGAR KONTROL NOKTASINA GİRİN");
+                }
+                UpdateRingVisualColor(captureColorCyan);
+                PublishObjectiveHud(false);
+            }
+        }
+
+        private void UpdateCounterAttackDefense()
+        {
+            WaveGuardsRemaining = CountAlive(_waveGuards);
+            int remainingTotal = WaveGuardsRemaining + _pendingWaveSpawns;
+
+            if (remainingTotal <= 0 && _totalWaveGuards > 0)
+            {
+                CompleteCapture();
+                return;
+            }
+
+            float defeatedRatio = _totalWaveGuards > 0
+                ? Mathf.Clamp01(1f - (float)remainingTotal / _totalWaveGuards)
+                : 0f;
+            string label = _pendingWaveSpawns > 0
+                ? $"KARŞI SALDIRI — TAKVİYE GELİYOR (KALAN: {remainingTotal})"
+                : $"KARŞI SALDIRI — PÜSKÜRT (KALAN: {remainingTotal})";
+            CaptureStatusText = label;
+            if (_missionHud)
+                _missionHud.SetCaptureProgress(true, defeatedRatio, label);
+            UpdateRingVisualColor(captureColorAmber);
+            PublishObjectiveHud(false);
+        }
+
+        private void BeginCounterAttack()
+        {
+            RaidPhase = HangarRaidPhase.CounterAttackDefense;
+            _isCapturing = false;
+            CaptureStatusText = string.Empty;
+            _progress = 1f;
+
+            MatchManagerSafe(out int waveSize, out float firstDelay, out float secondDelay, out float stagger);
+            _totalWaveGuards = waveSize * 2;
+            _pendingWaveSpawns = _totalWaveGuards;
+            _waveGuards.Clear();
+
+            if (_playerHud)
+                _playerHud.ShowKillConfirm("AŞAMA 3: KARŞI SALDIRI!");
+            if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)
+                AudioManager.Instance.PlayUi(AudioManager.Instance.MineBeepClip, 0.9f);
+
+            StartCoroutine(SpawnWaveAfterDelay(reinforcementEntranceA, firstDelay, waveSize, stagger, "A"));
+            StartCoroutine(SpawnWaveAfterDelay(reinforcementEntranceB, secondDelay, waveSize, stagger, "B"));
+            PublishObjectiveHud(true);
+        }
+
+        private void MatchManagerSafe(out int waveSize, out float firstDelay, out float secondDelay, out float spawnStagger)
+        {
+            if (_missionManager == null)
+                _missionManager = FindAnyObjectByType<MissionManager>();
+
+            if (_missionManager != null)
+            {
+                waveSize = Mathf.Max(1, _missionManager.CounterAttackWaveSize);
+                firstDelay = Mathf.Max(0f, _missionManager.CounterAttackFirstDelay);
+                secondDelay = Mathf.Max(firstDelay, _missionManager.CounterAttackSecondDelay);
+                spawnStagger = Mathf.Max(0f, _missionManager.CounterAttackSpawnStagger);
+                return;
+            }
+
+            waveSize = 2;
+            firstDelay = 2.5f;
+            secondDelay = 9f;
+            spawnStagger = 0.9f;
+        }
+
+        private IEnumerator SpawnWaveAfterDelay(Transform entrance, float delay, int count, float stagger, string waveTag)
+        {
+            yield return new WaitForSeconds(delay);
+
+            Vector3 fallback = transform.position + Vector3.back * (captureRadius + 2f);
+            Vector3 basePos = entrance ? entrance.position : fallback;
+
+            for (int i = 0; i < count; i++)
+            {
+                SpawnReinforcement(basePos, waveTag + "_" + (i + 1));
+                if (i < count - 1 && stagger > 0f)
+                    yield return new WaitForSeconds(stagger);
+            }
+        }
+
+        private void SpawnReinforcement(Vector3 basePos, string label)
+        {
+            _pendingWaveSpawns = Mathf.Max(0, _pendingWaveSpawns - 1);
+            if (!reinforcementPrefab)
+                return;
+
+            Vector2 circle = UnityEngine.Random.insideUnitCircle * reinforcementSpawnSpread;
+            Vector3 desired = basePos + new Vector3(circle.x, 0f, circle.y);
+            if (UnityEngine.AI.NavMesh.SamplePosition(desired, out UnityEngine.AI.NavMeshHit hit, 4f, UnityEngine.AI.NavMesh.AllAreas))
+                desired = hit.position;
+            desired.y = basePos.y;
+
+            Vector3 threat = _playerMotor ? _playerMotor.transform.position : transform.position;
+            Vector3 look = threat - desired;
+            look.y = 0f;
+            Quaternion rot = look.sqrMagnitude > 0.01f ? Quaternion.LookRotation(look.normalized, Vector3.up) : Quaternion.identity;
+
+            GameObject go = Instantiate(reinforcementPrefab, desired, rot);
+            go.name = "HangarReinforcement_" + label;
+            EnemySoldierAI ai = go.GetComponent<EnemySoldierAI>();
+            if (ai)
+            {
+                ai.ActivateAsReinforcement(threat);
+                _waveGuards.Add(ai);
+            }
+        }
+
+        private void PublishObjectiveHud(bool immediate)
+        {
+            if (!_missionHud)
+                _missionHud = FindAnyObjectByType<MissionHudController>();
+            if (!_missionHud)
+                return;
+
+            if (!immediate && Time.time - _lastHudRefreshTime < 0.12f)
+                return;
+            _lastHudRefreshTime = Time.time;
+
+            switch (RaidPhase)
+            {
+                case HangarRaidPhase.ExteriorClearance:
+                {
+                    int total = Mathf.Max(1, _exteriorGuards.Count);
+                    int remaining = CountAlive(_exteriorGuards);
+                    float p = 1f - (float)remaining / total;
+                    _missionHud.SetObjectivePhase($"AŞAMA 1/3: ÇEVRE TEMİZLİĞİ  ({remaining} NÖBETÇİ)", p);
+                    break;
+                }
+                case HangarRaidPhase.InfiltrationCapture:
+                    _missionHud.SetObjectivePhase($"AŞAMA 2/3: HANGARI ELE GEÇİR  %{Mathf.RoundToInt(Mathf.Clamp01(_progress) * 100f)}", Mathf.Clamp01(_progress));
+                    if (!_captureNoticeShown && immediate)
+                    {
+                        _captureNoticeShown = true;
+                        if (_missionHud)
+                            _missionHud.SetCaptureProgress(true, 0f, "HANGAR KONTROL NOKTASINA GİRİN");
+                    }
+                    break;
+                case HangarRaidPhase.CounterAttackDefense:
+                {
+                    int remaining = CountAlive(_waveGuards) + _pendingWaveSpawns;
+                    float p = _totalWaveGuards > 0 ? Mathf.Clamp01(1f - (float)remaining / _totalWaveGuards) : 0f;
+                    _missionHud.SetObjectivePhase($"AŞAMA 3/3: KARŞI SALDIRIYI PÜSKÜRT  (KALAN: {remaining})", p);
+                    break;
+                }
+                case HangarRaidPhase.Completed:
+                    _missionHud.SetObjectivePhase("GÖREV TAMAMLANDI: HANGAR GÜVENDE", 1f);
+                    break;
+            }
+        }
+
         private float _nextGuardRefreshTime;
 
         private int CountAliveGuardsWithinRadius()
@@ -281,6 +645,11 @@ namespace MobileTacticalFPS.Mission
             _isCapturing = false;
             _progress = 1f;
             CaptureStatusText = string.Empty;
+            if (useThreePhaseRaid)
+            {
+                RaidPhase = HangarRaidPhase.Completed;
+                PublishObjectiveHud(true);
+            }
 
             // Hide capture bar
             if (_missionHud)
@@ -288,7 +657,7 @@ namespace MobileTacticalFPS.Mission
 
             // Show kill confirm
             if (_playerHud)
-                _playerHud.ShowKillConfirm("HANGAR ELE GEÇİRİLDİ!");
+                _playerHud.ShowKillConfirm(useThreePhaseRaid ? "KARŞI SALDIRI PÜSKÜRTÜLDÜ — HANGAR GÜVENDE!" : "HANGAR ELE GEÇİRİLDİ!");
 
             // Play SFX
             if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)

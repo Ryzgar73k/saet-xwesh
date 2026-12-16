@@ -39,6 +39,8 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Min(0.1f)] private float losCheckInterval = 0.2f;
         [SerializeField, Min(0.1f)] private float pathUpdateInterval = 0.35f;
         [SerializeField] private LayerMask sightAndShotMask = ~0;
+        [Tooltip("Silah sesini duyabileceği azami mesafe (m). Sahne bazında ayarlanabilir.")]
+        [SerializeField, Min(1f)] private float gunshotHearingRadius = 22f;
 
         [Header("Burst Fire (Mobile Balanced)")]
         [SerializeField, Min(0f)] private float firstShotReactionDelay = 0.45f;
@@ -47,6 +49,16 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Min(0.2f)] private float burstCooldown = 1.35f;
         [SerializeField, Min(1f)] private float damagePerShot = 7f;
         [SerializeField, Min(0f)] private float shotSpreadDegrees = 3.8f;
+
+        [Header("Fire Desynchronization")]
+        [Tooltip("İlk ateş tepki gecikmesine eklenecek rastgele üst sınır (sn).")]
+        [SerializeField, Min(0f)] private float reactionDelayRandomness = 0.45f;
+        [Tooltip("Burst cooldown süresine eklenecek rastgele üst sınır (sn).")]
+        [SerializeField, Min(0f)] private float burstCooldownRandomness = 0.85f;
+        [Tooltip("Burst başına atış sayısının +/- rastgele sapması.")]
+        [SerializeField, Min(0)] private int burstShotJitter = 1;
+        [Tooltip("Yakın takım arkadaşının alarmını alma gecikmesinin azami rastgele değeri (sn).")]
+        [SerializeField, Min(0f)] private float allyAlarmReactDelay = 1.1f;
 
         [Header("Patrol")]
         [SerializeField] private Transform[] patrolWaypoints;
@@ -70,6 +82,14 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Min(0.2f)] private float detectionDecayRate = 0.45f;
         [SerializeField, Min(4f)] private float localAlarmRadius = 18f;
         [SerializeField] private bool useCombatSlotBudget = true;
+
+        [Header("Non-Slot Tactical Maneuver")]
+        [Tooltip("Saldırı token'ı olmadığında siper değiştirme / yan açılmaya başlama aralığı (sn).")]
+        [SerializeField, Min(0.5f)] private float coverMoveInterval = 2.6f;
+        [Tooltip("Siper / yan açılma hareketinin süresi (sn).")]
+        [SerializeField, Min(0.3f)] private float coverMoveDuration = 2.2f;
+        [Tooltip("Yan açılma sırasında hedefe göre yana kayma mesafesi (m).")]
+        [SerializeField, Min(1f)] private float flankMoveDistance = 5.5f;
 
         private NavMeshAgent _agent;
         private PlayerMotor _playerMotor;
@@ -101,6 +121,12 @@ namespace MobileTacticalFPS.Gameplay
         private Vector3 _repositionTarget;
         private bool _isRepositioning;
         private float _nextRepositionTime;
+        private float _nextCoverMoveTime;
+        private bool _coverMoveInProgress;
+        private bool _reactedDelayRolled;
+        private float _pendingAllyAlarmUntil = -1f;
+        private Vector3 _pendingAllyAlarmPos;
+        private bool _hasPendingAllyAlarm;
 
         public string TargetDisplayName => targetDisplayName;
         public EnemySoldierState CurrentState { get; private set; } = EnemySoldierState.PatrolGuard;
@@ -155,6 +181,8 @@ namespace MobileTacticalFPS.Gameplay
                 UpdateDeathCollapse(Time.deltaTime);
                 return;
             }
+
+            TickPendingAllyAlarm();
 
             ResolvePlayer();
             if (!_playerTransform || (_playerHealth && _playerHealth.IsDead))
@@ -219,6 +247,53 @@ namespace MobileTacticalFPS.Gameplay
             }
         }
 
+        private void TickPendingAllyAlarm()
+        {
+            if (!_hasPendingAllyAlarm || IsDefeated)
+                return;
+            if (Time.time < _pendingAllyAlarmUntil)
+                return;
+
+            _hasPendingAllyAlarm = false;
+            TriggerAlert(_pendingAllyAlarmPos);
+        }
+
+        public float GunshotHearingRadius
+        {
+            get => gunshotHearingRadius;
+            set => gunshotHearingRadius = Mathf.Max(1f, value);
+        }
+
+        public float LocalAlarmRadius
+        {
+            get => localAlarmRadius;
+            set => localAlarmRadius = Mathf.Max(4f, value);
+        }
+
+        public bool UseCombatSlotBudget
+        {
+            get => useCombatSlotBudget;
+            set => useCombatSlotBudget = value;
+        }
+
+        public bool HasPendingAllyAlarm => _hasPendingAllyAlarm;
+
+        /// <summary>
+        /// Karşı saldırı takviyesi olarak sahaya giren askeri agresif moda alır.
+        /// </summary>
+        public void ActivateAsReinforcement(Vector3 threatPosition)
+        {
+            if (IsDefeated)
+                return;
+
+            stealthModeEnabled = false;
+            useCombatSlotBudget = true;
+            _hasPendingAllyAlarm = false;
+            _stealthDetection = 0f;
+            _nextCoverMoveTime = Time.time + UnityEngine.Random.Range(0.5f, coverMoveInterval);
+            TriggerAlert(threatPosition);
+        }
+
         public void TriggerAlert(Vector3 threatPosition)
         {
             if (IsDefeated)
@@ -242,17 +317,19 @@ namespace MobileTacticalFPS.Gameplay
             if (AudioManager.Instance && AudioManager.Instance.PlayerHitClip)
                 AudioManager.Instance.PlayAt(AudioManager.Instance.PlayerHitClip, transform.position, 0.12f, 0.18f, 0.85f);
 
-            // Alert nearby guards within local alarm radius (always, even without a director).
+            // Alert nearby guards within local alarm radius gradually (never instant hive-mind).
             EnemySoldierAI[] nearbyGuards = GetGuardCache();
             foreach (EnemySoldierAI guard in nearbyGuards)
             {
-                if (guard == null || guard == this || guard.IsDefeated)
+                if (guard == null || guard == this || guard.IsDefeated || guard.IsAlerted)
                     continue;
 
                 float dist = Vector3.Distance(transform.position, guard.transform.position);
                 if (dist <= localAlarmRadius)
                 {
-                    guard.TriggerAlert(threatPosition);
+                    float delay = Mathf.Lerp(0.15f, allyAlarmReactDelay, Mathf.Clamp01(dist / localAlarmRadius))
+                                  + UnityEngine.Random.Range(0f, 0.25f);
+                    guard.ScheduleAllyAlarm(threatPosition, delay);
                 }
             }
 
@@ -262,6 +339,16 @@ namespace MobileTacticalFPS.Gameplay
             {
                 SetState(EnemySoldierState.AlertAdvance);
             }
+        }
+
+        public void ScheduleAllyAlarm(Vector3 threatPosition, float delay)
+        {
+            if (IsDefeated || _alerted)
+                return;
+
+            _hasPendingAllyAlarm = true;
+            _pendingAllyAlarmPos = threatPosition;
+            _pendingAllyAlarmUntil = Time.time + Mathf.Max(0.05f, delay);
         }
 
         public void TakeDamage(DamageInfo info)
@@ -331,6 +418,8 @@ namespace MobileTacticalFPS.Gameplay
             _burstShotsRemaining = 0;
             _stealthDetection = 0f;
             _isRepositioning = false;
+            _coverMoveInProgress = false;
+            _hasPendingAllyAlarm = false;
 
             if (_agent)
             {
@@ -517,44 +606,23 @@ namespace MobileTacticalFPS.Gameplay
 
         private void UpdateAttack(float dt)
         {
-            // Tactical budget check: if no attack slot, don't fire!
+            Vector3 targetPos = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
+
+            // Tactical budget check: if no attack slot, don't fire! Instead change cover / flank.
             if (useCombatSlotBudget && EnemyAssaultDirector.ActiveInstance != null && !HasAttackSlot)
             {
-                if (_agent && _agent.enabled && _agent.isOnNavMesh)
-                {
-                    // If alerted, hold at increased range; else stay stopped
-                    if (_alerted && CurrentState == EnemySoldierState.Attack)
-                    {
-                        float reserveRange = preferredAttackRange * 1.15f;
-                        Vector3 playerPos = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
-                        float dist = Vector3.Distance(transform.position, playerPos);
-
-                        if (dist > reserveRange)
-                        {
-                            _agent.isStopped = false;
-                            _agent.SetDestination(playerPos);
-                        }
-                        else
-                        {
-                            _agent.isStopped = true;
-                        }
-                    }
-                    else if (!_agent.isStopped)
-                    {
-                        _agent.isStopped = true;
-                    }
-                }
-
-                // Don't fire when no slot available
+                _burstShotsRemaining = 0;
+                UpdateNonSlotManeuver(dt, targetPos);
                 return;
             }
+
+            _coverMoveInProgress = false;
 
             if (!_isRepositioning && _agent && _agent.enabled && _agent.isOnNavMesh && !_agent.isStopped)
             {
                 _agent.isStopped = true;
             }
 
-            Vector3 targetPos = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
             FacePoint(targetPos, dt, 9f);
 
             if (!_hasLineOfSight)
@@ -566,7 +634,10 @@ namespace MobileTacticalFPS.Gameplay
             if (_burstShotsRemaining <= 0)
             {
                 if (Time.time >= _nextBurstTime)
-                    _burstShotsRemaining = shotsPerBurst;
+                {
+                    int jitter = burstShotJitter > 0 ? UnityEngine.Random.Range(-burstShotJitter, burstShotJitter + 1) : 0;
+                    _burstShotsRemaining = Mathf.Max(1, shotsPerBurst + jitter);
+                }
                 return;
             }
 
@@ -575,10 +646,12 @@ namespace MobileTacticalFPS.Gameplay
                 FireAtPlayer();
                 _burstShotsRemaining--;
                 if (_burstShotsRemaining > 0)
-                    _nextBurstShotTime = Time.time + timeBetweenBurstShots;
+                {
+                    _nextBurstShotTime = Time.time + timeBetweenBurstShots + UnityEngine.Random.Range(0f, 0.05f);
+                }
                 else
                 {
-                    _nextBurstTime = Time.time + burstCooldown + UnityEngine.Random.Range(0f, 0.35f);
+                    _nextBurstTime = Time.time + burstCooldown + UnityEngine.Random.Range(0f, burstCooldownRandomness);
 
                     // Tactical repositioning after burst (50% chance)
                     if (UnityEngine.Random.value >= 0.5f && _agent && _agent.enabled && _agent.isOnNavMesh)
@@ -587,6 +660,58 @@ namespace MobileTacticalFPS.Gameplay
                     }
                 }
             }
+        }
+
+        private void UpdateNonSlotManeuver(float dt, Vector3 playerPos)
+        {
+            if (!_agent || !_agent.enabled || !_agent.isOnNavMesh)
+                return;
+
+            FacePoint(playerPos, dt, 5f);
+
+            if (_coverMoveInProgress && Time.time >= _nextRepositionTime)
+            {
+                _coverMoveInProgress = false;
+                if (_agent.isOnNavMesh)
+                    _agent.isStopped = true;
+            }
+
+            if (_coverMoveInProgress)
+                return;
+
+            if (Time.time < _nextCoverMoveTime)
+                return;
+
+            _nextCoverMoveTime = Time.time + coverMoveInterval + UnityEngine.Random.Range(0f, 1.4f);
+
+            Vector3 toPlayer = playerPos - transform.position;
+            toPlayer.y = 0f;
+            if (toPlayer.sqrMagnitude < 0.01f)
+                return;
+
+            Vector3 forward = toPlayer.normalized;
+            Vector3 side = Vector3.Cross(Vector3.up, forward);
+            float dist = toPlayer.magnitude;
+            float sideSign = UnityEngine.Random.value < 0.5f ? -1f : 1f;
+
+            // Prefer a flanking advance (toward + sideways); back off if too close.
+            float forwardOffset = dist > preferredAttackRange * 0.85f
+                ? UnityEngine.Random.Range(2.0f, 5.0f)
+                : UnityEngine.Random.Range(-3.0f, 1.0f);
+            Vector3 candidate = transform.position
+                                + side * sideSign * UnityEngine.Random.Range(flankMoveDistance * 0.6f, flankMoveDistance)
+                                + forward * forwardOffset;
+
+            Vector3 destination;
+            if (NavMesh.SamplePosition(candidate, out NavMeshHit hit, 4f, NavMesh.AllAreas))
+                destination = hit.position;
+            else
+                return;
+
+            _agent.isStopped = false;
+            _agent.SetDestination(destination);
+            _coverMoveInProgress = true;
+            _nextRepositionTime = Time.time + coverMoveDuration + UnityEngine.Random.Range(0f, 0.8f);
         }
 
         private void StartTacticalReposition()
@@ -704,9 +829,9 @@ namespace MobileTacticalFPS.Gameplay
             CurrentState = next;
             if (next == EnemySoldierState.Attack)
             {
-                _stateTimer = Time.time + firstShotReactionDelay;
+                _stateTimer = Time.time + firstShotReactionDelay + UnityEngine.Random.Range(0f, reactionDelayRandomness);
                 _burstShotsRemaining = 0;
-                _nextBurstTime = Time.time;
+                _nextBurstTime = _stateTimer + UnityEngine.Random.Range(0.05f, 0.45f);
             }
         }
 
@@ -846,8 +971,11 @@ namespace MobileTacticalFPS.Gameplay
                 if (guard == null || guard.IsDefeated)
                     continue;
 
+                float effectiveRadius = guard.gunshotHearingRadius > 0f
+                    ? Mathf.Min(hearingRadius, guard.gunshotHearingRadius)
+                    : hearingRadius;
                 float dist = Vector3.Distance(position, guard.transform.position);
-                if (dist > hearingRadius)
+                if (dist > effectiveRadius)
                     continue;
 
                 if (guard.stealthModeEnabled && !guard._alerted)

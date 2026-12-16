@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
+using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.Input;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.Progression;
@@ -38,6 +39,25 @@ namespace MobileTacticalFPS.Mission
         [SerializeField] private MinePlantingController mineController;
         [SerializeField] private PlayerMotor playerMotor;
         [SerializeField] private HealthComponent playerHealth;
+
+        [Header("Level 08 — 3 Aşamalı Taktiksel Hangar Görevi")]
+        [Tooltip("Açıkken yalnızca HangarCaptureZone nihai hedef sayılır; görev çevre temizliği + ele geçirme + karşı saldırı sonrası tamamlanır.")]
+        [SerializeField] private bool useStagedHangarMission = false;
+        [Tooltip("Hangar kontrol noktasında kalınması gereken ele geçirme/sabotaj süresi (sn).")]
+        [SerializeField, Min(1f)] private float hangarCaptureDuration = 18f;
+        [Tooltip("Her girişten gelecek takviye askeri sayısı.")]
+        [SerializeField, Range(1, 6)] private int counterAttackWaveSize = 2;
+        [SerializeField, Min(0f)] private float counterAttackFirstDelay = 2.5f;
+        [SerializeField, Min(0f)] private float counterAttackSecondDelay = 9f;
+        [Tooltip("Aynı girişten gelen takviyeler arasındaki kademeli çıkış aralığı (sn).")]
+        [SerializeField, Min(0f)] private float counterAttackSpawnStagger = 0.9f;
+
+        public bool UseStagedHangarMission => useStagedHangarMission;
+        public int CounterAttackWaveSize => counterAttackWaveSize;
+        public float HangarCaptureDuration => hangarCaptureDuration;
+        public float CounterAttackFirstDelay => counterAttackFirstDelay;
+        public float CounterAttackSecondDelay => counterAttackSecondDelay;
+        public float CounterAttackSpawnStagger => counterAttackSpawnStagger;
 
         private readonly List<IMissionTarget> _targets = new List<IMissionTarget>();
         private float _resourcesExhaustedAt = -1f;
@@ -117,12 +137,16 @@ namespace MobileTacticalFPS.Mission
         private void DiscoverTargets()
         {
             _targets.Clear();
+            bool stagedHangar = useStagedHangarMission && FindAnyObjectByType<HangarCaptureZone>() != null;
             foreach (MonoBehaviour mb in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude))
             {
                 if (mb is IMissionTarget target && !_targets.Contains(target))
                 {
-                    // Convoys that have not been activated/moved yet still count (they are
-                    // always active), but a target already flagged defeated is still a target.
+                    // In the staged Level 08 mission individual soldiers are phase objectives;
+                    // only the HangarCaptureZone (which finishes after the counter-attack) is
+                    // the final mission target.
+                    if (stagedHangar && mb is EnemySoldierAI)
+                        continue;
                     _targets.Add(target);
                 }
             }
@@ -208,7 +232,10 @@ namespace MobileTacticalFPS.Mission
 
             if (TotalTargets > 0 && DefeatedTargets >= TotalTargets && escaped == 0)
             {
-                SetState(MissionState.Completed, "T\u00fcm hedefler etkisiz hale getirildi.");
+                string reason = useStagedHangarMission
+                    ? "Hangar ele geçirildi ve karşı saldırı püskürtüldü."
+                    : "T\u00fcm hedefler etkisiz hale getirildi.";
+                SetState(MissionState.Completed, reason);
                 PlayerProgress.AddGold(75);
             }
         }

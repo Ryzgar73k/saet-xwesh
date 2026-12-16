@@ -180,6 +180,29 @@ namespace MobileTacticalFPS.UI
                 captureStatusText.text = label ?? string.Empty;
         }
 
+        /// <summary>
+        /// Updates the top objective strip with a staged mission label and progress.
+        /// </summary>
+        public void SetObjectivePhase(string label, float progress01)
+        {
+            if (objectiveProgressText)
+                objectiveProgressText.text = label ?? string.Empty;
+
+            if (objectiveProgressFill)
+            {
+                float clamped = Mathf.Clamp01(progress01);
+                RectTransform rt = objectiveProgressFill.rectTransform;
+                rt.anchorMin = Vector2.zero;
+                rt.anchorMax = new Vector2(clamped, 1f);
+                rt.offsetMin = Vector2.zero;
+                rt.offsetMax = Vector2.zero;
+                objectiveProgressFill.color = Color.Lerp(
+                    new Color(0.95f, 0.72f, 0.20f, 1f),
+                    new Color(0.24f, 0.90f, 0.52f, 1f),
+                    clamped);
+            }
+        }
+
         // ── Emplacement status ────────────────────────────────────────────────
 
         private void RefreshEmplacementStatus()
