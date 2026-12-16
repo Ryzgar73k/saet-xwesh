@@ -1282,8 +1282,11 @@ namespace MobileTacticalFPS.Editor
             reasonTmp.rectTransform.pivot = new Vector2(0.5f, 1f);
             reasonTmp.rectTransform.offsetMin = new Vector2(16f, -130f); reasonTmp.rectTransform.offsetMax = new Vector2(-16f, -86f);
 
-            StyleResultButton(resultPanelGo.transform, "RestartButton",  "YENİDEN BAŞLAT", ColAmber,    layer, new Vector2(-140f, 60f));
-            StyleResultButton(resultPanelGo.transform, "MainMenuButton", "ANA MENÜ",       ColDarkGlass, layer, new Vector2( 140f, 60f));
+            // Three-button row, bottom-anchored on the 920x440 result card:
+            // Restart | Main Menu | Next Level. Keep in sync with VisualUpgradeBuilder.StyleMenuButton.
+            StyleResultButton(resultPanelGo.transform, "RestartButton",  "YENİDEN BAŞLAT", ColAmber,     layer, new Vector2(-272f, -112f));
+            StyleResultButton(resultPanelGo.transform, "MainMenuButton", "ANA MENÜ",        ColDarkGlass, layer, new Vector2(   0f, -112f));
+            StyleResultButton(resultPanelGo.transform, "NextLevelButton", "SONRAKİ BÖLÜM",  new Color(0.16f, 0.62f, 0.30f), layer, new Vector2(272f, -112f));
 
             EditorUtility.SetDirty(resultPanelGo);
         }
@@ -1738,18 +1741,19 @@ namespace MobileTacticalFPS.Editor
             GameObject go = existing != null ? existing.gameObject : CreateGo(name, parent, layer);
             var rt = go.GetComponent<RectTransform>();
             rt.anchorMin = new Vector2(0.5f, 0f); rt.anchorMax = new Vector2(0.5f, 0f);
-            rt.pivot = new Vector2(0.5f, 0.5f); rt.sizeDelta = new Vector2(240f, 56f);
+            rt.pivot = new Vector2(0.5f, 0.5f); rt.sizeDelta = new Vector2(244f, 74f);
             rt.anchoredPosition = anchoredPos;
             var img = GetOrAdd<Image>(go);
             img.sprite = _sGlassCard; img.type = Image.Type.Sliced;
-            img.color = new Color(color.r, color.g, color.b, 0.72f);
+            img.color = new Color(color.r, color.g, color.b, 0.94f);
             EditorUtility.SetDirty(img);
             var btn = GetOrAdd<Button>(go);
             btn.targetGraphic = img;
-            var cs = btn.colors; cs.normalColor = new Color(color.r, color.g, color.b, 0.72f);
-            cs.pressedColor = color; btn.colors = cs; EditorUtility.SetDirty(btn);
+            var cs = btn.colors; cs.normalColor = Color.white; cs.highlightedColor = new Color(1.05f, 1.05f, 1.05f, 1f);
+            cs.pressedColor = new Color(0.82f, 0.82f, 0.82f, 1f); cs.selectedColor = Color.white; cs.fadeDuration = 0.08f;
+            btn.colors = cs; EditorUtility.SetDirty(btn);
             var labelTmp = FindOrCreateTmp(go.transform, "Label", layer);
-            StyleText(labelTmp, 17, FontStyles.Bold, ColIconWhite, TextAlignmentOptions.Center);
+            StyleText(labelTmp, 22, FontStyles.Bold, ColIconWhite, TextAlignmentOptions.Center);
             labelTmp.text = text;
             FillParent(labelTmp.rectTransform);
         }

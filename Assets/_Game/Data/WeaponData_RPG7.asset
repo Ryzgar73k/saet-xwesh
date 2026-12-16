@@ -22,7 +22,7 @@ MonoBehaviour:
   range: 260
   magazineSize: 1
   infiniteReserve: 0
-  startingReserveAmmo: 5
+  startingReserveAmmo: 7
   reloadDuration: 1.9
   projectileSpeed: 54
   projectileGravityDrop: 1.4

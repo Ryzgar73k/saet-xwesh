@@ -104,7 +104,18 @@ namespace MobileTacticalFPS.UI
             if (missionManager)
             {
                 if (missionTitleText && missionManager.Config)
+                {
                     missionTitleText.text = missionManager.Config.displayTitle.ToUpperInvariant();
+                    // Long level titles shrink to fit on one line instead of wrapping and
+                    // squeezing the objective summary underneath in the top mission strip.
+                    if (missionTitleText.text.Length > 22)
+                    {
+                        missionTitleText.textWrappingMode = TextWrappingModes.NoWrap;
+                        missionTitleText.enableAutoSizing = true;
+                        missionTitleText.fontSizeMax = missionTitleText.fontSize > 1f ? missionTitleText.fontSize : 20f;
+                        missionTitleText.fontSizeMin = 11f;
+                    }
+                }
 
                 HandleProgressChanged(missionManager.DefeatedTargets, missionManager.TotalTargets);
                 if (missionManager.State != MissionState.InProgress)
@@ -158,6 +169,18 @@ namespace MobileTacticalFPS.UI
         private void RefreshEmplacementStatus()
         {
             EmplacementWeapon mounted = EmplacementWeapon.ActiveMounted;
+
+            // Mission over: the result panel owns the screen, so the mount prompt / heat bar
+            // must not draw on top of the result buttons.
+            if (missionManager && missionManager.State != MissionState.InProgress)
+            {
+                if (heatBarRoot && heatBarRoot.activeSelf) heatBarRoot.SetActive(false);
+                if (interactionPromptText && interactionPromptText.gameObject.activeSelf)
+                    interactionPromptText.gameObject.SetActive(false);
+                _wasMounted = false;
+                return;
+            }
+
             if (heatBarRoot)
                 heatBarRoot.SetActive(mounted != null);
 

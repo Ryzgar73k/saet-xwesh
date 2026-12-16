@@ -772,14 +772,15 @@ namespace MobileTacticalFPS.Editor
                     image.sprite = _pillSprite;
                     image.type = Image.Type.Sliced;
                     EnsureShadow(image, new Vector2(0f, -4f), 0.4f);
-                    Vector2 position = name == "RestartButton" ? new Vector2(-262f, -128f)
-                        : name == "NextLevelButton" ? new Vector2(262f, -128f)
-                        : new Vector2(0f, -128f);
-                    SetRect(image.rectTransform, new Vector2(240f, 82f), position);
+                    // Keep in sync with ModernHudOverhaulBuilder.ApplyResultPanel (three-button row).
+                    Vector2 position = name == "RestartButton" ? new Vector2(-272f, -112f)
+                        : name == "NextLevelButton" ? new Vector2(272f, -112f)
+                        : new Vector2(0f, -112f);
+                    SetRect(image.rectTransform, new Vector2(244f, 74f), position);
                 }
                 if (label)
                 {
-                    label.fontSize = 29f;
+                    label.fontSize = 22f;
                     TrySetBold(label);
                     label.textWrappingMode = TextWrappingModes.NoWrap;
                     TryApplyOutline(label, 0.12f, 160);

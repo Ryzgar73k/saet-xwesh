@@ -446,6 +446,10 @@ namespace FpsGame.Gameplay
             {
                 if (!other || other == this)
                     continue;
+                // A vehicle that already reached the end of the route has left the play
+                // area; its parked model must not halt the rest of the convoy behind it.
+                if (other.HasEscaped || other.RouteComplete)
+                    continue;
 
                 Vector3 delta = other.transform.position - transform.position;
                 delta.y = 0f;

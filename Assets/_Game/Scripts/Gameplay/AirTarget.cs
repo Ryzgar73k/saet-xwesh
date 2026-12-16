@@ -133,6 +133,9 @@ namespace MobileTacticalFPS.Gameplay
         public bool HasImpactedGround => _hasHitGround;
         public float ProgressNormalized => _splineLength > 0.01f ? Mathf.Clamp01(_distanceAlongSpline / _splineLength) : 0f;
 
+        /// <summary>Current flight speed (cruise speed on the route, chase speed while pursuing).</summary>
+        public float CurrentSpeed => movementMode == AirMovementMode.ChasePlayer ? chaseSpeed : speed;
+
         public event Action<IMissionTarget> TargetDefeated;
         public event Action<IMissionTarget> TargetEscaped;
         public event Action<DamageInfo> Damaged;

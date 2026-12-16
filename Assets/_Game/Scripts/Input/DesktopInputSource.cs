@@ -48,6 +48,27 @@ namespace MobileTacticalFPS.Input
         /// </summary>
         public bool SuppressMouseCapture { get; set; }
 
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        /// <summary>
+        /// Editor/development-only virtual device state used by <c>PlaytestBot</c>. When
+        /// <see cref="AutomationState.enabled"/> is set the device readings are replaced by these
+        /// values *before* the normal gameplay gating and trigger logic runs, so scripted playtests
+        /// exercise this class exactly like a real keyboard and mouse even while the Editor window
+        /// is minimized. Never compiled into release builds.
+        /// </summary>
+        public struct AutomationState
+        {
+            public bool enabled;
+            public Vector2 move;
+            public bool sprint;
+            public bool jump, crouch, reload, interact, detonate, cameraToggle, switchNext;
+            public bool fireHeld, firePressed, aimHeld;
+            public int weaponSlot;
+        }
+
+        public static AutomationState Automation;
+#endif
+
         // Mouse look guards: the Input System can report a huge bogus delta on the frame
         // the cursor gets locked, or while the window is unfocused/minimized. Without these
         // guards the camera snaps to the sky when the player alt-tabs.
@@ -79,6 +100,9 @@ namespace MobileTacticalFPS.Input
             // Single source of truth for "is the game accepting gameplay input right now":
             // paused (timeScale 0), settings modal open, window unfocused, or mission ended.
             bool focused = Application.isFocused || Application.isMobilePlatform;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            focused |= AutomationBypassFocus;
+#endif
             bool modalOpen = MobileTacticalFPS.UI.SettingsPanelController.AnyModalOpen;
             bool gameplayBlocked = modalOpen
                                    || !focused
@@ -191,6 +215,40 @@ namespace MobileTacticalFPS.Input
                 FirePressed = false;
                 AimHeld = false;
             }
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+            if (Automation.enabled)
+            {
+                if (gameplayBlocked)
+                {
+                    Move = Vector2.zero;
+                    Sprint = false;
+                    FireHeld = false;
+                    FirePressed = false;
+                    AimHeld = false;
+                }
+                else
+                {
+                    Move = Vector2.ClampMagnitude(Automation.move, 1f);
+                    Sprint = Automation.sprint && Move.y > 0.1f && !IsCrouching;
+                    if (Automation.jump) JumpPressed = true;
+                    if (Automation.crouch) CrouchTogglePressed = true;
+                    if (Automation.reload) ReloadPressed = true;
+                    if (Automation.interact) InteractPressed = true;
+                    if (Automation.detonate) DetonatePressed = true;
+                    if (Automation.cameraToggle) CameraTogglePressed = true;
+                    if (Automation.switchNext) SwitchWeaponNextPressed = true;
+                    if (Automation.weaponSlot > 0) RequestedWeaponSlot = Automation.weaponSlot;
+                    FireHeld = Automation.fireHeld;
+                    FirePressed = Automation.firePressed;
+                    AimHeld = Automation.aimHeld;
+                }
+                var prev = Automation;
+                prev.jump = prev.crouch = prev.reload = prev.interact = prev.detonate = prev.cameraToggle = prev.switchNext = prev.firePressed = false;
+                prev.weaponSlot = 0;
+                Automation = prev;
+            }
+#endif
         }
 
         /// <summary>
@@ -211,6 +269,16 @@ namespace MobileTacticalFPS.Input
 
         private MobileTacticalFPS.Mission.MissionManager _missionManager;
         private bool _missionLookupDone;
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        /// <summary>
+        /// Automation hook used by the editor playtest bot: when the Unity window is minimized
+        /// or unfocused, <see cref="Application.isFocused"/> is false and gameplay input is
+        /// intentionally ignored. Scripted playtests set this flag so injected Keyboard/Mouse
+        /// state still reaches the real input path without bringing the Editor to the front.
+        /// </summary>
+        public static bool AutomationBypassFocus { get; set; }
+#endif
 
         public void SetCrouching(bool crouching)
         {

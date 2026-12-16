@@ -159,6 +159,25 @@ namespace MobileTacticalFPS.Weapons
             MineStateChanged?.Invoke();
         }
 
+        /// <summary>
+        /// Returns the world position of the planted mine closest to <paramref name="worldPos"/>.
+        /// Used by detonation hints and scripted playtests.
+        /// </summary>
+        public bool TryGetNearestPlantedPosition(Vector3 worldPos, out Vector3 nearest)
+        {
+            nearest = Vector3.zero;
+            float best = float.MaxValue;
+            bool found = false;
+            for (int i = _plantedMines.Count - 1; i >= 0; i--)
+            {
+                GameObject mine = _plantedMines[i];
+                if (!mine) { _plantedMines.RemoveAt(i); continue; }
+                float d = (mine.transform.position - worldPos).sqrMagnitude;
+                if (d < best) { best = d; nearest = mine.transform.position; found = true; }
+            }
+            return found;
+        }
+
         public bool TryPlantMine()
         {
             if (!IsMineEquipped || RemainingMines <= 0)

@@ -197,6 +197,18 @@ namespace MobileTacticalFPS.Weapons
             return total;
         }
 
+        /// <summary>Starts a reload for the current weapon if it is allowed right now.</summary>
+        public bool RequestReload()
+        {
+            WeaponItem current = weaponSwitcher ? weaponSwitcher.CurrentWeapon : null;
+            if (IsExternallyLocked || !current || !current.Data || IsReloading)
+                return false;
+            if (!CanReload(current.Data))
+                return false;
+            StartReload(current);
+            return true;
+        }
+
         public bool TryFirePublic()
         {
             WeaponItem current = weaponSwitcher ? weaponSwitcher.CurrentWeapon : null;
