@@ -29,9 +29,9 @@ namespace MobileTacticalFPS.Editor
 
         private static void ApplyToCombatLevels()
         {
-            ApplyToScene("Assets/Scenes/Level06_ConvoyInfantry.unity");
-            ApplyToScene("Assets/Scenes/Level07_CombinedArms.unity");
-            ApplyToScene("Assets/Scenes/test-scene.unity");
+            ApplyToScene("Assets/_Game/Scenes/Level06_ConvoyInfantry.unity");
+            ApplyToScene("Assets/_Game/Scenes/Level07_CombinedArms.unity");
+            ApplyToScene("Assets/_Game/Scenes/test-scene.unity");
         }
 
         private static void ApplyToScene(string scenePath)
@@ -72,7 +72,7 @@ namespace MobileTacticalFPS.Editor
 
         private static void ApplyToLevel08()
         {
-            const string scenePath = "Assets/Scenes/Level08_HangarRaid.unity";
+            const string scenePath = "Assets/_Game/Scenes/Level08_HangarRaid.unity";
             if (!File.Exists(scenePath))
             {
                 Debug.LogWarning($"TacticalPacingSetupBuilder: Level08 scene not found — {scenePath}");

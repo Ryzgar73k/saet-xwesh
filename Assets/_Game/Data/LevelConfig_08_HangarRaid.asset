@@ -1,4 +1,4 @@
-﻿%YAML 1.1
+%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!114 &11400000
 MonoBehaviour:
@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: LevelConfig_08_HangarRaid
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Mission.LevelConfig
   levelId: level_08
-  displayTitle: "B\u00D6L\u00DCM 8: HANGAR BASKINI"
+  displayTitle: "B\xD6L\xDCM 8: HANGAR BASKINI"
   sceneName: Level08_HangarRaid
   nextSceneName: test-scene
   cameraPolicy: 2
@@ -22,6 +22,6 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 95f4f0557f13b8a4ca4e7bfeef099ad4, type: 2}
   - {fileID: 11400000, guid: dce2dc6a034407147bb049b5085cadb4, type: 2}
   startingMines: 0
-  objectiveSummary: 'Avlu + Hangar: 8 Asker'
-  targetCountOverride: 8
+  objectiveSummary: "Gizlice s\u0131z, n\xF6bet\xE7ileri temizle ve hangar\u0131 ele ge\xE7ir."
+  targetCountOverride: 0
   failDelaySeconds: 3
