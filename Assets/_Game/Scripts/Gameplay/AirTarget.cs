@@ -6,6 +6,7 @@ using MobileTacticalFPS.Player;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Splines;
+using Random = UnityEngine.Random;
 
 namespace MobileTacticalFPS.Gameplay
 {
@@ -87,6 +88,14 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Min(0f)] private float crashCameraShakeDuration = 0.45f;
         [SerializeField, Min(0.2f)] private float crashDestroyDelayAfterImpact = 7f;
 
+        [Header("Tactical Air Pacing & Evasion")]
+        [SerializeField, Min(1f)] private float minFireInterval = 6.5f;
+        [SerializeField, Min(2f)] private float maxFireInterval = 11.0f;
+        [SerializeField, Min(0.5f)] private float randomWaypointInterval = 3.2f;
+        [SerializeField, Min(0f)] private float evasionAmplitude = 0f;
+        [SerializeField, Min(0.1f)] private float evasionFrequency = 0.7f;
+        [SerializeField] private bool requireLineOfSightToFire = true;
+
         private Rigidbody _rb;
         private SphereCollider _generousCollider;
         private GameObject _activeSmoke;
@@ -100,6 +109,13 @@ namespace MobileTacticalFPS.Gameplay
         private bool _hasSpawnedCrashExplosion;
         private Transform _chaseTarget;
         private float _nextRocketTime;
+        private float _nextWaypointPickTime;
+        private float _orbitAngle;
+        private float _orbitDir;
+        private float _damageJukeBoost;
+
+        private static float _lastGlobalDroneRocketTime = -10f;
+        private const float GlobalMinDroneVolleyGap = 2.4f;
 
         public string TargetDisplayName => targetDisplayName;
         public float MaxHealth => maxHealth;
@@ -120,6 +136,12 @@ namespace MobileTacticalFPS.Gameplay
             EnsurePhysicsComponents();
             InitializeSplinePosition();
             _hoverPhase = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+
+            // Randomize drone patrol parameters
+            _orbitAngle = Random.Range(0f, 360f);
+            _orbitDir = Random.value > 0.5f ? 1f : -1f;
+            _nextWaypointPickTime = Time.time + Random.Range(0.5f, randomWaypointInterval);
+            _nextRocketTime = Time.time + Random.Range(3.2f, 8.5f);
         }
 
         private void EnsurePhysicsComponents()
@@ -261,6 +283,27 @@ namespace MobileTacticalFPS.Gameplay
                 worldPos.y += Mathf.Sin(Time.time * hoverBobFrequency + _hoverPhase) * hoverBobAmplitude;
             }
 
+            // Apply evasion juke based on damage taken
+            if (evasionAmplitude > 0.01f)
+            {
+                float time = Time.time * evasionFrequency;
+                float sideOffset = Mathf.Sin(time) * evasionAmplitude * 0.5f;
+                float upOffset = Mathf.Cos(time * 1.3f) * evasionAmplitude * 0.4f;
+
+                // Add decayed damage juke boost on top
+                if (_damageJukeBoost > 0.01f)
+                {
+                    float jukeTime = Time.time * 8f;
+                    worldPos.x += Mathf.Sin(jukeTime) * _damageJukeBoost * 1.5f;
+                    worldPos.z += Mathf.Cos(jukeTime) * _damageJukeBoost * 1.5f;
+                    worldPos.y += Mathf.Sin(jukeTime * 1.7f) * _damageJukeBoost * 0.8f;
+                    _damageJukeBoost = Mathf.MoveTowards(_damageJukeBoost, 0f, deltaTime * 2f);
+                }
+
+                worldPos.x += sideOffset;
+                worldPos.y += upOffset;
+            }
+
             transform.position = worldPos;
 
             Vector3 fwd = new Vector3(tangent.x, tangent.y, tangent.z);
@@ -324,12 +367,26 @@ namespace MobileTacticalFPS.Gameplay
             float flatDistance = flat.magnitude;
             Vector3 approach = flatDistance > 0.01f ? flat / flatDistance : transform.forward;
 
+            // Pick new waypoints periodically for erratic behavior
+            if (Time.time >= _nextWaypointPickTime)
+            {
+                _orbitAngle += _orbitDir * Random.Range(35f, 95f);
+                _nextWaypointPickTime = Time.time + randomWaypointInterval * Random.Range(0.7f, 1.3f);
+            }
+
+            // Compute erratic tactical anchor with multi-frequency weaving
             float phase = Time.time * chaseWeaveFrequency + _hoverPhase;
             Vector3 side = Vector3.Cross(Vector3.up, approach).normalized;
+
+            // Multi-frequency erratic weave: combine base orbit with faster jitter
+            float baseWeave = Mathf.Sin(phase) * chaseWeaveAmplitude;
+            float fastJitter = Mathf.Sin(phase * 2.3f + _orbitAngle * 0.02f) * (chaseWeaveAmplitude * 0.4f);
+            float slowDrift = Mathf.Sin(phase * 0.67f - _orbitAngle * 0.015f) * (chaseWeaveAmplitude * 0.3f);
+
             Vector3 desired = targetPos
                               - approach * chasePreferredDistance
-                              + side * Mathf.Sin(phase) * chaseWeaveAmplitude
-                              + Vector3.up * (chaseHeightOffset + Mathf.Sin(phase * 1.63f) * 1.3f);
+                              + side * (baseWeave + fastJitter + slowDrift)
+                              + Vector3.up * (chaseHeightOffset + Mathf.Sin(phase * 1.63f + _orbitAngle * 0.01f) * 1.3f + Mathf.Cos(phase * 3.7f) * 0.8f);
 
             Vector3 delta = desired - transform.position;
             if (delta.sqrMagnitude > 0.04f)
@@ -350,11 +407,47 @@ namespace MobileTacticalFPS.Gameplay
                 }
             }
 
-            if (Time.time >= _nextRocketTime && flatDistance < 48f)
+            // Only fire with staggered timing and line-of-sight check
+            if (Time.time >= _nextRocketTime && Time.time >= _lastGlobalDroneRocketTime + GlobalMinDroneVolleyGap && flatDistance < 48f)
             {
-                FireDroneRocket();
-                _nextRocketTime = Time.time + chaseRocketInterval + UnityEngine.Random.Range(0f, 1.4f);
+                if (!requireLineOfSightToFire || HasClearLineOfSightToPlayer())
+                {
+                    FireDroneRocket();
+                    _nextRocketTime = Time.time + Random.Range(minFireInterval, maxFireInterval);
+                }
             }
+        }
+
+        private bool HasClearLineOfSightToPlayer()
+        {
+            if (!_chaseTarget)
+                return false;
+
+            // Raycast from drone to player, ignoring both the drone and player colliders
+            LayerMask ignoreMask = ~(1 << _chaseTarget.gameObject.layer);
+
+            Vector3 dronePos = transform.position + Vector3.up * 0.5f;
+            Vector3 playerPos = _chaseTarget.position + Vector3.up * 1f;
+            Vector3 direction = playerPos - dronePos;
+            float distance = direction.magnitude;
+            direction.Normalize();
+
+            if (Physics.Linecast(dronePos, playerPos, out RaycastHit hit, ~0, QueryTriggerInteraction.Ignore))
+            {
+                // Check if we hit something solid between drone and player
+                Transform hitTransform = hit.collider.transform;
+                // Allow hits on player (at end) but block by anything in between
+                if (!hitTransform.IsChildOf(_chaseTarget))
+                {
+                    // Check if the hit is actually the player (very close to end)
+                    if (Vector3.Distance(hit.point, playerPos) > 0.5f)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
         }
 
         private void FireDroneRocket()
@@ -404,6 +497,12 @@ namespace MobileTacticalFPS.Gameplay
 
             DroneRocket rocket = rocketGo.AddComponent<DroneRocket>();
             rocket.Launch(_chaseTarget, chaseRocketSpeed, chaseRocketDamage, chaseRocketRadius, gameObject);
+
+            // Play subtle telegraph beep
+            AudioManager.Instance?.PlayUi(AudioManager.Instance.MineBeepClip, 0.15f);
+
+            // Update global coordinator
+            _lastGlobalDroneRocketTime = Time.time;
         }
 
         public void SetSpline(SplineContainer container, float normalizedStart = 0f)
@@ -432,6 +531,12 @@ namespace MobileTacticalFPS.Gameplay
 
             CurrentHealth = Mathf.Max(0f, CurrentHealth - finalDamage);
             Damaged?.Invoke(info);
+
+            // Apply damage juke boost for evasive maneuvers
+            if (evasionAmplitude > 0.01f)
+            {
+                _damageJukeBoost = Mathf.Max(_damageJukeBoost, 2.5f);
+            }
 
             if (CurrentHealth <= 0f)
                 BeginCrash(info);

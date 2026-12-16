@@ -74,6 +74,11 @@ namespace FpsGame.Gameplay
         [Tooltip("A wreck within this sideways distance of the lane counts as blocking.")]
         [SerializeField, Min(0f)] private float overtakeTriggerHalfWidth = 2.6f;
 
+        [Header("Convoy Spacing & Anti-Stack")]
+        [SerializeField, Min(4f)] private float minFollowingDistance = 12.5f;
+        [SerializeField, Min(6f)] private float brakeDistance = 19.5f;
+        [SerializeField, Min(1f)] private float laneCorridorHalfWidth = 3.8f;
+
         [Header("VFX")]
         [SerializeField] private GameObject wreckSmokePrefab;
         [SerializeField] private Vector3 wreckSmokeLocalOffset = new Vector3(0f, 1.3f, 0.8f);
@@ -89,6 +94,7 @@ namespace FpsGame.Gameplay
         private bool _wreckSmokeSpawned;
         private float _lateralOffset;
         private float _targetLateralOffset;
+        private float _currentSpeedScale = 1f;
 
         private static readonly HashSet<ConvoyVehicle> ActiveVehicles = new HashSet<ConvoyVehicle>();
 
@@ -329,7 +335,78 @@ namespace FpsGame.Gameplay
                 _rigidbody.MoveRotation(rot);
             }
 
+            // Apply speed scaling from traffic computation
+            float targetSpeedScale = ComputeLiveTrafficSpeedScale(deltaTime);
+            _currentSpeedScale = Mathf.MoveTowards(_currentSpeedScale, targetSpeedScale, 2.5f * deltaTime);
+            desiredPos += flatDir * (stepDist * _currentSpeedScale - stepDist);
+
             _rigidbody.MovePosition(desiredPos);
+        }
+
+        /// <summary>
+        /// Computes speed scale based on live vehicles ahead and wrecks.
+        /// Returns 0f for full stop, 1f for full speed, or something in between.
+        /// </summary>
+        private float ComputeLiveTrafficSpeedScale(float deltaTime)
+        {
+            Vector3 forward = transform.forward;
+            forward.y = 0f;
+            forward = forward.sqrMagnitude < 0.0001f ? Vector3.forward : forward.normalized;
+            Vector3 left = Vector3.Cross(forward, Vector3.up);
+
+            float targetScale = 1f;
+
+            foreach (ConvoyVehicle other in ActiveVehicles)
+            {
+                if (!other || other == this)
+                    continue;
+
+                Vector3 delta = other.transform.position - transform.position;
+                delta.y = 0f;
+
+                float ahead = Vector3.Dot(delta, forward);
+                if (ahead <= 0f)
+                    continue;
+
+                // Skip if too far for live vehicles or wrecks
+                if (ahead >= brakeDistance && ahead >= 9.5f)
+                    continue;
+
+                // Check lateral offset to see if this vehicle is in our lane corridor
+                float lateral = Vector3.Dot(delta, left);
+                if (Mathf.Abs(lateral) >= laneCorridorHalfWidth)
+                    continue;
+
+                if (other.IsHitByBlast)
+                {
+                    // This is a wreck - check if we need to pass it
+                    if (ahead < 9.5f)
+                    {
+                        // We're close to the wreck - check if we're clear to pass
+                        float lateralClearance = Mathf.Abs(lateral - _lateralOffset);
+                        if (lateralClearance < 2.6f)
+                        {
+                            // Not clear yet - cap speed while sliding into passing lane
+                            targetScale = Mathf.Min(targetScale, 0.35f);
+                        }
+                    }
+                }
+                else if (ahead < brakeDistance)
+                {
+                    // This is a live vehicle ahead
+                    if (ahead <= minFollowingDistance)
+                    {
+                        // Too close - full stop to prevent stacking
+                        return 0f;
+                    }
+
+                    // Compute smooth brake factor
+                    float brakeFactor = Mathf.InverseLerp(minFollowingDistance, brakeDistance, ahead);
+                    targetScale = Mathf.Min(targetScale, brakeFactor);
+                }
+            }
+
+            return targetScale;
         }
 
         /// <summary>
@@ -415,7 +492,12 @@ namespace FpsGame.Gameplay
             _lateralOffset = Mathf.MoveTowards(_lateralOffset, _targetLateralOffset, overtakeLateralSpeed * deltaTime);
             Vector3 left = Vector3.Cross(direction, Vector3.up);
 
-            Vector3 nextPosition = position + direction * (Mathf.Max(0f, moveSpeed) * deltaTime);
+            // Apply speed scaling from traffic computation
+            float targetSpeedScale = ComputeLiveTrafficSpeedScale(deltaTime);
+            _currentSpeedScale = Mathf.MoveTowards(_currentSpeedScale, targetSpeedScale, 2.5f * deltaTime);
+
+            float baseStep = Mathf.Max(0f, moveSpeed) * deltaTime * _currentSpeedScale;
+            Vector3 nextPosition = position + direction * baseStep;
             nextPosition += left * (_lateralOffset - previousOffset);
             nextPosition.y = ResolveGroundHeight(nextPosition, position.y);
 
@@ -535,6 +617,11 @@ namespace FpsGame.Gameplay
 
                 // Never snap on top of another convoy vehicle / wreck.
                 if (hit.collider.GetComponentInParent<ConvoyVehicle>())
+                    continue;
+
+                // Never snap on top of any dynamic (non-kinematic) rigidbody
+                Rigidbody otherRb = hit.collider.GetComponentInParent<Rigidbody>();
+                if (otherRb && !otherRb.isKinematic)
                     continue;
 
                 return hit.point.y + groundSnapOffset;

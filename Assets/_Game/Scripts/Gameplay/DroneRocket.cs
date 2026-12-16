@@ -52,16 +52,31 @@ namespace MobileTacticalFPS.Gameplay
             }
 
             Vector3 aimPoint = _target.position + Vector3.up * 0.95f;
-            Vector3 desired = (aimPoint - transform.position).sqrMagnitude > 0.01f
-                ? (aimPoint - transform.position).normalized * _speed
-                : _velocity;
+            float distToTarget = Vector3.Distance(transform.position, aimPoint);
+            Vector3 desired;
 
-            _velocity = Vector3.Lerp(_velocity, desired, 1f - Mathf.Exp(-2.4f * Time.deltaTime));
-            if (_velocity.sqrMagnitude < 0.01f)
+            // Disable homing when within terminal distance for ballistic flight
+            if (distToTarget > 5.5f)
+            {
+                Vector3 aimDirection = (aimPoint - transform.position).sqrMagnitude > 0.01f
+                    ? (aimPoint - transform.position).normalized * _speed
+                    : _velocity;
+
+                // Soft homing turn rate
+                _velocity = Vector3.Lerp(_velocity, aimDirection, 1f - Mathf.Exp(-1.05f * Time.deltaTime));
+                desired = _velocity;
+            }
+            else
+            {
+                // Ballistic terminal flight - no more homing
+                desired = _velocity;
+            }
+
+            if (desired.sqrMagnitude < 0.01f)
                 return;
 
-            Vector3 direction = _velocity.normalized;
-            float step = _velocity.magnitude * Time.deltaTime;
+            Vector3 direction = desired.normalized;
+            float step = desired.magnitude * Time.deltaTime;
 
             if (Physics.SphereCast(transform.position, 0.18f, direction, out RaycastHit hit, step + 0.2f,
                     ~0, QueryTriggerInteraction.Ignore))
@@ -73,10 +88,10 @@ namespace MobileTacticalFPS.Gameplay
                 }
             }
 
-            transform.position += _velocity * Time.deltaTime;
+            transform.position += desired * Time.deltaTime;
             transform.rotation = Quaternion.LookRotation(direction, Vector3.up);
 
-            if ((aimPoint - transform.position).sqrMagnitude < 1.1f * 1.1f)
+            if (distToTarget < 1.1f * 1.1f)
                 Explode(transform.position);
         }
 
@@ -88,6 +103,20 @@ namespace MobileTacticalFPS.Gameplay
 
             HashSet<HealthComponent> damaged = new HashSet<HealthComponent>();
             Collider[] hits = Physics.OverlapSphere(point, _radius, ~0, QueryTriggerInteraction.Ignore);
+
+            // Player position for cover check
+            Vector3 playerPos = Vector3.zero;
+            bool hasPlayerTarget = false;
+            if (_target)
+            {
+                PlayerMotor motor = _target.GetComponent<PlayerMotor>();
+                if (motor)
+                {
+                    playerPos = motor.transform.position;
+                    hasPlayerTarget = true;
+                }
+            }
+
             foreach (Collider col in hits)
             {
                 if (!col)
@@ -101,9 +130,29 @@ namespace MobileTacticalFPS.Gameplay
                 if (!health || !damaged.Add(health))
                     continue;
 
+                // Check for cover between explosion and player
+                float damageMultiplier = 1f;
+                if (hasPlayerTarget && _owner)
+                {
+                    // Raycast from explosion to player position
+                    Vector3 explosionPos = point + Vector3.up * 0.25f;
+                    Vector3 playerEyePos = playerPos + Vector3.up * 1.0f;
+
+                    if (Physics.Linecast(explosionPos, playerEyePos, out RaycastHit coverHit, ~0, QueryTriggerInteraction.Ignore))
+                    {
+                        // Check if the hit is a solid obstacle (not player or owner)
+                        Transform hitTransform = coverHit.collider.transform;
+                        if (!hitTransform.IsChildOf(motor.transform) && !hitTransform.IsChildOf(_owner.transform))
+                        {
+                            // Solid obstacle between blast and player - reduce damage
+                            damageMultiplier = 0.2f;
+                        }
+                    }
+                }
+
                 health.TakeDamage(new DamageInfo
                 {
-                    Amount = _damage,
+                    Amount = _damage * damageMultiplier,
                     HitPoint = point,
                     HitNormal = Vector3.up,
                     Direction = (motor.transform.position - point).normalized,
