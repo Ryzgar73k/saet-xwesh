@@ -7202,7 +7202,7 @@ MonoBehaviour:
   rocketDamageMultiplier: 1
   splinePath: {fileID: 875136853}
   endOfPathBehavior: 0
-  startProgressOffset: 0.28
+  startProgressOffset: 0.27999997
   waypointPath: {fileID: 0}
   moveSpeed: 5
   turnSpeed: 140
@@ -7225,6 +7225,9 @@ MonoBehaviour:
   overtakeMaxOffset: 6.5
   overtakeLateralSpeed: 4.5
   overtakeTriggerHalfWidth: 2.6
+  minFollowingDistance: 12.5
+  brakeDistance: 19.5
+  laneCorridorHalfWidth: 3.8
   wreckSmokePrefab: {fileID: 6479822545787969908, guid: 764d85bed050355479eb807a53fcab86, type: 3}
   wreckSmokeLocalOffset: {x: 0, y: 1.3, z: 0.8}
 --- !u!54 &436478970
@@ -15415,7 +15418,7 @@ MonoBehaviour:
   rocketDamageMultiplier: 0.9
   splinePath: {fileID: 875136853}
   endOfPathBehavior: 0
-  startProgressOffset: 0.14
+  startProgressOffset: 0.14999999
   waypointPath: {fileID: 0}
   moveSpeed: 4.4
   turnSpeed: 140
@@ -15438,6 +15441,9 @@ MonoBehaviour:
   overtakeMaxOffset: 6.5
   overtakeLateralSpeed: 4.5
   overtakeTriggerHalfWidth: 2.6
+  minFollowingDistance: 12.5
+  brakeDistance: 19.5
+  laneCorridorHalfWidth: 3.8
   wreckSmokePrefab: {fileID: 6479822545787969908, guid: 764d85bed050355479eb807a53fcab86, type: 3}
   wreckSmokeLocalOffset: {x: 0, y: 1.3, z: 0.8}
 --- !u!54 &935635780
@@ -28928,7 +28934,7 @@ MonoBehaviour:
   rocketDamageMultiplier: 1
   splinePath: {fileID: 875136853}
   endOfPathBehavior: 0
-  startProgressOffset: 0
+  startProgressOffset: 0.02
   waypointPath: {fileID: 0}
   moveSpeed: 5
   turnSpeed: 140
@@ -28951,6 +28957,9 @@ MonoBehaviour:
   overtakeMaxOffset: 6.5
   overtakeLateralSpeed: 4.5
   overtakeTriggerHalfWidth: 2.6
+  minFollowingDistance: 12.5
+  brakeDistance: 19.5
+  laneCorridorHalfWidth: 3.8
   wreckSmokePrefab: {fileID: 6479822545787969908, guid: 764d85bed050355479eb807a53fcab86, type: 3}
   wreckSmokeLocalOffset: {x: 0, y: 1.3, z: 0.8}
 --- !u!54 &1666603730

@@ -523,23 +523,39 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: speed
-      value: 21.5
+      value: 38.2
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: maxHealth
-      value: 140
+      value: 185
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: splineContainer
       value: 
       objectReference: {fileID: 1988602142}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
+      propertyPath: bulletMultiplier
+      value: 0.85
+      objectReference: {fileID: 0}
+    - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
+      propertyPath: evasionAmplitude
+      value: 2.8
+      objectReference: {fileID: 0}
+    - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
+      propertyPath: evasionFrequency
+      value: 0.82
+      objectReference: {fileID: 0}
+    - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: startNormalizedT
-      value: 0.25
+      value: 0.2
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: endOfPathBehavior
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
+      propertyPath: generousHitRadius
+      value: 1.75
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: targetDisplayName
@@ -5550,8 +5566,8 @@ MonoBehaviour:
   movementMode: 0
   endOfPathBehavior: 0
   splineContainer: {fileID: 97492953}
-  startNormalizedT: 0.45000002
-  speed: 23
+  startNormalizedT: 0.6
+  speed: 42.6
   alignToSplineTangent: 1
   turnSmoothSpeed: 7
   bankSensitivity: 1.8
@@ -5569,11 +5585,11 @@ MonoBehaviour:
   chaseRocketSpeed: 21
   chaseRocketDamage: 18
   chaseRocketRadius: 4.5
-  maxHealth: 140
-  bulletMultiplier: 1
+  maxHealth: 185
+  bulletMultiplier: 0.85
   rocketMultiplier: 2.5
   explosionMultiplier: 2
-  generousHitRadius: 5.4
+  generousHitRadius: 1.75
   spinningRotors: []
   wreckSmokeVfxPrefab: {fileID: 6479822545787969908, guid: 764d85bed050355479eb807a53fcab86, type: 3}
   crashExplosionVfxPrefab: {fileID: 6166185224727053794, guid: b30075b8af4a24c40aa98c501713ed0f, type: 3}
@@ -5581,6 +5597,12 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
+  minFireInterval: 6.5
+  maxFireInterval: 11
+  randomWaypointInterval: 3.2
+  evasionAmplitude: 2.8
+  evasionFrequency: 0.82
+  requireLineOfSightToFire: 1
 --- !u!135 &336009523
 SphereCollider:
   m_ObjectHideFlags: 0
@@ -9157,23 +9179,39 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: speed
-      value: 20
+      value: 44.8
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: maxHealth
-      value: 140
+      value: 185
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: splineContainer
       value: 
       objectReference: {fileID: 97492953}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
+      propertyPath: bulletMultiplier
+      value: 0.85
+      objectReference: {fileID: 0}
+    - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
+      propertyPath: evasionAmplitude
+      value: 2.8
+      objectReference: {fileID: 0}
+    - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
+      propertyPath: evasionFrequency
+      value: 0.82
+      objectReference: {fileID: 0}
+    - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: startNormalizedT
-      value: 0.05
+      value: 0.8
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: endOfPathBehavior
       value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
+      propertyPath: generousHitRadius
+      value: 1.75
       objectReference: {fileID: 0}
     - target: {fileID: 5814147924265736314, guid: 08b0d56b834990d4086d1aa15fb46232, type: 3}
       propertyPath: targetDisplayName
@@ -22999,8 +23037,8 @@ MonoBehaviour:
   movementMode: 0
   endOfPathBehavior: 0
   splineContainer: {fileID: 97492953}
-  startNormalizedT: 0.85
-  speed: 26
+  startNormalizedT: 0
+  speed: 36
   alignToSplineTangent: 1
   turnSmoothSpeed: 7
   bankSensitivity: 1.8
@@ -23018,11 +23056,11 @@ MonoBehaviour:
   chaseRocketSpeed: 21
   chaseRocketDamage: 18
   chaseRocketRadius: 4.5
-  maxHealth: 140
-  bulletMultiplier: 1
+  maxHealth: 185
+  bulletMultiplier: 0.85
   rocketMultiplier: 2.5
   explosionMultiplier: 2
-  generousHitRadius: 5.4
+  generousHitRadius: 1.75
   spinningRotors: []
   wreckSmokeVfxPrefab: {fileID: 6479822545787969908, guid: 764d85bed050355479eb807a53fcab86, type: 3}
   crashExplosionVfxPrefab: {fileID: 6166185224727053794, guid: b30075b8af4a24c40aa98c501713ed0f, type: 3}
@@ -23030,6 +23068,12 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
+  minFireInterval: 6.5
+  maxFireInterval: 11
+  randomWaypointInterval: 3.2
+  evasionAmplitude: 2.8
+  evasionFrequency: 0.82
+  requireLineOfSightToFire: 1
 --- !u!135 &1366744539
 SphereCollider:
   m_ObjectHideFlags: 0
@@ -36361,8 +36405,8 @@ MonoBehaviour:
   movementMode: 0
   endOfPathBehavior: 0
   splineContainer: {fileID: 1988602142}
-  startNormalizedT: 0.65000004
-  speed: 24.5
+  startNormalizedT: 0.4
+  speed: 40.4
   alignToSplineTangent: 1
   turnSmoothSpeed: 7
   bankSensitivity: 1.8
@@ -36380,11 +36424,11 @@ MonoBehaviour:
   chaseRocketSpeed: 21
   chaseRocketDamage: 18
   chaseRocketRadius: 4.5
-  maxHealth: 140
-  bulletMultiplier: 1
+  maxHealth: 185
+  bulletMultiplier: 0.85
   rocketMultiplier: 2.5
   explosionMultiplier: 2
-  generousHitRadius: 5.4
+  generousHitRadius: 1.75
   spinningRotors: []
   wreckSmokeVfxPrefab: {fileID: 6479822545787969908, guid: 764d85bed050355479eb807a53fcab86, type: 3}
   crashExplosionVfxPrefab: {fileID: 6166185224727053794, guid: b30075b8af4a24c40aa98c501713ed0f, type: 3}
@@ -36392,6 +36436,12 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
+  minFireInterval: 6.5
+  maxFireInterval: 11
+  randomWaypointInterval: 3.2
+  evasionAmplitude: 2.8
+  evasionFrequency: 0.82
+  requireLineOfSightToFire: 1
 --- !u!135 &1979672151
 SphereCollider:
   m_ObjectHideFlags: 0

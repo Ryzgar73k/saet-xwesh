@@ -2790,7 +2790,7 @@ MonoBehaviour:
   endOfPathBehavior: 1
   splineContainer: {fileID: 1352686084}
   startNormalizedT: 0.08
-  speed: 16.5
+  speed: 18.5
   alignToSplineTangent: 1
   turnSmoothSpeed: 7
   bankSensitivity: 1.5
@@ -2808,11 +2808,11 @@ MonoBehaviour:
   chaseRocketSpeed: 21
   chaseRocketDamage: 18
   chaseRocketRadius: 4.5
-  maxHealth: 260
-  bulletMultiplier: 1
-  rocketMultiplier: 2.4
-  explosionMultiplier: 2.2
-  generousHitRadius: 3.6
+  maxHealth: 460
+  bulletMultiplier: 0.55
+  rocketMultiplier: 1.95
+  explosionMultiplier: 1.5
+  generousHitRadius: 1.6
   spinningRotors:
   - rotor: {fileID: 173193351}
     localAxis: {x: 0, y: 1, z: 0}
@@ -2826,6 +2826,12 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
+  minFireInterval: 6.5
+  maxFireInterval: 11
+  randomWaypointInterval: 3.2
+  evasionAmplitude: 4
+  evasionFrequency: 0.72
+  requireLineOfSightToFire: 1
 --- !u!65 &173193353
 BoxCollider:
   m_ObjectHideFlags: 0

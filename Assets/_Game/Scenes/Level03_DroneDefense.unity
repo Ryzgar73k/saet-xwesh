@@ -3481,15 +3481,23 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: maxHealth
-      value: 90
+      value: 68
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseSpeed
-      value: 10.4
+      value: 8.4
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: movementMode
       value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: maxFireInterval
+      value: 11.5
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: minFireInterval
+      value: 7
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: splineContainer
@@ -3497,7 +3505,7 @@ PrefabInstance:
       objectReference: {fileID: 1848050612}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketSpeed
-      value: 18
+      value: 14.5
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: startNormalizedT
@@ -3505,11 +3513,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseHeightOffset
-      value: 3.5
+      value: 6.2
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketDamage
-      value: 12
+      value: 9
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseRocketRadius
+      value: 3.2
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: targetDisplayName
@@ -3517,11 +3529,19 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketInterval
-      value: 5
+      value: 8
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseWeaveAmplitude
+      value: 5.2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseWeaveFrequency
+      value: 0.75
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chasePreferredDistance
-      value: 17
+      value: 19.5
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -4751,16 +4771,16 @@ MonoBehaviour:
   hoverBobAmplitude: 0.7
   hoverBobFrequency: 1.8
   hoverPingPong: 1
-  chaseSpeed: 11.3
-  chasePreferredDistance: 14.5
-  chaseHeightOffset: 3.5
-  chaseWeaveAmplitude: 3.4
-  chaseWeaveFrequency: 0.85
-  chaseRocketInterval: 4.6
-  chaseRocketSpeed: 18
-  chaseRocketDamage: 12
-  chaseRocketRadius: 4.5
-  maxHealth: 90
+  chaseSpeed: 8.4
+  chasePreferredDistance: 19.5
+  chaseHeightOffset: 6.2
+  chaseWeaveAmplitude: 5.2
+  chaseWeaveFrequency: 0.75
+  chaseRocketInterval: 8
+  chaseRocketSpeed: 14.5
+  chaseRocketDamage: 9
+  chaseRocketRadius: 3.2
+  maxHealth: 68
   bulletMultiplier: 1
   rocketMultiplier: 3
   explosionMultiplier: 2
@@ -4784,6 +4804,12 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
+  minFireInterval: 7
+  maxFireInterval: 11.5
+  randomWaypointInterval: 3.2
+  evasionAmplitude: 0
+  evasionFrequency: 0.7
+  requireLineOfSightToFire: 1
 --- !u!135 &231636708
 SphereCollider:
   m_ObjectHideFlags: 0
@@ -14824,16 +14850,16 @@ MonoBehaviour:
   hoverBobAmplitude: 0.7
   hoverBobFrequency: 1.8
   hoverPingPong: 1
-  chaseSpeed: 11.75
-  chasePreferredDistance: 17
-  chaseHeightOffset: 5.3
-  chaseWeaveAmplitude: 3.4
-  chaseWeaveFrequency: 0.85
-  chaseRocketInterval: 4.4
-  chaseRocketSpeed: 18
-  chaseRocketDamage: 12
-  chaseRocketRadius: 4.5
-  maxHealth: 90
+  chaseSpeed: 8.4
+  chasePreferredDistance: 19.5
+  chaseHeightOffset: 6.2
+  chaseWeaveAmplitude: 5.2
+  chaseWeaveFrequency: 0.75
+  chaseRocketInterval: 8
+  chaseRocketSpeed: 14.5
+  chaseRocketDamage: 9
+  chaseRocketRadius: 3.2
+  maxHealth: 68
   bulletMultiplier: 1
   rocketMultiplier: 3
   explosionMultiplier: 2
@@ -14857,6 +14883,12 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
+  minFireInterval: 7
+  maxFireInterval: 11.5
+  randomWaypointInterval: 3.2
+  evasionAmplitude: 0
+  evasionFrequency: 0.7
+  requireLineOfSightToFire: 1
 --- !u!135 &734568115
 SphereCollider:
   m_ObjectHideFlags: 0
@@ -15985,15 +16017,23 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: maxHealth
-      value: 90
+      value: 68
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseSpeed
-      value: 9.95
+      value: 8.4
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: movementMode
       value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: maxFireInterval
+      value: 11.5
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: minFireInterval
+      value: 7
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: splineContainer
@@ -16001,7 +16041,7 @@ PrefabInstance:
       objectReference: {fileID: 698974961}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketSpeed
-      value: 18
+      value: 14.5
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: startNormalizedT
@@ -16009,11 +16049,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseHeightOffset
-      value: 5.3
+      value: 6.2
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketDamage
-      value: 12
+      value: 9
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseRocketRadius
+      value: 3.2
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: targetDisplayName
@@ -16021,11 +16065,19 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketInterval
-      value: 5.2000003
+      value: 8
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseWeaveAmplitude
+      value: 5.2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseWeaveFrequency
+      value: 0.75
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chasePreferredDistance
-      value: 14.5
+      value: 19.5
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -17402,11 +17454,23 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: maxHealth
-      value: 90
+      value: 68
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseSpeed
+      value: 8.4
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: movementMode
       value: 2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: maxFireInterval
+      value: 11.5
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: minFireInterval
+      value: 7
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: splineContainer
@@ -17414,7 +17478,7 @@ PrefabInstance:
       objectReference: {fileID: 1993613185}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketSpeed
-      value: 18
+      value: 14.5
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: startNormalizedT
@@ -17422,11 +17486,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseHeightOffset
-      value: 3.5
+      value: 6.2
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketDamage
-      value: 12
+      value: 9
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseRocketRadius
+      value: 3.2
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: targetDisplayName
@@ -17434,11 +17502,19 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chaseRocketInterval
-      value: 5.4
+      value: 8
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseWeaveAmplitude
+      value: 5.2
+      objectReference: {fileID: 0}
+    - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
+      propertyPath: chaseWeaveFrequency
+      value: 0.75
       objectReference: {fileID: 0}
     - target: {fileID: 6996971378680567822, guid: 22ded77fff150a54ab384a4d625db79b, type: 3}
       propertyPath: chasePreferredDistance
-      value: 12
+      value: 19.5
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -25682,16 +25758,16 @@ MonoBehaviour:
   hoverBobAmplitude: 0.7
   hoverBobFrequency: 1.8
   hoverPingPong: 1
-  chaseSpeed: 10.85
-  chasePreferredDistance: 12
-  chaseHeightOffset: 5.3
-  chaseWeaveAmplitude: 3.4
-  chaseWeaveFrequency: 0.85
-  chaseRocketInterval: 4.8
-  chaseRocketSpeed: 18
-  chaseRocketDamage: 12
-  chaseRocketRadius: 4.5
-  maxHealth: 90
+  chaseSpeed: 8.4
+  chasePreferredDistance: 19.5
+  chaseHeightOffset: 6.2
+  chaseWeaveAmplitude: 5.2
+  chaseWeaveFrequency: 0.75
+  chaseRocketInterval: 8
+  chaseRocketSpeed: 14.5
+  chaseRocketDamage: 9
+  chaseRocketRadius: 3.2
+  maxHealth: 68
   bulletMultiplier: 1
   rocketMultiplier: 3
   explosionMultiplier: 2
@@ -25715,6 +25791,12 @@ MonoBehaviour:
   crashCameraShakeIntensity: 0.35
   crashCameraShakeDuration: 0.45
   crashDestroyDelayAfterImpact: 7
+  minFireInterval: 7
+  maxFireInterval: 11.5
+  randomWaypointInterval: 3.2
+  evasionAmplitude: 0
+  evasionFrequency: 0.7
+  requireLineOfSightToFire: 1
 --- !u!135 &1281037515
 SphereCollider:
   m_ObjectHideFlags: 0
@@ -43856,7 +43938,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9f0b13557d6c82f488e0a28fe05e58c1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Combat.HealthComponent
-  maxHealth: 100
+  maxHealth: 140
 --- !u!1 &7318942077982935828
 GameObject:
   m_ObjectHideFlags: 0
