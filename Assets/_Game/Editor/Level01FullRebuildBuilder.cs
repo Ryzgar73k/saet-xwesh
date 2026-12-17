@@ -71,7 +71,8 @@ namespace MobileTacticalFPS.Editor
 
             // All previous spatial passes are retired together. System objects stay intact.
             foreach (string name in new[] { "Environment", "TacticalEnv_Overhaul", "VisualStandard_L01",
-                         "RoadDetail", "L01_Blockout", "MissionFlow_L01", "L01_Infantry" })
+                         "RoadDetail", "L01_Blockout", "MissionFlow_L01", "L01_Infantry",
+                         "L01_ExtractionInfantry" })
             {
                 foreach (GameObject old in scene.GetRootGameObjects())
                     if (old && old.name == name) UnityEngine.Object.DestroyImmediate(old);
@@ -96,12 +97,13 @@ namespace MobileTacticalFPS.Editor
             ConfigureConvoy(convoy, splineObject.GetComponent<SplineContainer>());
             ConfigurePlayer(player);
             GameObject infantry = BuildInfantry(scene);
+            GameObject extractionInfantry = BuildExtractionInfantry(scene);
 
             NavMeshSurface surface = root.AddComponent<NavMeshSurface>();
             surface.collectObjects = CollectObjects.Children;
             surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
             surface.BuildNavMesh();
-            Level01MissionFlowBuilder.BuildIntoScene(scene, infantry);
+            Level01MissionFlowBuilder.BuildIntoScene(scene, infantry, extractionInfantry);
             EditorSceneManager.MarkSceneDirty(scene);
         }
 
@@ -435,6 +437,10 @@ namespace MobileTacticalFPS.Editor
             Block(parent, "EastExit_Bunker", new Vector3(62f, 1.7f, -2f), new Vector3(8f, 3.4f, 5f), cover, -20f);
             Block(parent, "EastExit_CoverA", new Vector3(57f, 0.75f, -10f), new Vector3(5f, 1.5f, 1.2f), cover, -25f);
             Block(parent, "EastExit_CoverB", new Vector3(69f, 0.75f, -14f), new Vector3(5f, 1.5f, 1.2f), cover, 22f);
+            Block(parent, "Extraction_ApproachCover", new Vector3(85f, 0.75f, -26f),
+                new Vector3(4.5f, 1.5f, 1.1f), cover, -20f);
+            Block(parent, "Extraction_RelayCover", new Vector3(104f, 0.75f, -40f),
+                new Vector3(4.5f, 1.5f, 1.1f), cover, 20f);
             Block(parent, "Extraction_GateLeft", new Vector3(124f, 1.4f, -50f), new Vector3(1.2f, 2.8f, 1.2f), cover);
             Block(parent, "Extraction_GateRight", new Vector3(124f, 1.4f, -42f), new Vector3(1.2f, 2.8f, 1.2f), cover);
         }
@@ -553,6 +559,24 @@ namespace MobileTacticalFPS.Editor
                 GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
                 soldier.name = "Counterattack_" + (i + 1);
                 soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f), Quaternion.Euler(0f, 250f, 0f));
+            }
+            root.SetActive(false);
+            return root;
+        }
+
+        private static GameObject BuildExtractionInfantry(Scene scene)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SoldierPrefab);
+            if (!prefab) throw new InvalidOperationException("Enemy soldier prefab missing.");
+            GameObject root = new GameObject("L01_ExtractionInfantry");
+            SceneManager.MoveGameObjectToScene(root, scene);
+            Vector3[] positions = { new Vector3(102f, 0f, -22f), new Vector3(114f, 0f, -33f) };
+            for (int i = 0; i < positions.Length; i++)
+            {
+                GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
+                soldier.name = "ExtractionGuard_" + (i + 1);
+                soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f),
+                    Quaternion.Euler(0f, 245f, 0f));
             }
             root.SetActive(false);
             return root;

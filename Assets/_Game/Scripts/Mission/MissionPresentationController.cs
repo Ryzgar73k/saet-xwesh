@@ -195,7 +195,8 @@ namespace MobileTacticalFPS.Mission
         private void UpdateWaypoint(MissionPhase phase)
         {
             if (!waypointVisual) return;
-            if (phase.kind == MissionPhaseKind.DefeatTargets && _sequence.Mines &&
+            if (phase.kind == MissionPhaseKind.DefeatTargets && !phase.detonateAllMines &&
+                _sequence.Mines &&
                 _sequence.Mines.SelectedMine)
             {
                 waypointVisual.gameObject.SetActive(true);
@@ -203,7 +204,7 @@ namespace MobileTacticalFPS.Mission
                 return;
             }
             bool show = phase.location && phase.kind != MissionPhaseKind.Observe &&
-                phase.kind != MissionPhaseKind.DefeatTargets && phase.kind != MissionPhaseKind.ExternalStage;
+                phase.kind != MissionPhaseKind.ExternalStage;
             waypointVisual.gameObject.SetActive(show);
             if (show)
             {
@@ -263,7 +264,9 @@ namespace MobileTacticalFPS.Mission
             bool wrongWay = Time.time - _enteredAt > 4f && distance > _bestDistance + 8f;
             routeText.text = wrongWay
                 ? $"ROTADAN UZAKLAŞTIN · {distance:0} m"
-                : $"HEDEF · {distance:0} m";
+                : phase.kind == MissionPhaseKind.DefeatTargets
+                    ? $"DÜŞMAN MEVZİSİ · {distance:0} m"
+                    : $"HEDEF · {distance:0} m";
         }
 
         private void UpdateArrow(Vector3 destination)

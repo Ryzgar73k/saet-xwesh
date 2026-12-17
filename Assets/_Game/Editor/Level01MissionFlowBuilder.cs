@@ -25,7 +25,8 @@ namespace MobileTacticalFPS.Editor
             Level01FullRebuildBuilder.Rebuild();
         }
 
-        internal static void BuildIntoScene(Scene scene, GameObject infantryRoot)
+        internal static void BuildIntoScene(Scene scene, GameObject infantryRoot,
+            GameObject extractionInfantryRoot)
         {
             GameObject player = GameObject.Find("Player");
             GameObject missionObject = GameObject.Find("MissionManager");
@@ -50,6 +51,7 @@ namespace MobileTacticalFPS.Editor
             Transform cover = Point(root.transform, "DetonationCover", Level01FullRebuildBuilder.Cover);
             Transform counterattackCue = Point(root.transform, "Counterattack_EastBunker", new Vector3(62f, 0f, -7f));
             Transform exitLane = Point(root.transform, "ExitLane_SouthOfBunker", new Vector3(61f, 0f, -13f));
+            Transform extractionThreat = Point(root.transform, "Extraction_RelayThreat", new Vector3(108f, 0f, -29f));
             Transform extraction = Point(root.transform, "Extraction_EastGate", Level01FullRebuildBuilder.Extraction);
             GameObject exposureObject = new GameObject("RoadExposureZone", typeof(BoxCollider));
             exposureObject.transform.SetParent(root.transform, false);
@@ -175,6 +177,13 @@ namespace MobileTacticalFPS.Editor
             MobileTacticalFPS.Gameplay.EnemySoldierAI[] infantry = infantryRoot.GetComponentsInChildren<MobileTacticalFPS.Gameplay.EnemySoldierAI>(true);
             if (infantry.Length != 2) throw new InvalidOperationException("Level 01 requires two counterattack soldiers.");
             MonoBehaviour[] infantryTargets = Array.ConvertAll(infantry, v => (MonoBehaviour)v);
+            if (!extractionInfantryRoot)
+                throw new InvalidOperationException("Level 01 extraction infantry root is missing.");
+            MobileTacticalFPS.Gameplay.EnemySoldierAI[] extractionInfantry =
+                extractionInfantryRoot.GetComponentsInChildren<MobileTacticalFPS.Gameplay.EnemySoldierAI>(true);
+            if (extractionInfantry.Length != 2)
+                throw new InvalidOperationException("Level 01 requires two extraction guards.");
+            MonoBehaviour[] extractionTargets = Array.ConvertAll(extractionInfantry, v => (MonoBehaviour)v);
             MissionPhase[] phases =
             {
                 new MissionPhase {
@@ -224,12 +233,19 @@ namespace MobileTacticalFPS.Editor
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "DOĞU SIĞINAĞININ GÜNEYİNDEN İLERLE",
-                    location = exitLane, radius = 3.5f, radioClip = Voice("level01_extract.wav"),
-                    radioSubtitle = "Komuta: Yol güvenli. Doğu sığınağının güneyinden tahliye kapısına ilerle."
+                    location = exitLane, radius = 3.5f,
+                    radioSubtitle = "Komuta: Doğu sığınağının güneyinden ilerle. Tahliye hattında hâlâ devriye olabilir."
+                },
+                new MissionPhase {
+                    kind = MissionPhaseKind.DefeatTargets, objective = "TAHLİYE HATTINDAKİ DEVRİYEYİ DURDUR",
+                    location = extractionThreat, targets = extractionTargets,
+                    activateOnEnter = new[] { extractionInfantryRoot },
+                    radioSubtitle = "Komuta: İleride iki asker var! Kayalık siperlerden yaklaş, tahliye yolunu aç."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.Extract, objective = "ÇIKIŞ NOKTASINA ULAŞ",
-                    location = extraction, radius = 3.5f
+                    location = extraction, radius = 3.5f, radioClip = Voice("level01_extract.wav"),
+                    radioSubtitle = "Komuta: Yol güvenli. Tahliye kapısına ilerle."
                 }
             };
 

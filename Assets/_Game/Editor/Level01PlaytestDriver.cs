@@ -385,7 +385,8 @@ namespace MobileTacticalFPS.Editor
                 return;
             }
             WeaponSwitcher switcher = _player.GetComponent<WeaponSwitcher>();
-            if (!switcher || !switcher.EquipBySlot(3))
+            if (!switcher || (!switcher.CurrentWeapon || switcher.CurrentWeapon.SlotNumber != 3) &&
+                !switcher.EquipBySlot(3))
             {
                 CombatReport = "FAIL: AK-74 could not be selected via slot 3.";
                 return;
@@ -475,10 +476,18 @@ namespace MobileTacticalFPS.Editor
             _camera = _player ? _player.GetComponent<CameraModeController>() : null;
             _mission = Object.FindAnyObjectByType<MissionManager>();
             _sequence = Object.FindAnyObjectByType<MissionSequenceController>();
+            _weapon = _player ? _player.GetComponent<WeaponController>() : null;
             if (!EditorApplication.isPlaying || !_player || !_camera || !_mission ||
-                !_sequence || _sequence.PhaseIndex < 7)
+                !_sequence || !_weapon || _sequence.PhaseIndex < 7)
             {
                 ExtractionReport = "FAIL: Start after the counterattack in Play Mode.";
+                return;
+            }
+            WeaponSwitcher switcher = _player.GetComponent<WeaponSwitcher>();
+            if (!switcher || (!switcher.CurrentWeapon || switcher.CurrentWeapon.SlotNumber != 3) &&
+                !switcher.EquipBySlot(3))
+            {
+                ExtractionReport = "FAIL: AK-74 unavailable for extraction perimeter.";
                 return;
             }
             _extractPoint = 0;
@@ -507,6 +516,25 @@ namespace MobileTacticalFPS.Editor
                 FinishExtraction("FAIL: Extraction stopped at " + _player.transform.position +
                     "; state=" + _mission.State);
                 return;
+            }
+            if (_sequence.PhaseIndex == 8)
+            {
+                EnemySoldierAI target = null;
+                foreach (EnemySoldierAI soldier in Object.FindObjectsByType<EnemySoldierAI>())
+                    if (soldier && soldier.name.StartsWith("ExtractionGuard_") && !soldier.IsDefeated &&
+                        (target == null || string.CompareOrdinal(soldier.name, target.name) < 0))
+                        target = soldier;
+                if (target && Vector3.Distance(_player.transform.position, target.transform.position) < 45f)
+                {
+                    Camera active = _camera.ActiveCamera;
+                    if (!active) return;
+                    Vector3 aim = target.transform.position + Vector3.up * 1.15f - active.transform.position;
+                    _camera.SetRotation(Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg,
+                        -Mathf.Atan2(aim.y, new Vector2(aim.x, aim.z).magnitude) * Mathf.Rad2Deg);
+                    Drive(Vector2.zero, false);
+                    _weapon.TryFirePublic();
+                    return;
+                }
             }
             Vector3 delta = ExtractionRoute[_extractPoint] - _player.transform.position;
             delta.y = 0f;
