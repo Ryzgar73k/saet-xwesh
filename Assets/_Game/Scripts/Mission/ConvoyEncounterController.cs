@@ -22,6 +22,8 @@ namespace MobileTacticalFPS.Mission
         [SerializeField, Min(1f)] private float guardShotDamage = 28f;
         [SerializeField, Min(0.1f)] private float guardShotInterval = 0.7f;
         [SerializeField, Min(0f)] private float breachedDepartureDelay = 0.5f;
+        [SerializeField, Min(0f)] private float preparationGraceSeconds = 16f;
+        [SerializeField, Min(0f)] private float approachWarningSeconds = 5f;
         [SerializeField] private bool showVisionArcs = true;
 
         private MissionSequenceController _sequence;
@@ -34,8 +36,18 @@ namespace MobileTacticalFPS.Mission
         private float _exposure;
         private float _nextShotAt;
         private bool _attackedEarly;
+        private float _preparationStartedAt = -1f;
+        private bool _approachWarned;
+        private bool _convoyReleased;
 
         public void Configure(ConvoyVehicle[] convoy) => vehicles = convoy;
+
+        public void ConfigureGuard(float damage, float interval, float exposureSeconds)
+        {
+            guardShotDamage = Mathf.Max(1f, damage);
+            guardShotInterval = Mathf.Max(0.1f, interval);
+            exposedSecondsToFire = Mathf.Max(0.2f, exposureSeconds);
+        }
 
         private void Awake()
         {
@@ -71,9 +83,13 @@ namespace MobileTacticalFPS.Mission
 
         private void OnPhaseEntered(MissionPhase phase, int index)
         {
+            if (phase.kind == MissionPhaseKind.PlantMines && preparationGraceSeconds > 0f)
+                _preparationStartedAt = Time.time;
             if (!phase.releaseConvoyOnEnter || vehicles == null) return;
+            if (_convoyReleased) return;
             foreach (ConvoyVehicle vehicle in vehicles)
                 if (vehicle && !vehicle.IsDefeated) vehicle.ReleaseDeparture(2f);
+            _convoyReleased = true;
         }
 
         private void Update()
@@ -84,6 +100,22 @@ namespace MobileTacticalFPS.Mission
                 return;
             }
             if (!_player || !_health || _health.IsDead || vehicles == null) return;
+            if (!_convoyReleased && _preparationStartedAt >= 0f)
+            {
+                float elapsed = Time.time - _preparationStartedAt;
+                if (!_approachWarned && elapsed >= preparationGraceSeconds - approachWarningSeconds)
+                {
+                    _approachWarned = true;
+                    _presentation?.Announce("Komuta: Konvoy batı virajına yaklaşıyor. Son mayınları kur, görünmeden sipere dön!", 5f);
+                    _presentation?.ShowThreat(0.25f, "KONVOY YAKLAŞIYOR · SİPERE DÖN", 5f);
+                }
+                if (elapsed >= preparationGraceSeconds)
+                {
+                    foreach (ConvoyVehicle vehicle in vehicles)
+                        if (vehicle && !vehicle.IsDefeated) vehicle.ReleaseDeparture(0f);
+                    _convoyReleased = true;
+                }
+            }
             bool combat = _sequence.IsTargetPhase;
             UpdateVisionArcs(combat ? combatSightRange : stagingSightRange);
 

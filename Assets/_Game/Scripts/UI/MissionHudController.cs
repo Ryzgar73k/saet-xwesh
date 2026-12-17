@@ -50,6 +50,7 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private TMP_Text captureStatusText;
 
         private bool _wasMounted;
+        private MissionSequenceController _sequence;
         private EmplacementWeapon[] _emplacements;
 
         private const float ResultButtonWidth = 252f;
@@ -62,6 +63,7 @@ namespace MobileTacticalFPS.UI
             if (!missionManager) missionManager = FindAnyObjectByType<MissionManager>();
             if (!mineController) mineController = FindAnyObjectByType<MinePlantingController>();
             if (!weaponController) weaponController = FindAnyObjectByType<WeaponController>();
+            _sequence = missionManager ? missionManager.GetComponent<MissionSequenceController>() : null;
 
             if (resultPanel)
                 resultPanel.SetActive(false);
@@ -295,6 +297,7 @@ namespace MobileTacticalFPS.UI
 
         private void HandleProgressChanged(int defeated, int total)
         {
+            if (_sequence && _sequence.IsRunning) return;
             if (objectiveProgressText)
                 objectiveProgressText.text = $"HEDEFLER  {defeated}/{total}";
 

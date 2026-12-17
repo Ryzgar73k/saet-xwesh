@@ -140,7 +140,7 @@ public static class TacticalEnvironmentL1To5Builder
         count += CountPlace(root, PineLogs, 10.5f, 5.5f, 28f, 1.15f, playerPos, roadZ, roadHalfWidth, minPlayerDist);
 
         // South roadside framing (Z = 10.5..11.5, avoiding X = 11..21 for clear mine-planting path)
-        float[] fenceXs = { -32f, -24f, -16f, -8f, 30f, 38f };
+        float[] fenceXs = { -32f, -24f, -16f, 30f, 38f };
         for (int i = 0; i < fenceXs.Length; i++)
         {
             count += CountPlace(root, FenceWood, fenceXs[i], 11.0f, 0f, 1.1f, playerPos, roadZ, roadHalfWidth, minPlayerDist);

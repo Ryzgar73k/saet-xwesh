@@ -32,6 +32,10 @@ namespace MobileTacticalFPS.Mission
         public Vector3 mineAreaHalfExtents;
         public Transform[] mineSites;
         [Min(0.5f)] public float mineSiteRadius = 4f;
+        public bool snapMinesToSites;
+        public bool plantSitesInOrder;
+        public bool detonateAllMines;
+        public bool lockUntilRadioEnds;
         [Min(0.1f)] public float holdSeconds = 10f;
         public MonoBehaviour[] targets;
         public MonoBehaviour stageSource;
@@ -81,7 +85,8 @@ namespace MobileTacticalFPS.Mission
                     if (phase.kind == MissionPhaseKind.PlantMines && phase.location)
                     {
                         _mines.SetPlacementArea(phase.location.position, phase.mineAreaHalfExtents);
-                        _mines.SetPlacementSites(phase.mineSites, phase.mineSiteRadius);
+                        _mines.SetPlacementSites(phase.mineSites, phase.mineSiteRadius,
+                            phase.snapMinesToSites, phase.plantSitesInOrder, phase.detonateAllMines);
                         _mines.SetPlantingEnabled(false);
                         _mines.SetDetonationEnabled(false);
                         break;

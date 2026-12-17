@@ -2,6 +2,7 @@
 using System;
 using FpsGame.Gameplay;
 using MobileTacticalFPS.Mission;
+using MobileTacticalFPS.Weapons;
 using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -54,9 +55,10 @@ namespace MobileTacticalFPS.Editor
             if (prior) UnityEngine.Object.DestroyImmediate(prior);
             GameObject root = new GameObject(RootName);
             SceneManager.MoveGameObjectToScene(root, scene);
+            ClearMissionCorridor();
 
-            Transform approach = Point(root.transform, "Approach_LeftOfCliff", 9f, -4f);
-            Transform lookout = Point(root.transform, "Lookout", 16f, 6.5f);
+            Transform approach = Point(root.transform, "Approach_LeftOfCliff", -8f, -4f);
+            Transform lookout = Point(root.transform, "Lookout", -10f, 6.5f);
             Transform mineArea = Point(root.transform, "MineArea_Road", 14f, 18f);
             Transform[] mineSites =
             {
@@ -64,14 +66,14 @@ namespace MobileTacticalFPS.Editor
                 Point(root.transform, "MineSite_2", 14f, 18f),
                 Point(root.transform, "MineSite_3", 28f, 18f)
             };
-            Transform cover = Point(root.transform, "ReturnToCover", 16.25f, 7.73f);
-            Transform exitLane = Point(root.transform, "ExitLane_SouthOfBarrier", 20f, 4f);
+            Transform cover = Point(root.transform, "ReturnToCover", 29f, 6f);
+            Transform exitLane = Point(root.transform, "ExitLane_SouthOfBarrier", 32f, 3f);
             Transform extraction = Point(root.transform, "Extraction_Southeast", 38f, 4f);
 
             // Spawn behind the first rock line. The route around its left side is walkable.
             CharacterController controller = player.GetComponent<CharacterController>();
             if (controller) controller.enabled = false;
-            player.transform.position = new Vector3(16f, 0.15f, -13f);
+            player.transform.position = new Vector3(-14f, 0.15f, -13f);
             player.transform.rotation = Quaternion.identity;
             if (controller) controller.enabled = true;
             EditorUtility.SetDirty(player.transform);
@@ -101,6 +103,13 @@ namespace MobileTacticalFPS.Editor
             UnityEngine.Object.DestroyImmediate(marker.GetComponent<Collider>());
             marker.GetComponent<MeshRenderer>().sharedMaterial = markerMaterial;
             marker.SetActive(false);
+
+            MinePlantingController mineController = player.GetComponent<MinePlantingController>();
+            if (!mineController) throw new InvalidOperationException("Level 01 player is missing MinePlantingController.");
+            mineController.SetStartingMines(3);
+            EditorUtility.SetDirty(mineController);
+            for (int i = 0; i < mineSites.Length; i++)
+                CreateMineSiteMarker(root.transform, mineSites[i], i + 1, markerMaterial);
 
             Transform safeArea = canvas.transform.Find("SafeAreaRoot");
             if (!safeArea) throw new InvalidOperationException("Level 01 HUD is missing SafeAreaRoot.");
@@ -144,6 +153,26 @@ namespace MobileTacticalFPS.Editor
             routeText.raycastTarget = false;
             routeObject.SetActive(false);
 
+            Transform previousArrow = safeArea.Find("MissionRouteArrow");
+            if (previousArrow) UnityEngine.Object.DestroyImmediate(previousArrow.gameObject);
+            GameObject arrowObject = new GameObject("MissionRouteArrow", typeof(RectTransform),
+                typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            arrowObject.transform.SetParent(safeArea, false);
+            RectTransform arrowRect = arrowObject.GetComponent<RectTransform>();
+            arrowRect.anchorMin = new Vector2(0.5f, 1f);
+            arrowRect.anchorMax = new Vector2(0.5f, 1f);
+            arrowRect.pivot = new Vector2(0.5f, 0.5f);
+            arrowRect.anchoredPosition = new Vector2(-210f, -292f);
+            arrowRect.sizeDelta = new Vector2(64f, 64f);
+            TextMeshProUGUI arrowText = arrowObject.GetComponent<TextMeshProUGUI>();
+            arrowText.font = subtitle.font;
+            arrowText.fontSize = 46f;
+            arrowText.alignment = TextAlignmentOptions.Center;
+            arrowText.color = new Color(1f, 0.76f, 0.18f);
+            arrowText.text = "▲";
+            arrowText.raycastTarget = false;
+            arrowObject.SetActive(false);
+
             AudioSource radio = missionObject.GetComponent<AudioSource>();
             if (!radio) radio = missionObject.AddComponent<AudioSource>();
             radio.playOnAwake = false;
@@ -162,6 +191,7 @@ namespace MobileTacticalFPS.Editor
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "SOL PATİKADAN GÖZLEM NOKTASINA İLERLE",
                     location = approach, radius = 3f, radioClip = Voice("level01_approach.wav"),
+                    lockUntilRadioEnds = true,
                     radioSubtitle = "Komuta: Konvoy yaklaşmadan sol patikadan gözlem noktasına ilerle."
                 },
                 new MissionPhase {
@@ -180,9 +210,10 @@ namespace MobileTacticalFPS.Editor
                     kind = MissionPhaseKind.PlantMines, objective = "ÜÇ AYRI NOKTAYA MAYIN YERLEŞTİR",
                     location = mineArea, requiredMines = 3, mineSites = mineSites,
                     mineSiteRadius = 4f,
+                    snapMinesToSites = true, plantSitesInOrder = true, detonateAllMines = true,
                     mineAreaHalfExtents = new Vector3(24f, 3f, 4.2f),
                     radioClip = Voice("level01_mines.wav"),
-                    radioSubtitle = "Komuta: İşaretlenen üç ayrı yol noktasına birer mayın kur. Her patlatma yalnız bir mayını kullanacak."
+                    radioSubtitle = "Komuta: Yolda işaretlenen bir, iki ve üç numaralı noktalara sırayla mayın kur. Konvoy gelmeden sipere dön."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "GÜVENLİ SİPERE GERİ ÇEKİL",
@@ -192,8 +223,9 @@ namespace MobileTacticalFPS.Editor
                 new MissionPhase {
                     kind = MissionPhaseKind.DefeatTargets, objective = "ÜÇ KONVOY ARACINI DURDUR",
                     targets = targetBehaviours, releaseConvoyOnEnter = true,
+                    detonateAllMines = true,
                     radioClip = Voice("level01_attack.wav"),
-                    radioSubtitle = "Komuta: Konvoy geliyor. Patlatmak istediğin mayına bak ve tuşa bas; her seferinde yalnız o mayın patlar."
+                    radioSubtitle = "Komuta: Üç araç mayın hattına dizilince tek komutla hepsini patlat. Erken ya da geç davranırsan araç kaçabilir."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "BARİKATLARIN GÜNEYİNDEN ÇIKIŞA İLERLE",
@@ -212,10 +244,11 @@ namespace MobileTacticalFPS.Editor
             MissionPresentationController presentation =
                 missionObject.GetComponent<MissionPresentationController>();
             if (!presentation) presentation = missionObject.AddComponent<MissionPresentationController>();
-            presentation.Configure(marker.transform, subtitle, routeText, radio);
+            presentation.Configure(marker.transform, subtitle, routeText, radio, arrowText);
             ConvoyEncounterController encounter = missionObject.GetComponent<ConvoyEncounterController>();
             if (!encounter) encounter = missionObject.AddComponent<ConvoyEncounterController>();
             encounter.Configure(vehicles);
+            encounter.ConfigureGuard(22f, 0.85f, 1.5f);
             EditorUtility.SetDirty(sequence);
             EditorUtility.SetDirty(presentation);
             EditorUtility.SetDirty(encounter);
@@ -229,6 +262,53 @@ namespace MobileTacticalFPS.Editor
             obj.transform.SetParent(parent, false);
             obj.transform.position = new Vector3(x, 0.1f, z);
             return obj.transform;
+        }
+
+        private static void ClearMissionCorridor()
+        {
+            GameObject visualRoot = GameObject.Find("VisualStandard_L01");
+            RemoveNear(visualRoot, "Tent_010", new Vector3(8.8f, 0f, 29f));
+            RemoveNear(visualRoot, "Cliff 3", new Vector3(-10f, 0f, 0f));
+            RemoveNear(GameObject.Find("TacticalEnv_Overhaul"), "PT_Modular_Fence_Wood_01",
+                new Vector3(-8f, 0f, 11f));
+        }
+
+        private static void RemoveNear(GameObject root, string name, Vector3 position)
+        {
+            if (!root) return;
+            foreach (Transform item in root.GetComponentsInChildren<Transform>(true))
+                if (item && item.name == name &&
+                    Vector2.Distance(new Vector2(item.position.x, item.position.z),
+                        new Vector2(position.x, position.z)) < 0.75f)
+                {
+                    UnityEngine.Object.DestroyImmediate(item.gameObject);
+                    return;
+                }
+        }
+
+        private static void CreateMineSiteMarker(Transform parent, Transform site, int number, Material material)
+        {
+            GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            disc.name = "MineSite_GroundMarker_" + number;
+            disc.transform.SetParent(parent, false);
+            disc.transform.position = new Vector3(site.position.x, 0.055f, site.position.z);
+            disc.transform.localScale = new Vector3(1.55f, 0.015f, 1.55f);
+            UnityEngine.Object.DestroyImmediate(disc.GetComponent<Collider>());
+            disc.GetComponent<MeshRenderer>().sharedMaterial = material;
+            MineSiteGroundMarker state = disc.AddComponent<MineSiteGroundMarker>();
+            state.Configure(site, number);
+
+            GameObject label = new GameObject("SiteNumber", typeof(TextMeshPro));
+            label.transform.SetParent(parent, false);
+            label.transform.position = site.position + Vector3.up * 0.08f;
+            label.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+            label.transform.localScale = Vector3.one * 0.55f;
+            TextMeshPro text = label.GetComponent<TextMeshPro>();
+            text.font = TMPro.TMP_Settings.defaultFontAsset;
+            text.fontSize = 3f;
+            text.alignment = TextAlignmentOptions.Center;
+            text.color = Color.black;
+            text.text = number.ToString();
         }
 
         private static AudioClip Voice(string fileName)

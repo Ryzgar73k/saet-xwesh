@@ -85,6 +85,9 @@ namespace MobileTacticalFPS.Weapons
         private Transform[] _placementSites;
         private float _placementSiteRadius;
         private bool _selectiveDetonation;
+        private bool _snapToSites;
+        private bool _sitesInOrder;
+        private bool _detonateAllAtOnce;
         private GameObject _selectedMine;
         private Vector3 _previewPoint;
         private Vector3 _previewNormal = Vector3.up;
@@ -123,11 +126,15 @@ namespace MobileTacticalFPS.Weapons
             _hasPlacementArea = halfExtents.x > 0f && halfExtents.z > 0f;
         }
 
-        public void SetPlacementSites(Transform[] sites, float radius)
+        public void SetPlacementSites(Transform[] sites, float radius,
+            bool snapToSites = false, bool sitesInOrder = false, bool detonateAllAtOnce = false)
         {
             _placementSites = sites;
             _placementSiteRadius = Mathf.Max(0.5f, radius);
-            _selectiveDetonation = sites != null && sites.Length > 0;
+            _snapToSites = snapToSites;
+            _sitesInOrder = sitesInOrder;
+            _detonateAllAtOnce = detonateAllAtOnce;
+            _selectiveDetonation = sites != null && sites.Length > 0 && !detonateAllAtOnce;
         }
 
         public int CountFilledSites(Transform[] sites, float radius)
@@ -249,7 +256,8 @@ namespace MobileTacticalFPS.Weapons
                 bool aimJustPressed = _inputSource.AimHeld && !_prevAimHeld;
                 _prevAimHeld = _inputSource.AimHeld;
 
-                if (_inputSource.DetonatePressed || (equipped && aimJustPressed && _plantedMines.Count > 0))
+                if (_inputSource.DetonatePressed ||
+                    (!_detonateAllAtOnce && equipped && aimJustPressed && _plantedMines.Count > 0))
                 {
                     if (_selectiveDetonation) DetonateSelectedMine();
                     else DetonateAll();
@@ -538,6 +546,35 @@ namespace MobileTacticalFPS.Weapons
             point = Vector3.zero;
             normal = Vector3.up;
             hasSurface = false;
+
+            if (_snapToSites && _placementSites != null && _placementSites.Length > 0)
+            {
+                Transform chosen = null;
+                float bestDistance = float.PositiveInfinity;
+                foreach (Transform site in _placementSites)
+                {
+                    if (!site || SiteHasMine(site.position, _placementSiteRadius)) continue;
+                    float distance = Vector2.Distance(new Vector2(transform.position.x, transform.position.z),
+                        new Vector2(site.position.x, site.position.z));
+                    if (_sitesInOrder) { chosen = site; bestDistance = distance; break; }
+                    if (distance < bestDistance) { chosen = site; bestDistance = distance; }
+                }
+                if (!chosen || bestDistance > _placementSiteRadius) return false;
+                RaycastHit[] siteHits = Physics.RaycastAll(chosen.position + Vector3.up * 5f,
+                    Vector3.down, 12f, groundMask, QueryTriggerInteraction.Ignore);
+                Array.Sort(siteHits, (a, b) => a.distance.CompareTo(b.distance));
+                foreach (RaycastHit hit in siteHits)
+                {
+                    if (!hit.collider || hit.collider.transform.IsChildOf(transform) ||
+                        hit.collider.GetComponentInParent<ConvoyVehicle>()) continue;
+                    point = hit.point;
+                    normal = hit.normal;
+                    hasSurface = true;
+                    return Vector3.Angle(normal, Vector3.up) <= maxSlopeAngle &&
+                           (!_hasPlacementArea || IsWithinPlacementArea(point));
+                }
+                return false;
+            }
 
             Camera cam = cameraController && cameraController.ActiveCamera
                 ? cameraController.ActiveCamera

@@ -594,7 +594,6 @@ namespace MobileTacticalFPS.Editor
                 (Cliff5, -37f, -0.5f, 140f, 3.0f),
                 (Cliff1, -28f, 0.2f, 230f, 2.4f),
                 (Cliff6, -19f, -0.8f, 20f, 2.8f),
-                (Cliff3, -10f, 0.0f, 100f, 2.5f),
                 (Cliff4, -1f, -0.8f, 180f, 2.9f),
                 (Cliff7, 8f, 0.2f, 270f, 2.4f),
                 (Cliff2, 17f, -2.2f, 35f, 2.8f),
@@ -696,7 +695,6 @@ namespace MobileTacticalFPS.Editor
 
             // North outpost camp: tents, camo-net observation post, crates and barrels.
             PlacePrefab(ctx, Tent002, 2.0f, 28.2f, 195f, 1.0f, groundY, 0.05f, true);
-            PlacePrefab(ctx, Tent010, 8.8f, 29.0f, 150f, 1.0f, groundY, 0.05f, true);
             BuildSandbagWall(ctx, "NorthOutpost_Sandbag", -3.5f, 27.4f, 170f, 3.0f, groundY);
             BuildCamoNet(ctx, "NorthOutpost_CamoNet", new Vector3(-3.5f, groundY, 27.0f), 8f, 3.2f, 2.6f);
             PlacePrefab(ctx, Box022, 5.4f, 27.2f, 25f, 1.0f, groundY, 0.03f, true);
