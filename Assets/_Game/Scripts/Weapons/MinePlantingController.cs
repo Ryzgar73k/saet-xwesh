@@ -84,6 +84,31 @@ namespace MobileTacticalFPS.Weapons
         public int StartingMines => startingMines;
         public int RemainingMines { get; private set; }
         public int PlantedMineCount => _plantedMines.Count;
+        public bool DetonationEnabled { get; private set; } = true;
+
+        public void SetDetonationEnabled(bool enabled)
+        {
+            if (DetonationEnabled == enabled) return;
+            DetonationEnabled = enabled;
+            SyncTouchDetonateButton();
+            MineStateChanged?.Invoke();
+        }
+
+        public int CountPlantedMinesInArea(Vector3 center, Vector3 halfExtents)
+        {
+            int count = 0;
+            for (int i = _plantedMines.Count - 1; i >= 0; i--)
+            {
+                GameObject mine = _plantedMines[i];
+                if (!mine) continue;
+                Vector3 delta = mine.transform.position - center;
+                if (Mathf.Abs(delta.x) <= halfExtents.x &&
+                    Mathf.Abs(delta.y) <= Mathf.Max(halfExtents.y, 2f) &&
+                    Mathf.Abs(delta.z) <= halfExtents.z)
+                    count++;
+            }
+            return count;
+        }
         public bool CanPlantNow => _canPlantNow;
 
         public bool IsMineEquipped =>
@@ -257,6 +282,8 @@ namespace MobileTacticalFPS.Weapons
 
         public bool DetonateAll()
         {
+            if (!DetonationEnabled)
+                return false;
             CleanupNullMines();
             if (_plantedMines.Count == 0)
                 return false;
@@ -895,7 +922,7 @@ namespace MobileTacticalFPS.Weapons
         public void SyncTouchDetonateButton()
         {
             if (_combinedInput)
-                _combinedInput.SetDetonateButtonVisible(_plantedMines.Count > 0);
+                _combinedInput.SetDetonateButtonVisible(DetonationEnabled && _plantedMines.Count > 0);
         }
 
         private void ResolveInputSource()

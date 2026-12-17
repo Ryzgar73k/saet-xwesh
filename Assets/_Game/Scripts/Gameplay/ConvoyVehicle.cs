@@ -93,6 +93,7 @@ namespace FpsGame.Gameplay
         private int _waypointIndex;
         private bool _routeComplete;
         private bool _initialized;
+        private bool _departureHeld;
         private bool _useSpline;
         private bool _wreckSmokeSpawned;
         private float _lateralOffset;
@@ -150,6 +151,17 @@ namespace FpsGame.Gameplay
         private float _departureAt;
         private float _routeSpeedScale = 1f;
 
+        public void HoldDeparture()
+        {
+            _departureHeld = true;
+        }
+
+        public void ReleaseDeparture(float warningSeconds = 2f)
+        {
+            _departureAt = Time.time + Mathf.Max(0f, warningSeconds);
+            _departureHeld = false;
+        }
+
         private float EffectiveMoveSpeed()
         {
             return Mathf.Max(0f, moveSpeed) * _routeSpeedScale;
@@ -204,7 +216,7 @@ namespace FpsGame.Gameplay
                 return;
             }
 
-            if (_routeComplete || HasEscaped)
+            if (_routeComplete || HasEscaped || _departureHeld)
                 return;
 
             UpdateOvertakeState();

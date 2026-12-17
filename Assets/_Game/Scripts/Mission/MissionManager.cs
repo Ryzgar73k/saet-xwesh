@@ -61,6 +61,7 @@ namespace MobileTacticalFPS.Mission
 
         private readonly List<IMissionTarget> _targets = new List<IMissionTarget>();
         private float _resourcesExhaustedAt = -1f;
+        private MissionSequenceController _sequence;
 
         public LevelConfig Config => levelConfig;
         public MissionState State { get; private set; } = MissionState.InProgress;
@@ -77,6 +78,7 @@ namespace MobileTacticalFPS.Mission
 
         private void Awake()
         {
+            _sequence = GetComponent<MissionSequenceController>();
             if (!cameraController) cameraController = FindAnyObjectByType<CameraModeController>();
             if (!inputSource) inputSource = FindAnyObjectByType<CombinedPlayerInputSource>();
             if (!weaponController) weaponController = FindAnyObjectByType<WeaponController>();
@@ -222,6 +224,11 @@ namespace MobileTacticalFPS.Mission
             if (State != MissionState.InProgress)
                 return;
 
+            // A scene-owned sequence decides when its final phase is complete.
+            // Keep tracking targets here for the HUD and resource checks.
+            if (_sequence)
+                return;
+
             // A single straggler escaping does not end the mission while other targets remain
             // in play; the mission only fails when nothing killable is left and something got away.
             if (escaped > 0 && active == 0 && defeated < TotalTargets)
@@ -242,6 +249,11 @@ namespace MobileTacticalFPS.Mission
 
         private void EvaluateExhaustionFailure()
         {
+            if (_sequence && !_sequence.IsTargetPhase)
+            {
+                _resourcesExhaustedAt = -1f;
+                return;
+            }
             if (TotalTargets <= 0 || DefeatedTargets >= TotalTargets)
                 return;
 
@@ -328,6 +340,28 @@ namespace MobileTacticalFPS.Mission
             }
 
             MissionStateChanged?.Invoke(State, FailureReason);
+        }
+
+        public void RefreshTargets()
+        {
+            SubscribeTargets(false);
+            DiscoverTargets();
+            SubscribeTargets(true);
+            RecountAndEvaluate();
+        }
+
+        public void CompleteSequence()
+        {
+            if (!_sequence || State != MissionState.InProgress)
+                return;
+            SetState(MissionState.Completed, "Görev tamamlandı.");
+            PlayerProgress.AddGold(75);
+        }
+
+        public void FailSequence(string reason)
+        {
+            if (_sequence && State == MissionState.InProgress)
+                SetState(MissionState.Failed, reason);
         }
 
         private void HandlePlayerDamaged(DamageInfo info, float remainingHp)
