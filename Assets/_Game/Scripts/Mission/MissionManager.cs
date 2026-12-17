@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using FpsGame.Gameplay;
 using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Gameplay;
@@ -386,7 +387,10 @@ namespace MobileTacticalFPS.Mission
             if (weaponController)
                 weaponController.SetExternalLock(true);
 
-            SetState(MissionState.Failed, "ETKİSİZ HALE GETİRİLDİN");
+            bool convoyShot = fatalInfo.Source && fatalInfo.Source.GetComponent<ConvoyVehicle>();
+            SetState(MissionState.Failed, convoyShot
+                ? "KONVOY TARAFINDAN VURULDUN"
+                : "ETKİSİZ HALE GETİRİLDİN");
         }
 
         public void RestartLevel()

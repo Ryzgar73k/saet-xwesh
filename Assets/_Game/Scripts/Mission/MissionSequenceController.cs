@@ -1,4 +1,5 @@
 using System;
+using MobileTacticalFPS.Combat;
 using FpsGame.Gameplay;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
@@ -49,6 +50,11 @@ namespace MobileTacticalFPS.Mission
         [SerializeField] private Transform waypointVisual;
         [SerializeField] private TMP_Text radioSubtitleText;
         [SerializeField] private AudioSource radioSource;
+        [Header("Convoy Guard Response")]
+        [SerializeField, Min(1f)] private float stagingSpotRange = 8f;
+        [SerializeField, Min(1f)] private float combatSpotRange = 14f;
+        [SerializeField, Min(0.1f)] private float guardAimSeconds = 0.9f;
+        [SerializeField, Min(0f)] private float breachedDepartureDelay = 0.5f;
 
         private MissionManager _mission;
         private MissionHudController _hud;
@@ -60,6 +66,8 @@ namespace MobileTacticalFPS.Mission
         private float _phaseEnteredAt;
         private float _nextGuidanceAt;
         private bool _showingGuidance;
+        private bool _convoyAlerted;
+        private float _guardFireAt;
 
         public bool IsRunning => _phaseIndex >= 0 && phases != null && _phaseIndex < phases.Length;
         public bool IsTargetPhase => IsRunning && phases[_phaseIndex].kind == MissionPhaseKind.DefeatTargets;
@@ -122,6 +130,8 @@ namespace MobileTacticalFPS.Mission
             }
 
             MissionPhase phase = phases[_phaseIndex];
+            if (UpdateConvoyGuardFire()) return;
+            if (TryTriggerConvoyBreach()) return;
             if (TryCatchUp()) return;
             if (radioSubtitleText && !_showingGuidance && radioSubtitleText.gameObject.activeSelf && Time.time >= _subtitleUntil)
                 radioSubtitleText.gameObject.SetActive(false);
@@ -197,7 +207,7 @@ namespace MobileTacticalFPS.Mission
                 {
                     if (next.location && (InsideArea(position, next.location.position, next.mineAreaHalfExtents) ||
                         (_mines && _mines.CountPlantedMinesInArea(next.location.position,
-                            next.mineAreaHalfExtents) > 0) || NearHeldConvoy(position, 12f)))
+                            next.mineAreaHalfExtents) > 0)))
                     {
                         EnterPhase(i);
                         return true;
@@ -211,13 +221,107 @@ namespace MobileTacticalFPS.Mission
             return false;
         }
 
-        private bool NearHeldConvoy(Vector3 position, float radius)
+        private bool TryTriggerConvoyBreach()
         {
-            if (heldConvoy == null) return false;
+            if (_convoyAlerted || !_player || heldConvoy == null ||
+                phases[_phaseIndex].kind == MissionPhaseKind.DefeatTargets)
+                return false;
+
+            int combatIndex = -1;
+            for (int i = _phaseIndex + 1; i < phases.Length; i++)
+                if (phases[i].kind == MissionPhaseKind.DefeatTargets && phases[i].releaseConvoyOnEnter)
+                {
+                    combatIndex = i;
+                    break;
+                }
+            if (combatIndex < 0) return false;
+
             foreach (ConvoyVehicle vehicle in heldConvoy)
-                if (vehicle && FlatDistance(position, vehicle.transform.position) <= radius)
-                    return true;
+            {
+                if (!GuardCanSeePlayer(vehicle, stagingSpotRange))
+                    continue;
+
+                // Reaching the guarded convoy exposes the ambush. It immediately
+                // becomes a live fight; standing in sight lets the guards shoot.
+                _convoyAlerted = true;
+                _guardFireAt = Time.time + guardAimSeconds;
+                EnterPhase(combatIndex);
+                foreach (ConvoyVehicle departing in heldConvoy)
+                    if (departing && !departing.IsDefeated)
+                        departing.ReleaseDeparture(breachedDepartureDelay);
+                if (radioSubtitleText)
+                {
+                    radioSubtitleText.text = "Komuta: Konvoy seni gördü! Ateş altındasın, sipere kaç!";
+                    radioSubtitleText.gameObject.SetActive(true);
+                    _subtitleUntil = Time.time + 5f;
+                }
+                return true;
+            }
             return false;
+        }
+
+        private bool UpdateConvoyGuardFire()
+        {
+            if (!_player || heldConvoy == null || (!_convoyAlerted && !IsTargetPhase))
+                return false;
+            HealthComponent health = _player.GetComponent<HealthComponent>();
+            if (!health || health.IsDead) return false;
+
+            ConvoyVehicle shooter = null;
+            foreach (ConvoyVehicle vehicle in heldConvoy)
+                if (GuardCanSeePlayer(vehicle, combatSpotRange))
+                {
+                    shooter = vehicle;
+                    break;
+                }
+
+            if (!shooter)
+            {
+                if (_convoyAlerted) _guardFireAt = Time.time + guardAimSeconds; // Cover breaks aim.
+                return false;
+            }
+            if (!_convoyAlerted)
+            {
+                _convoyAlerted = true;
+                _guardFireAt = Time.time + guardAimSeconds;
+            }
+            if (Time.time < _guardFireAt) return false;
+
+            health.TakeDamage(new DamageInfo
+            {
+                Amount = health.MaxHealth,
+                Type = DamageType.Bullet,
+                Source = shooter.gameObject,
+                Victim = _player.gameObject,
+                HitPoint = _player.transform.position + Vector3.up,
+                Direction = (_player.transform.position - shooter.transform.position).normalized
+            });
+            return true;
+        }
+
+        private bool GuardCanSeePlayer(ConvoyVehicle vehicle, float range)
+        {
+            if (!vehicle || vehicle.IsDefeated || vehicle.HasEscaped || !vehicle.gameObject.activeInHierarchy)
+                return false;
+
+            Vector3 eye = vehicle.transform.position + Vector3.up * 2.4f + vehicle.transform.forward * 1.5f;
+            Vector3 target = _player.transform.position + Vector3.up * 1.2f;
+            Vector3 ray = target - eye;
+            if (ray.sqrMagnitude > range * range || Mathf.Abs(ray.y) > 4f) return false;
+
+            RaycastHit[] hits = Physics.RaycastAll(eye, ray.normalized, ray.magnitude,
+                ~0, QueryTriggerInteraction.Ignore);
+            float nearest = float.PositiveInfinity;
+            Collider first = null;
+            foreach (RaycastHit hit in hits)
+            {
+                if (!hit.collider || hit.collider.GetComponentInParent<ConvoyVehicle>() == vehicle ||
+                    hit.distance >= nearest)
+                    continue;
+                nearest = hit.distance;
+                first = hit.collider;
+            }
+            return first && first.GetComponentInParent<PlayerMotor>() == _player;
         }
 
         private static bool InsideArea(Vector3 point, Vector3 center, Vector3 halfExtents)
