@@ -88,6 +88,17 @@ namespace MobileTacticalFPS.Weapons
         public int RemainingMines { get; private set; }
         public int PlantedMineCount => _plantedMines.Count;
         public bool DetonationEnabled { get; private set; } = true;
+        public bool PlantingEnabled { get; private set; } = true;
+
+        public void SetPlantingEnabled(bool enabled)
+        {
+            PlantingEnabled = enabled;
+            if (!enabled)
+            {
+                _canPlantNow = false;
+                if (_previewMarker) _previewMarker.SetActive(false);
+            }
+        }
 
         public void SetDetonationEnabled(bool enabled)
         {
@@ -176,7 +187,7 @@ namespace MobileTacticalFPS.Weapons
             }
 
             bool equipped = IsMineEquipped;
-            if (!equipped || RemainingMines <= 0)
+            if (!equipped || RemainingMines <= 0 || !PlantingEnabled)
             {
                 _canPlantNow = false;
                 if (_previewMarker) _previewMarker.SetActive(false);
@@ -245,7 +256,7 @@ namespace MobileTacticalFPS.Weapons
 
         public bool TryPlantMine()
         {
-            if (!IsMineEquipped || RemainingMines <= 0)
+            if (!PlantingEnabled || !IsMineEquipped || RemainingMines <= 0)
                 return false;
 
             if (playerMotor && !playerMotor.IsGrounded)

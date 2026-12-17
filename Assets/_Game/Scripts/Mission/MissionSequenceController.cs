@@ -11,12 +11,13 @@ namespace MobileTacticalFPS.Mission
 {
     public enum MissionPhaseKind
     {
-        ReachPoint,
-        PlantMines,
-        DefeatTargets,
-        HoldArea,
-        MountEmplacement,
-        Extract
+        ReachPoint = 0,
+        PlantMines = 1,
+        DefeatTargets = 2,
+        HoldArea = 3,
+        MountEmplacement = 4,
+        Extract = 5,
+        Observe = 6
     }
 
     [Serializable]
@@ -25,7 +26,9 @@ namespace MobileTacticalFPS.Mission
         public string objective;
         public MissionPhaseKind kind;
         public Transform location;
+        public Transform observationTarget;
         [Min(0.5f)] public float radius = 3f;
+        [Min(0f)] public float cameraFocusSeconds = 2.2f;
         [Min(1)] public int requiredMines = 1;
         public Vector3 mineAreaHalfExtents;
         [Min(0.1f)] public float holdSeconds = 10f;
@@ -60,6 +63,8 @@ namespace MobileTacticalFPS.Mission
         private MissionHudController _hud;
         private MinePlantingController _mines;
         private PlayerMotor _player;
+        private CameraModeController _camera;
+        private WeaponController _weapons;
         private int _phaseIndex = -1;
         private float _holdElapsed;
         private float _subtitleUntil;
@@ -68,6 +73,10 @@ namespace MobileTacticalFPS.Mission
         private bool _showingGuidance;
         private bool _convoyAlerted;
         private float _guardFireAt;
+        private bool _observationControlHeld;
+        private bool _movementWasLocked;
+        private bool _weaponsWereLocked;
+        private bool _plantingUnlocked;
 
         public bool IsRunning => _phaseIndex >= 0 && phases != null && _phaseIndex < phases.Length;
         public bool IsTargetPhase => IsRunning && phases[_phaseIndex].kind == MissionPhaseKind.DefeatTargets;
@@ -89,6 +98,11 @@ namespace MobileTacticalFPS.Mission
             _hud = FindAnyObjectByType<MissionHudController>();
             _mines = FindAnyObjectByType<MinePlantingController>();
             _player = FindAnyObjectByType<PlayerMotor>();
+            if (_player)
+            {
+                _camera = _player.GetComponent<CameraModeController>();
+                _weapons = _player.GetComponent<WeaponController>();
+            }
             if (!radioSource) radioSource = GetComponent<AudioSource>();
             if (_mines) _mines.SetDetonationEnabled(false);
 
@@ -97,6 +111,7 @@ namespace MobileTacticalFPS.Mission
                     if (phase.kind == MissionPhaseKind.PlantMines && phase.location)
                     {
                         _mines.SetPlacementArea(phase.location.position, phase.mineAreaHalfExtents);
+                        _mines.SetPlantingEnabled(false);
                         break;
                     }
 
@@ -122,6 +137,7 @@ namespace MobileTacticalFPS.Mission
         {
             if (!IsRunning || !_mission || _mission.State != MissionState.InProgress)
             {
+                ReleaseObservationControl(false);
                 if (waypointVisual && waypointVisual.gameObject.activeSelf)
                     waypointVisual.gameObject.SetActive(false);
                 if (radioSubtitleText && radioSubtitleText.gameObject.activeSelf)
@@ -130,6 +146,8 @@ namespace MobileTacticalFPS.Mission
             }
 
             MissionPhase phase = phases[_phaseIndex];
+            if (_observationControlHeld && (!_camera || !_camera.IsMissionFocusActive))
+                ReleaseObservationControl(true);
             if (UpdateConvoyGuardFire()) return;
             if (TryTriggerConvoyBreach()) return;
             if (TryCatchUp()) return;
@@ -145,6 +163,7 @@ namespace MobileTacticalFPS.Mission
 
         private void EnterPhase(int index)
         {
+            ReleaseObservationControl(_mission && _mission.State == MissionState.InProgress);
             _phaseIndex = index;
             _holdElapsed = 0f;
             _phaseEnteredAt = Time.time;
@@ -159,6 +178,20 @@ namespace MobileTacticalFPS.Mission
             }
 
             MissionPhase phase = phases[index];
+            if (phase.kind == MissionPhaseKind.PlantMines || phase.kind == MissionPhaseKind.DefeatTargets)
+                _plantingUnlocked = true;
+            if (_mines && !_mines.PlantingEnabled && _plantingUnlocked)
+                _mines.SetPlantingEnabled(true);
+            if (phase.kind == MissionPhaseKind.Observe && phase.observationTarget && _camera)
+            {
+                _movementWasLocked = _player && _player.IsMovementLocked;
+                _weaponsWereLocked = _weapons && _weapons.IsExternallyLocked;
+                if (_player) _player.SetMovementLocked(true);
+                if (_weapons) _weapons.SetExternalLock(true);
+                _observationControlHeld = true;
+                _camera.SetMissionFocus(phase.observationTarget, phase.cameraFocusSeconds);
+                if (!_camera.IsMissionFocusActive) ReleaseObservationControl(true);
+            }
             if (phase.activateOnEnter != null)
             {
                 foreach (GameObject item in phase.activateOnEnter)
@@ -187,6 +220,23 @@ namespace MobileTacticalFPS.Mission
             if (_hud) _hud.SetObjectivePhase(phase.objective, 0f);
         }
 
+        private void ReleaseObservationControl(bool restoreInput)
+        {
+            if (!_observationControlHeld) return;
+            _observationControlHeld = false;
+            if (_camera) _camera.ClearMissionFocus();
+            if (restoreInput)
+            {
+                if (_player) _player.SetMovementLocked(_movementWasLocked);
+                if (_weapons) _weapons.SetExternalLock(_weaponsWereLocked);
+            }
+        }
+
+        private void OnDisable()
+        {
+            ReleaseObservationControl(_mission && _mission.State == MissionState.InProgress);
+        }
+
         private bool TryCatchUp()
         {
             if (!_player || !IsRunning || phases[_phaseIndex].kind != MissionPhaseKind.ReachPoint)
@@ -205,9 +255,8 @@ namespace MobileTacticalFPS.Mission
 
                 if (next.kind == MissionPhaseKind.PlantMines)
                 {
-                    if (next.location && (InsideArea(position, next.location.position, next.mineAreaHalfExtents) ||
-                        (_mines && _mines.CountPlantedMinesInArea(next.location.position,
-                            next.mineAreaHalfExtents) > 0)))
+                    if (next.location && InsideArea(position, next.location.position,
+                        next.mineAreaHalfExtents))
                     {
                         EnterPhase(i);
                         return true;
@@ -238,20 +287,28 @@ namespace MobileTacticalFPS.Mission
 
             foreach (ConvoyVehicle vehicle in heldConvoy)
             {
-                if (!GuardCanSeePlayer(vehicle, stagingSpotRange))
+                if (!vehicle) continue;
+                bool attacked = vehicle.IsDefeated || vehicle.CurrentHealth < vehicle.MaxHealth - 0.01f;
+                bool spotted = GuardCanSeePlayer(vehicle, stagingSpotRange);
+                if (!attacked && !spotted)
                     continue;
 
-                // Reaching the guarded convoy exposes the ambush. It immediately
-                // becomes a live fight; standing in sight lets the guards shoot.
-                _convoyAlerted = true;
-                _guardFireAt = Time.time + guardAimSeconds;
+                // Being spotted or attacking early starts the live fight. Only a
+                // confirmed line of sight starts the guards' firing timer.
+                if (spotted)
+                {
+                    _convoyAlerted = true;
+                    _guardFireAt = Time.time + guardAimSeconds;
+                }
                 EnterPhase(combatIndex);
                 foreach (ConvoyVehicle departing in heldConvoy)
                     if (departing && !departing.IsDefeated)
                         departing.ReleaseDeparture(breachedDepartureDelay);
                 if (radioSubtitleText)
                 {
-                    radioSubtitleText.text = "Komuta: Konvoy seni gördü! Ateş altındasın, sipere kaç!";
+                    radioSubtitleText.text = spotted
+                        ? "Komuta: Konvoy seni gördü! Ateş altındasın, sipere kaç!"
+                        : "Komuta: Erken ateş açtın! Konvoy harekete geçiyor!";
                     radioSubtitleText.gameObject.SetActive(true);
                     _subtitleUntil = Time.time + 5f;
                 }
@@ -344,6 +401,14 @@ namespace MobileTacticalFPS.Mission
                 float distance = FlatDistance(_player.transform.position, phase.location.position);
                 hint = $"İŞARET {distance:0} m {DirectionHint(phase.location.position)}";
             }
+            else if (phase.kind == MissionPhaseKind.Observe && _player && phase.location)
+            {
+                hint = FlatDistance(_player.transform.position, phase.location.position) > phase.radius + 1f
+                    ? "GÖZLEM NOKTASINA GERİ DÖN"
+                    : _observationControlHeld
+                        ? "KONVOYUN YOLUNU İNCELE"
+                        : "KONVOYA BAKIŞINI TUT VE GÜZERGÂHI GÖZLE";
+            }
             else if (phase.kind == MissionPhaseKind.PlantMines && _mines && phase.location)
             {
                 int planted = _mines.CountPlantedMinesInArea(phase.location.position,
@@ -415,6 +480,23 @@ namespace MobileTacticalFPS.Mission
                     float distance = FlatDistance(_player.transform.position, phase.location.position);
                     progress = Mathf.Clamp01(1f - distance / Mathf.Max(phase.radius * 4f, 1f));
                     return distance <= phase.radius;
+                }
+                case MissionPhaseKind.Observe:
+                {
+                    if (!_player || !phase.location || !phase.observationTarget ||
+                        !_camera || !_camera.ActiveCamera)
+                        return false;
+                    bool inPosition = FlatDistance(_player.transform.position,
+                        phase.location.position) <= phase.radius + 1f;
+                    Vector3 toward = phase.observationTarget.position - _camera.ActiveCamera.transform.position;
+                    bool watching = toward.sqrMagnitude > 0.01f &&
+                        Vector3.Angle(_camera.ActiveCamera.transform.forward, toward) <= 23f;
+                    if (!_observationControlHeld && inPosition && watching)
+                        _holdElapsed += Time.deltaTime;
+                    else if (!inPosition || !watching)
+                        _holdElapsed = Mathf.Max(0f, _holdElapsed - Time.deltaTime * 2f);
+                    progress = Mathf.Clamp01(_holdElapsed / Mathf.Max(0.1f, phase.holdSeconds));
+                    return _holdElapsed >= phase.holdSeconds;
                 }
                 case MissionPhaseKind.PlantMines:
                 {

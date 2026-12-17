@@ -73,6 +73,11 @@ namespace MobileTacticalFPS.Editor
             ConvoyVehicle[] vehicles = convoyRoot.GetComponentsInChildren<ConvoyVehicle>(true);
             if (vehicles.Length != 3)
                 throw new InvalidOperationException("Level 01 requires exactly three convoy vehicles.");
+            ConvoyVehicle observedVehicle = vehicles[0];
+            foreach (ConvoyVehicle vehicle in vehicles)
+                if ((vehicle.transform.position - lookout.position).sqrMagnitude <
+                    (observedVehicle.transform.position - lookout.position).sqrMagnitude)
+                    observedVehicle = vehicle;
 
             Material markerMaterial = AssetDatabase.LoadAssetAtPath<Material>(MarkerMaterialPath);
             if (!markerMaterial)
@@ -136,8 +141,15 @@ namespace MobileTacticalFPS.Editor
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "YOLU GÖZLE VE PUSU NOKTASINA ULAŞ",
-                    location = lookout, radius = 3f, radioClip = Voice("level01_lookout.wav"),
-                    radioSubtitle = "Komuta: Önündeki yol konvoyun güzergâhı. Mayınları yola yerleştireceğiz."
+                    location = lookout, radius = 3f,
+                    radioSubtitle = "Komuta: Gözlem noktasına çık; konvoyun yolunu incele."
+                },
+                new MissionPhase {
+                    kind = MissionPhaseKind.Observe, objective = "KONVOYU GÖZLE VE GÜZERGÂHINI ÖĞREN",
+                    location = lookout, observationTarget = observedVehicle.transform,
+                    radius = 3f, cameraFocusSeconds = 2.2f, holdSeconds = 2.5f,
+                    radioClip = Voice("level01_lookout.wav"),
+                    radioSubtitle = "Komuta: Konvoyu izle. Bu yol onların güzergâhı; mayınları araçların geçeceği hatta kuracağız."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.PlantMines, objective = "YOLA EN AZ İKİ MAYIN YERLEŞTİR",

@@ -62,6 +62,9 @@ namespace MobileTacticalFPS.Player
 
         private float _currentTpsDistance;
         private Transform _externalMount;
+        private Transform _missionFocus;
+        private float _missionFocusUntil;
+        private float _missionFocusTurnSpeed;
 
         // ── ADS / slowdown state ───────────────────────────────────────────────────
         private bool   _adsActive;
@@ -97,6 +100,7 @@ namespace MobileTacticalFPS.Player
         public float Yaw                         => _yaw;
         public float Pitch                       => _pitch;
         public bool IsExternallyControlled       => _externalMount != null;
+        public bool IsMissionFocusActive          => _missionFocus && Time.time < _missionFocusUntil;
 
         public event Action<CameraViewMode> CameraModeChanged;
 
@@ -140,11 +144,28 @@ namespace MobileTacticalFPS.Player
                 return;
             }
 
-            if (_inputSource != null && _inputSource.CameraTogglePressed && cameraPolicy == LevelCameraPolicy.Toggleable)
+            bool missionFocusActive = IsMissionFocusActive;
+            if (_missionFocus && !missionFocusActive) _missionFocus = null;
+
+            if (!missionFocusActive && _inputSource != null && _inputSource.CameraTogglePressed && cameraPolicy == LevelCameraPolicy.Toggleable)
                 ToggleCameraMode();
 
             Vector2 lookInput = Vector2.zero;
-            if (_inputSource != null)
+            if (missionFocusActive)
+            {
+                Vector3 from = cameraPivot ? cameraPivot.position : transform.position + Vector3.up * 1.6f;
+                Vector3 toward = _missionFocus.position - from;
+                if (toward.sqrMagnitude > 0.01f)
+                {
+                    float targetYaw = Mathf.Atan2(toward.x, toward.z) * Mathf.Rad2Deg;
+                    float targetPitch = -Mathf.Atan2(toward.y,
+                        new Vector2(toward.x, toward.z).magnitude) * Mathf.Rad2Deg;
+                    float step = _missionFocusTurnSpeed * Time.deltaTime;
+                    _yaw = Mathf.MoveTowardsAngle(_yaw, targetYaw, step);
+                    _pitch = Mathf.MoveTowards(_pitch, Mathf.Clamp(targetPitch, minPitch, maxPitch), step);
+                }
+            }
+            else if (_inputSource != null)
             {
                 Vector2 look = _inputSource.LookDelta;
                 lookInput = look;
@@ -189,6 +210,7 @@ namespace MobileTacticalFPS.Player
 
         public void SetExternalMount(Transform mount, float fovOverride = -1f)
         {
+            if (mount) ClearMissionFocus();
             _externalMount = mount;
 
             if (_externalMount)
@@ -240,6 +262,20 @@ namespace MobileTacticalFPS.Player
             _yaw   = yawDegrees;
             _pitch = Mathf.Clamp(pitchDegrees, minPitch, maxPitch);
             ApplyPivotRotation();
+        }
+
+        public void SetMissionFocus(Transform target, float seconds, float turnSpeed = 95f)
+        {
+            if (!target || _externalMount) return;
+            ClearSoftMagnetism();
+            _missionFocus = target;
+            _missionFocusUntil = Time.time + Mathf.Max(0.1f, seconds);
+            _missionFocusTurnSpeed = Mathf.Max(1f, turnSpeed);
+        }
+
+        public void ClearMissionFocus()
+        {
+            _missionFocus = null;
         }
 
         public void SetFovOverride(float fov)
