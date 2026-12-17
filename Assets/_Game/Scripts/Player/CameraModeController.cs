@@ -323,6 +323,13 @@ namespace MobileTacticalFPS.Player
         /// <summary>Cancels magnetism immediately (no residual pull or camera fight).</summary>
         public void ClearSoftMagnetism()
         {
+            // Keep the visible view angle when the player turns away or the target
+            // disappears. Dropping a nonzero offset here used to snap the camera back.
+            if (_hasMagnetismTarget)
+            {
+                _yaw += _magnetismYawOffset;
+                _pitch = Mathf.Clamp(_pitch + _magnetismPitchOffset, minPitch, maxPitch);
+            }
             _hasMagnetismTarget      = false;
             _magnetismYawOffset      = 0f;
             _magnetismPitchOffset    = 0f;

@@ -864,13 +864,37 @@ namespace MobileTacticalFPS.Editor
 
             Material urpTerrain = AssetDatabase.LoadAssetAtPath<Material>(MatUrpTerrain);
             Terrain[] terrains = UnityEngine.Object.FindObjectsByType<Terrain>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            Dictionary<TerrainData, TerrainData> sceneCopies = new Dictionary<TerrainData, TerrainData>();
             HashSet<TerrainData> handled = new HashSet<TerrainData>();
             int dataCount = 0;
 
             foreach (Terrain terrain in terrains)
             {
                 if (!terrain || !terrain.terrainData) continue;
-                TerrainData td = terrain.terrainData;
+                TerrainData source = terrain.terrainData;
+                TerrainData td = source;
+                string sourcePath = AssetDatabase.GetAssetPath(source);
+                if (!sourcePath.StartsWith("Assets/_Game/", StringComparison.Ordinal))
+                {
+                    if (!sceneCopies.TryGetValue(source, out td))
+                    {
+                        string sourceGuid = AssetDatabase.AssetPathToGUID(sourcePath);
+                        string copyPath = TerrainDir + "/" + ctx.Scene.name + "_" + sourceGuid + ".asset";
+                        td = AssetDatabase.LoadAssetAtPath<TerrainData>(copyPath);
+                        if (!td)
+                        {
+                            td = UnityEngine.Object.Instantiate(source);
+                            td.name = ctx.Scene.name + "_Terrain";
+                            AssetDatabase.CreateAsset(td, copyPath);
+                        }
+                        sceneCopies.Add(source, td);
+                    }
+                    terrain.terrainData = td;
+                    TerrainCollider terrainCollider = terrain.GetComponent<TerrainCollider>();
+                    if (terrainCollider) terrainCollider.terrainData = td;
+                    EditorUtility.SetDirty(terrain);
+                    if (terrainCollider) EditorUtility.SetDirty(terrainCollider);
+                }
                 if (handled.Add(td))
                 {
                     if (layer1 != null && layer2 != null)

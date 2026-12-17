@@ -533,9 +533,17 @@ namespace MobileTacticalFPS.Mission
 
             Vector2 circle = UnityEngine.Random.insideUnitCircle * reinforcementSpawnSpread;
             Vector3 desired = basePos + new Vector3(circle.x, 0f, circle.y);
-            if (UnityEngine.AI.NavMesh.SamplePosition(desired, out UnityEngine.AI.NavMeshHit hit, 4f, UnityEngine.AI.NavMesh.AllAreas))
+            if (UnityEngine.AI.NavMesh.SamplePosition(desired, out UnityEngine.AI.NavMeshHit hit, 4f, UnityEngine.AI.NavMesh.AllAreas) ||
+                UnityEngine.AI.NavMesh.SamplePosition(basePos, out hit, 12f, UnityEngine.AI.NavMesh.AllAreas))
+            {
+                // Preserve the baked surface height. The entrance marker can sit above it.
                 desired = hit.position;
-            desired.y = basePos.y;
+            }
+            else
+            {
+                Debug.LogError("[HangarCaptureZone] Reinforcement entrance has no nearby NavMesh: " + label);
+                desired = basePos;
+            }
 
             Vector3 threat = _playerMotor ? _playerMotor.transform.position : transform.position;
             Vector3 look = threat - desired;
