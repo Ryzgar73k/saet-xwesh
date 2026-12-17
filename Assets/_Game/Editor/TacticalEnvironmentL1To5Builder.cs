@@ -55,8 +55,7 @@ public static class TacticalEnvironmentL1To5Builder
         var summary = new StringBuilder();
         summary.AppendLine("TacticalEnvironmentL1To5Builder Summary:");
 
-        int l1Count = BuildScene(SceneL1, BuildLevel01);
-        summary.AppendLine($"- Level01_MineAmbush: {l1Count} props");
+        summary.AppendLine("- Level01_MineAmbush: owned by Level01FullRebuildBuilder (skipped)");
 
         int l2Count = BuildScene(SceneL2, BuildLevel02);
         summary.AppendLine($"- Level02_RpgConvoy: {l2Count} props");

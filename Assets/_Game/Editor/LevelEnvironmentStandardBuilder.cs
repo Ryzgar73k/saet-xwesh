@@ -174,13 +174,8 @@ namespace MobileTacticalFPS.Editor
         // ==================================================================
         private static void ApplyLevel01Internal()
         {
-            Scene scene = EditorSceneManager.OpenScene(SceneL01, OpenSceneMode.Single);
-            PrefabCache.Clear();
-            MaterialCache.Clear();
-            ExistingTreePositions.Clear();
-            Ctx ctx = Begin(scene, RootL01);
-            BuildLevel01(ctx);
-            End(ctx);
+            Level01FullRebuildBuilder.Rebuild();
+            Report.AppendLine("Level01: playable blockout rebuilt by Level01FullRebuildBuilder.");
         }
 
         private static void ApplyTestSceneInternal()

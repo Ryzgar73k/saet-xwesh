@@ -49,6 +49,12 @@ namespace MobileTacticalFPS.Mission
             exposedSecondsToFire = Mathf.Max(0.2f, exposureSeconds);
         }
 
+        public void ConfigureApproachTiming(float graceSeconds, float warningSeconds)
+        {
+            preparationGraceSeconds = Mathf.Max(0f, graceSeconds);
+            approachWarningSeconds = Mathf.Clamp(warningSeconds, 0f, preparationGraceSeconds);
+        }
+
         private void Awake()
         {
             _sequence = GetComponent<MissionSequenceController>();

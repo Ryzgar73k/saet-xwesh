@@ -11,7 +11,7 @@ using UnityEngine.SceneManagement;
 
 namespace MobileTacticalFPS.Editor
 {
-    /// <summary>Rebuilds only Level 01's logical mission flow and guide objects.</summary>
+    /// <summary>Mission definitions and presentation for the Level 01 spatial rebuild.</summary>
     public static class Level01MissionFlowBuilder
     {
         private const string ScenePath = "Assets/_Game/Scenes/Level01_MineAmbush.unity";
@@ -22,27 +22,10 @@ namespace MobileTacticalFPS.Editor
         [MenuItem("MobileTacticalFPS/Mission Flow/Rebuild Level 01")]
         public static void Rebuild()
         {
-            Scene previous = SceneManager.GetActiveScene();
-            if (previous.IsValid() && previous.isDirty)
-                throw new InvalidOperationException("Save the open scene before rebuilding Level 01.");
-
-            string previousPath = previous.IsValid() ? previous.path : string.Empty;
-            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-            try
-            {
-                Build(scene);
-                EditorSceneManager.SaveScene(scene);
-                AssetDatabase.SaveAssets();
-                Debug.Log("[MissionFlow] Level 01 approach, preparation, convoy and extraction configured.");
-            }
-            finally
-            {
-                if (!string.IsNullOrEmpty(previousPath) && previousPath != ScenePath)
-                    EditorSceneManager.OpenScene(previousPath, OpenSceneMode.Single);
-            }
+            Level01FullRebuildBuilder.Rebuild();
         }
 
-        private static void Build(Scene scene)
+        internal static void BuildIntoScene(Scene scene, GameObject infantryRoot)
         {
             GameObject player = GameObject.Find("Player");
             GameObject missionObject = GameObject.Find("MissionManager");
@@ -55,37 +38,31 @@ namespace MobileTacticalFPS.Editor
             if (prior) UnityEngine.Object.DestroyImmediate(prior);
             GameObject root = new GameObject(RootName);
             SceneManager.MoveGameObjectToScene(root, scene);
-            ClearMissionCorridor();
-
-            Transform approach = Point(root.transform, "Approach_LeftOfCliff", -8f, -4f);
-            Transform lookout = Point(root.transform, "Lookout", -10f, 6.5f);
-            Transform mineArea = Point(root.transform, "MineArea_Road", 14f, 18f);
+            Transform approach = Point(root.transform, "Approach_DryCreek", Level01FullRebuildBuilder.Approach);
+            Transform lookout = Point(root.transform, "Lookout", Level01FullRebuildBuilder.Lookout);
+            Transform mineArea = Point(root.transform, "MineArea_Road", new Vector3(14f, 0f, 18f));
             Transform[] mineSites =
             {
-                Point(root.transform, "MineSite_1", 0f, 18f),
-                Point(root.transform, "MineSite_2", 14f, 18f),
-                Point(root.transform, "MineSite_3", 28f, 18f)
+                Point(root.transform, "MineSite_1", Level01FullRebuildBuilder.Sites[0]),
+                Point(root.transform, "MineSite_2", Level01FullRebuildBuilder.Sites[1]),
+                Point(root.transform, "MineSite_3", Level01FullRebuildBuilder.Sites[2])
             };
-            Transform cover = Point(root.transform, "ReturnToCover", 29f, 6f);
-            Transform exitLane = Point(root.transform, "ExitLane_SouthOfBarrier", 32f, 3f);
-            Transform extraction = Point(root.transform, "Extraction_Southeast", 38f, 4f);
+            Transform cover = Point(root.transform, "DetonationCover", Level01FullRebuildBuilder.Cover);
+            Transform exitLane = Point(root.transform, "ExitLane_SouthOfBunker", new Vector3(43f, 0f, -13f));
+            Transform extraction = Point(root.transform, "Extraction_EastGate", Level01FullRebuildBuilder.Extraction);
 
             // Spawn behind the first rock line. The route around its left side is walkable.
             CharacterController controller = player.GetComponent<CharacterController>();
             if (controller) controller.enabled = false;
-            player.transform.position = new Vector3(-14f, 0.15f, -13f);
-            player.transform.rotation = Quaternion.identity;
+            player.transform.position = Level01FullRebuildBuilder.OnGround(Level01FullRebuildBuilder.Spawn, 0.25f);
+            player.transform.rotation = Quaternion.Euler(0f, 25f, 0f);
             if (controller) controller.enabled = true;
             EditorUtility.SetDirty(player.transform);
 
             ConvoyVehicle[] vehicles = convoyRoot.GetComponentsInChildren<ConvoyVehicle>(true);
             if (vehicles.Length != 3)
                 throw new InvalidOperationException("Level 01 requires exactly three convoy vehicles.");
-            ConvoyVehicle observedVehicle = vehicles[0];
-            foreach (ConvoyVehicle vehicle in vehicles)
-                if ((vehicle.transform.position - lookout.position).sqrMagnitude <
-                    (observedVehicle.transform.position - lookout.position).sqrMagnitude)
-                    observedVehicle = vehicle;
+            ConvoyVehicle observedVehicle = Array.Find(vehicles, v => v.name == "Convoy_Hummer_01") ?? vehicles[0];
 
             Material markerMaterial = AssetDatabase.LoadAssetAtPath<Material>(MarkerMaterialPath);
             if (!markerMaterial)
@@ -187,16 +164,20 @@ namespace MobileTacticalFPS.Editor
             lowPass.cutoffFrequency = 3900f;
 
             MonoBehaviour[] targetBehaviours = Array.ConvertAll(vehicles, v => (MonoBehaviour)v);
+            if (!infantryRoot) throw new InvalidOperationException("Level 01 infantry root is missing.");
+            MobileTacticalFPS.Gameplay.EnemySoldierAI[] infantry = infantryRoot.GetComponentsInChildren<MobileTacticalFPS.Gameplay.EnemySoldierAI>(true);
+            if (infantry.Length != 2) throw new InvalidOperationException("Level 01 requires two counterattack soldiers.");
+            MonoBehaviour[] infantryTargets = Array.ConvertAll(infantry, v => (MonoBehaviour)v);
             MissionPhase[] phases =
             {
                 new MissionPhase {
-                    kind = MissionPhaseKind.ReachPoint, objective = "SOL PATİKADAN GÖZLEM NOKTASINA İLERLE",
+                    kind = MissionPhaseKind.ReachPoint, objective = "KURU DERE YATAĞINDAN GÖZLEM NOKTASINA İLERLE",
                     location = approach, radius = 3f, radioClip = Voice("level01_approach.wav"),
                     lockUntilRadioEnds = true,
-                    radioSubtitle = "Komuta: Konvoy yaklaşmadan sol patikadan gözlem noktasına ilerle."
+                    radioSubtitle = "Komuta: Kuru dere yatağını izle. Batı virajındaki konvoyu gözlem hattından doğrula."
                 },
                 new MissionPhase {
-                    kind = MissionPhaseKind.ReachPoint, objective = "YOLU GÖZLE VE PUSU NOKTASINA ULAŞ",
+                    kind = MissionPhaseKind.ReachPoint, objective = "GÖZLEM SİPERİNE ULAŞ",
                     location = lookout, radius = 3f,
                     radioSubtitle = "Komuta: Gözlem noktasına çık; konvoyun yolunu incele."
                 },
@@ -205,7 +186,7 @@ namespace MobileTacticalFPS.Editor
                     location = lookout, observationTarget = observedVehicle.transform,
                     radius = 3f, cameraFocusSeconds = 2.2f, holdSeconds = 2.5f,
                     radioClip = Voice("level01_lookout.wav"),
-                    radioSubtitle = "Komuta: Konvoyu izle. Bu yol onların güzergâhı; mayınları araçların geçeceği hatta kuracağız."
+                    radioSubtitle = "Komuta: Batı virajını ve düz pusu hattını izle. Üç aracı aynı anda vuracağız."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.PlantMines, objective = "ÜÇ AYRI NOKTAYA MAYIN YERLEŞTİR",
@@ -214,12 +195,12 @@ namespace MobileTacticalFPS.Editor
                     snapMinesToSites = true, plantSitesInOrder = true, detonateAllMines = true,
                     mineAreaHalfExtents = new Vector3(24f, 3f, 4.2f),
                     radioClip = Voice("level01_mines.wav"),
-                    radioSubtitle = "Komuta: Yolda işaretlenen bir, iki ve üç numaralı noktalara sırayla mayın kur. Konvoy gelmeden sipere dön."
+                    radioSubtitle = "Komuta: Yol üzerindeki bir, iki ve üç numaralı sabit noktalara sırayla mayın yerleştir. Güney siperinden ilerle."
                 },
                 new MissionPhase {
-                    kind = MissionPhaseKind.ReachPoint, objective = "GÜVENLİ SİPERE GERİ ÇEKİL",
+                    kind = MissionPhaseKind.ReachPoint, objective = "PATLATMA MEVZİSİNE GEÇ",
                     location = cover, radius = 2.7f, radioClip = Voice("level01_cover.wav"),
-                    radioSubtitle = "Komuta: Mayınlar hazır. Konvoy gelmeden sipere dön."
+                    radioSubtitle = "Komuta: Mayınlar hazır. Güney siperdeki patlatma mevzisine geç."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.DefeatTargets, objective = "ÜÇ KONVOY ARACINI DURDUR",
@@ -229,9 +210,14 @@ namespace MobileTacticalFPS.Editor
                     radioSubtitle = "Komuta: Üç araç mayın hattına dizilince tek komutla hepsini patlat. Erken ya da geç davranırsan araç kaçabilir."
                 },
                 new MissionPhase {
-                    kind = MissionPhaseKind.ReachPoint, objective = "BARİKATLARIN GÜNEYİNDEN ÇIKIŞA İLERLE",
+                    kind = MissionPhaseKind.DefeatTargets, objective = "KARŞI SALDIRIYI PÜSKÜRT",
+                    targets = infantryTargets, activateOnEnter = new[] { infantryRoot },
+                    radioSubtitle = "Komuta: Doğu sığınağından iki asker çıkıyor! AK-74 ile karşı saldırıyı durdur."
+                },
+                new MissionPhase {
+                    kind = MissionPhaseKind.ReachPoint, objective = "DOĞU SIĞINAĞININ GÜNEYİNDEN İLERLE",
                     location = exitLane, radius = 3.5f, radioClip = Voice("level01_extract.wav"),
-                    radioSubtitle = "Komuta: Hedefler durduruldu. Barikatların güneyinden çıkışa ilerle."
+                    radioSubtitle = "Komuta: Yol güvenli. Doğu sığınağının güneyinden tahliye kapısına ilerle."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.Extract, objective = "ÇIKIŞ NOKTASINA ULAŞ",
@@ -250,6 +236,7 @@ namespace MobileTacticalFPS.Editor
             if (!encounter) encounter = missionObject.AddComponent<ConvoyEncounterController>();
             encounter.Configure(vehicles);
             encounter.ConfigureGuard(22f, 0.85f, 1.5f);
+            encounter.ConfigureApproachTiming(35f, 8f);
             EditorUtility.SetDirty(sequence);
             EditorUtility.SetDirty(presentation);
             EditorUtility.SetDirty(encounter);
@@ -257,34 +244,12 @@ namespace MobileTacticalFPS.Editor
             EditorSceneManager.MarkSceneDirty(scene);
         }
 
-        private static Transform Point(Transform parent, string name, float x, float z)
+        private static Transform Point(Transform parent, string name, Vector3 position)
         {
             GameObject obj = new GameObject(name);
             obj.transform.SetParent(parent, false);
-            obj.transform.position = new Vector3(x, 0.1f, z);
+            obj.transform.position = Level01FullRebuildBuilder.OnGround(position, 0.1f);
             return obj.transform;
-        }
-
-        private static void ClearMissionCorridor()
-        {
-            GameObject visualRoot = GameObject.Find("VisualStandard_L01");
-            RemoveNear(visualRoot, "Tent_010", new Vector3(8.8f, 0f, 29f));
-            RemoveNear(visualRoot, "Cliff 3", new Vector3(-10f, 0f, 0f));
-            RemoveNear(GameObject.Find("TacticalEnv_Overhaul"), "PT_Modular_Fence_Wood_01",
-                new Vector3(-8f, 0f, 11f));
-        }
-
-        private static void RemoveNear(GameObject root, string name, Vector3 position)
-        {
-            if (!root) return;
-            foreach (Transform item in root.GetComponentsInChildren<Transform>(true))
-                if (item && item.name == name &&
-                    Vector2.Distance(new Vector2(item.position.x, item.position.z),
-                        new Vector2(position.x, position.z)) < 0.75f)
-                {
-                    UnityEngine.Object.DestroyImmediate(item.gameObject);
-                    return;
-                }
         }
 
         private static void CreateMineSiteMarker(Transform parent, Transform site, int number, Material material)
