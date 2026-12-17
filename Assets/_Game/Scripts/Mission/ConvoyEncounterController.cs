@@ -19,6 +19,8 @@ namespace MobileTacticalFPS.Mission
         [SerializeField, Range(20f, 180f)] private float visionAngle = 120f;
         [SerializeField, Min(0f)] private float closeNoticeRange = 3.5f;
         [SerializeField, Min(0.2f)] private float exposedSecondsToFire = 1.5f;
+        [SerializeField, Min(1f)] private float guardShotDamage = 28f;
+        [SerializeField, Min(0.1f)] private float guardShotInterval = 0.7f;
         [SerializeField, Min(0f)] private float breachedDepartureDelay = 0.5f;
         [SerializeField] private bool showVisionArcs = true;
 
@@ -30,6 +32,7 @@ namespace MobileTacticalFPS.Mission
         private readonly List<LineRenderer> _arcs = new List<LineRenderer>();
         private Material _arcMaterial;
         private float _exposure;
+        private float _nextShotAt;
         private bool _attackedEarly;
 
         public void Configure(ConvoyVehicle[] convoy) => vehicles = convoy;
@@ -113,14 +116,15 @@ namespace MobileTacticalFPS.Mission
                     _exposure >= exposedSecondsToFire * 0.7f
                         ? "KONVOY ATEŞ AÇIYOR · SİPERE GİR"
                         : "KONVOY SENİ GÖRDÜ · SİPERE GİR");
-                if (_exposure >= exposedSecondsToFire)
+                if (_exposure >= exposedSecondsToFire && Time.time >= _nextShotAt)
                 {
+                    _nextShotAt = Time.time + guardShotInterval;
                     if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
                         AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip,
                             observer.transform.position + Vector3.up * 2f, 1f, 0.04f);
                     _health.TakeDamage(new DamageInfo
                     {
-                        Amount = _health.MaxHealth,
+                        Amount = guardShotDamage,
                         Type = DamageType.Bullet,
                         Source = observer.gameObject,
                         Victim = _player.gameObject,

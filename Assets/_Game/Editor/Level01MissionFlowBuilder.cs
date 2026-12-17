@@ -193,7 +193,7 @@ namespace MobileTacticalFPS.Editor
                     kind = MissionPhaseKind.DefeatTargets, objective = "ÜÇ KONVOY ARACINI DURDUR",
                     targets = targetBehaviours, releaseConvoyOnEnter = true,
                     radioClip = Voice("level01_attack.wav"),
-                    radioSubtitle = "Komuta: Konvoy geliyor. Araçlar mayına yaklaşınca patlat tuşuna ayrı ayrı bas."
+                    radioSubtitle = "Komuta: Konvoy geliyor. Patlatmak istediğin mayına bak ve tuşa bas; her seferinde yalnız o mayın patlar."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "BARİKATLARIN GÜNEYİNDEN ÇIKIŞA İLERLE",

@@ -159,6 +159,13 @@ namespace MobileTacticalFPS.Mission
         private void UpdateWaypoint(MissionPhase phase)
         {
             if (!waypointVisual) return;
+            if (phase.kind == MissionPhaseKind.DefeatTargets && _sequence.Mines &&
+                _sequence.Mines.SelectedMine)
+            {
+                waypointVisual.gameObject.SetActive(true);
+                waypointVisual.position = _sequence.Mines.SelectedMine.transform.position + Vector3.up * 0.9f;
+                return;
+            }
             bool show = phase.location && phase.kind != MissionPhaseKind.Observe &&
                 phase.kind != MissionPhaseKind.DefeatTargets && phase.kind != MissionPhaseKind.ExternalStage;
             waypointVisual.gameObject.SetActive(show);
@@ -181,6 +188,7 @@ namespace MobileTacticalFPS.Mission
         private void UpdateRoute(MissionPhase phase)
         {
             if (!routeText || !_player) return;
+            if (phase.kind == MissionPhaseKind.DefeatTargets) UpdateWaypoint(phase);
             Transform destination = ResolveDestination(phase);
             if (!destination && phase.kind == MissionPhaseKind.Observe)
                 destination = phase.observationTarget;
@@ -191,10 +199,9 @@ namespace MobileTacticalFPS.Mission
                 routeText.gameObject.SetActive(_alertUntil > Time.time || hasCombatHint);
                 if (hasCombatHint && _alertUntil <= Time.time)
                 {
-                    int ready = _sequence.Mines.ReadyMineCount;
-                    routeText.text = ready > 0
-                        ? $"{ready} MAYIN MENZİLDE · PATLAT TUŞU: TEK MAYIN"
-                        : "ARACI MAYINA YAKLAŞTIR · HER BASIŞTA TEK MAYIN";
+                    routeText.text = _sequence.Mines.SelectedMine
+                        ? "BAKTIĞIN MAYIN SEÇİLİ · PATLAT TUŞUNA BAS"
+                        : "PATLATMAK İÇİN KURULU BİR MAYINA BAK";
                 }
                 return;
             }

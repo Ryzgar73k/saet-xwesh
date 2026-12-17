@@ -39,6 +39,8 @@ namespace MobileTacticalFPS.Weapons
 
         [Header("Explosion")]
         [SerializeField, Min(0.5f)] private float blastRadius = 8.5f;
+        [SerializeField, Min(5f)] private float remoteSelectionRange = 100f;
+        [SerializeField, Range(0.03f, 0.3f)] private float remoteSelectionScreenRadius = 0.12f;
         [SerializeField, Min(1f)] private float explosionDamage = 135f;
         [SerializeField, Min(0f)] private float blastExplosionForce = 12f;
         [SerializeField, Min(0f)] private float blastUpwardImpulse = 12f;
@@ -83,7 +85,7 @@ namespace MobileTacticalFPS.Weapons
         private Transform[] _placementSites;
         private float _placementSiteRadius;
         private bool _selectiveDetonation;
-        private ConvoyVehicle[] _trackedVehicles;
+        private GameObject _selectedMine;
         private Vector3 _previewPoint;
         private Vector3 _previewNormal = Vector3.up;
         private bool _prevAimHeld;
@@ -91,17 +93,7 @@ namespace MobileTacticalFPS.Weapons
         public int StartingMines => startingMines;
         public int RemainingMines { get; private set; }
         public int PlantedMineCount => _plantedMines.Count;
-        public int ReadyMineCount
-        {
-            get
-            {
-                int ready = 0;
-                foreach (GameObject mine in _plantedMines)
-                    if (mine && ClosestLiveVehicleDistance(mine.transform.position) <= blastRadius)
-                        ready++;
-                return ready;
-            }
-        }
+        public GameObject SelectedMine => _selectedMine;
         public bool DetonationEnabled { get; private set; } = true;
         public bool PlantingEnabled { get; private set; } = true;
 
@@ -119,6 +111,7 @@ namespace MobileTacticalFPS.Weapons
         {
             if (DetonationEnabled == enabled) return;
             DetonationEnabled = enabled;
+            if (!enabled) _selectedMine = null;
             SyncTouchDetonateButton();
             MineStateChanged?.Invoke();
         }
@@ -223,6 +216,7 @@ namespace MobileTacticalFPS.Weapons
             // (E mounts/dismounts the emplacement and must never plant a mine as a side effect).
             if (IsGameplayBlocked())
             {
+                _selectedMine = null;
                 _canPlantNow = false;
                 if (_previewMarker) _previewMarker.SetActive(false);
                 _prevAimHeld = _inputSource != null && _inputSource.AimHeld;
@@ -230,6 +224,8 @@ namespace MobileTacticalFPS.Weapons
             }
 
             bool equipped = IsMineEquipped;
+            _selectedMine = DetonationEnabled && _selectiveDetonation
+                ? FindLookedAtMine() : null;
             if (!equipped || RemainingMines <= 0 || !PlantingEnabled)
             {
                 _canPlantNow = false;
@@ -255,7 +251,7 @@ namespace MobileTacticalFPS.Weapons
 
                 if (_inputSource.DetonatePressed || (equipped && aimJustPressed && _plantedMines.Count > 0))
                 {
-                    if (_selectiveDetonation) DetonateOneNearVehicle();
+                    if (_selectiveDetonation) DetonateSelectedMine();
                     else DetonateAll();
                 }
             }
@@ -372,25 +368,15 @@ namespace MobileTacticalFPS.Weapons
             return true;
         }
 
-        public bool DetonateOneNearVehicle()
+        public bool DetonateSelectedMine()
         {
             if (!DetonationEnabled) return false;
             CleanupNullMines();
-            GameObject selected = null;
-            float best = blastRadius;
-            foreach (GameObject mine in _plantedMines)
-            {
-                if (!mine) continue;
-                float distance = ClosestLiveVehicleDistance(mine.transform.position);
-                if (distance <= best)
-                {
-                    best = distance;
-                    selected = mine;
-                }
-            }
-            if (!selected) return false; // A button press cannot waste an empty mine.
+            GameObject selected = FindLookedAtMine();
+            if (!selected) return false;
             Vector3 centre = selected.transform.position;
             _plantedMines.Remove(selected);
+            _selectedMine = null;
             Destroy(selected);
             ExplodeAt(centre);
             SyncTouchDetonateButton();
@@ -398,15 +384,43 @@ namespace MobileTacticalFPS.Weapons
             return true;
         }
 
-        private float ClosestLiveVehicleDistance(Vector3 point)
+        private GameObject FindLookedAtMine()
         {
-            if (_trackedVehicles == null)
-                _trackedVehicles = FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Exclude);
-            float best = float.PositiveInfinity;
-            foreach (ConvoyVehicle vehicle in _trackedVehicles)
-                if (vehicle && !vehicle.IsDefeated && !vehicle.HasEscaped)
-                    best = Mathf.Min(best, vehicle.DistanceToPoint(point));
-            return best;
+            Camera cam = cameraController && cameraController.ActiveCamera
+                ? cameraController.ActiveCamera : Camera.main;
+            if (!cam || _plantedMines.Count == 0) return null;
+            Vector2 centre = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            float radiusPixels = Mathf.Max(12f, Screen.height * remoteSelectionScreenRadius);
+            float best = radiusPixels * radiusPixels;
+            GameObject selected = null;
+            foreach (GameObject mine in _plantedMines)
+            {
+                if (!mine) continue;
+                Vector3 aimPoint = mine.transform.position + Vector3.up * 0.18f;
+                Vector3 screen = cam.WorldToScreenPoint(aimPoint);
+                if (screen.z <= 0f || screen.z > remoteSelectionRange) continue;
+                Vector2 delta = new Vector2(screen.x, screen.y) - centre;
+                float score = delta.sqrMagnitude;
+                if (score > best) continue;
+                Vector3 ray = aimPoint - cam.transform.position;
+                float distance = ray.magnitude;
+                bool blocked = false;
+                foreach (RaycastHit hit in Physics.RaycastAll(cam.transform.position,
+                    ray / distance, Mathf.Max(0f, distance - 0.45f), ~0,
+                    QueryTriggerInteraction.Ignore))
+                {
+                    if (hit.collider && !hit.collider.transform.IsChildOf(transform) &&
+                        !hit.collider.transform.IsChildOf(mine.transform))
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if (blocked) continue;
+                best = score;
+                selected = mine;
+            }
+            return selected;
         }
 
         private void ExplodeAt(Vector3 centre)
