@@ -114,6 +114,7 @@ namespace FpsGame.Gameplay
         public Rigidbody Body => _rigidbody;
 
         public event Action<ConvoyVehicle> OnBlastHit;
+        public event Action<ConvoyVehicle, DamageInfo> OnAttacked;
         public event Action<DamageInfo, float> OnDamaged;
         public event Action<IMissionTarget> TargetDefeated;
         public event Action<IMissionTarget> TargetEscaped;
@@ -229,8 +230,10 @@ namespace FpsGame.Gameplay
 
         public void TakeDamage(DamageInfo damage)
         {
-            if (damage.Amount <= 0f)
+            if (damage.Amount <= 0f || HasEscaped)
                 return;
+            if (!IsHitByBlast && !HasEscaped)
+                OnAttacked?.Invoke(this, damage);
 
             float mult = damage.Type switch
             {
@@ -272,6 +275,7 @@ namespace FpsGame.Gameplay
         /// </summary>
         public void ApplyBlastImpulse(Vector3 explosionOrigin, float blastRadius, float upwardImpulse, float explosionForce, float strength = 1f)
         {
+            if (HasEscaped) return;
             if (!_rigidbody)
                 _rigidbody = GetComponent<Rigidbody>();
 

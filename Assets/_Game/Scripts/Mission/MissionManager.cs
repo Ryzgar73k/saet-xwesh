@@ -63,6 +63,9 @@ namespace MobileTacticalFPS.Mission
         private readonly List<IMissionTarget> _targets = new List<IMissionTarget>();
         private float _resourcesExhaustedAt = -1f;
         private MissionSequenceController _sequence;
+        private bool _pendingSequenceCompletion;
+        private string _pendingSequenceFailure;
+        private string _pendingPlayerDeathReason;
 
         public LevelConfig Config => levelConfig;
         public MissionState State { get; private set; } = MissionState.InProgress;
@@ -137,6 +140,35 @@ namespace MobileTacticalFPS.Mission
             EvaluateExhaustionFailure();
         }
 
+        private void LateUpdate()
+        {
+            if (!_sequence || State != MissionState.InProgress) return;
+            string death = _pendingPlayerDeathReason;
+            if (playerHealth && playerHealth.IsDead && string.IsNullOrEmpty(death))
+                death = "ETKİSİZ HALE GETİRİLDİN";
+            if (!string.IsNullOrEmpty(death))
+            {
+                SetState(MissionState.Failed, death);
+                return;
+            }
+            foreach (IMissionTarget target in _targets)
+                if (target != null && !target.IsDefeated && target.HasEscaped)
+                {
+                    SetState(MissionState.Failed, target.TargetDisplayName + " kaçış noktasına ulaştı!");
+                    return;
+                }
+            if (!string.IsNullOrEmpty(_pendingSequenceFailure))
+            {
+                SetState(MissionState.Failed, _pendingSequenceFailure);
+                return;
+            }
+            if (_pendingSequenceCompletion)
+            {
+                SetState(MissionState.Completed, "Görev tamamlandı.");
+                PlayerProgress.AddGold(75);
+            }
+        }
+
         private void DiscoverTargets()
         {
             _targets.Clear();
@@ -196,6 +228,8 @@ namespace MobileTacticalFPS.Mission
                 return;
 
             RecountAndEvaluate();
+            if (_sequence && target != null && !target.IsDefeated)
+                FailSequence(target.TargetDisplayName + " kaçış noktasına ulaştı!");
         }
 
         private void RecountAndEvaluate()
@@ -284,7 +318,8 @@ namespace MobileTacticalFPS.Mission
 
             if (Time.time - _resourcesExhaustedAt >= FailDelay)
             {
-                SetState(MissionState.Failed, "Mühimmat ve mayınlar tükendi, hedef sağlam kaldı.");
+                if (_sequence) FailSequence("Mühimmat ve mayınlar tükendi, hedef sağlam kaldı.");
+                else SetState(MissionState.Failed, "Mühimmat ve mayınlar tükendi, hedef sağlam kaldı.");
             }
         }
 
@@ -355,14 +390,13 @@ namespace MobileTacticalFPS.Mission
         {
             if (!_sequence || State != MissionState.InProgress)
                 return;
-            SetState(MissionState.Completed, "Görev tamamlandı.");
-            PlayerProgress.AddGold(75);
+            _pendingSequenceCompletion = true;
         }
 
         public void FailSequence(string reason)
         {
-            if (_sequence && State == MissionState.InProgress)
-                SetState(MissionState.Failed, reason);
+            if (_sequence && State == MissionState.InProgress && string.IsNullOrEmpty(_pendingSequenceFailure))
+                _pendingSequenceFailure = reason;
         }
 
         private void HandlePlayerDamaged(DamageInfo info, float remainingHp)
@@ -388,9 +422,11 @@ namespace MobileTacticalFPS.Mission
                 weaponController.SetExternalLock(true);
 
             bool convoyShot = fatalInfo.Source && fatalInfo.Source.GetComponent<ConvoyVehicle>();
-            SetState(MissionState.Failed, convoyShot
+            string deathReason = convoyShot
                 ? "KONVOY TARAFINDAN VURULDUN"
-                : "ETKİSİZ HALE GETİRİLDİN");
+                : "ETKİSİZ HALE GETİRİLDİN";
+            if (_sequence) _pendingPlayerDeathReason = deathReason;
+            else SetState(MissionState.Failed, deathReason);
         }
 
         public void RestartLevel()

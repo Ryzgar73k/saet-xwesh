@@ -80,6 +80,10 @@ namespace MobileTacticalFPS.Weapons
         private bool _hasPlacementArea;
         private Vector3 _placementCenter;
         private Vector3 _placementHalfExtents;
+        private Transform[] _placementSites;
+        private float _placementSiteRadius;
+        private bool _selectiveDetonation;
+        private ConvoyVehicle[] _trackedVehicles;
         private Vector3 _previewPoint;
         private Vector3 _previewNormal = Vector3.up;
         private bool _prevAimHeld;
@@ -87,6 +91,17 @@ namespace MobileTacticalFPS.Weapons
         public int StartingMines => startingMines;
         public int RemainingMines { get; private set; }
         public int PlantedMineCount => _plantedMines.Count;
+        public int ReadyMineCount
+        {
+            get
+            {
+                int ready = 0;
+                foreach (GameObject mine in _plantedMines)
+                    if (mine && ClosestLiveVehicleDistance(mine.transform.position) <= blastRadius)
+                        ready++;
+                return ready;
+            }
+        }
         public bool DetonationEnabled { get; private set; } = true;
         public bool PlantingEnabled { get; private set; } = true;
 
@@ -114,6 +129,34 @@ namespace MobileTacticalFPS.Weapons
             _placementHalfExtents = halfExtents;
             _hasPlacementArea = halfExtents.x > 0f && halfExtents.z > 0f;
         }
+
+        public void SetPlacementSites(Transform[] sites, float radius)
+        {
+            _placementSites = sites;
+            _placementSiteRadius = Mathf.Max(0.5f, radius);
+            _selectiveDetonation = sites != null && sites.Length > 0;
+        }
+
+        public int CountFilledSites(Transform[] sites, float radius)
+        {
+            if (sites == null) return 0;
+            int filled = 0;
+            foreach (Transform site in sites)
+                if (site && SiteHasMine(site.position, radius)) filled++;
+            return filled;
+        }
+
+        private bool SiteHasMine(Vector3 position, float radius)
+        {
+            foreach (GameObject mine in _plantedMines)
+                if (mine && Vector2.Distance(new Vector2(mine.transform.position.x, mine.transform.position.z),
+                    new Vector2(position.x, position.z)) <= radius)
+                    return true;
+            return false;
+        }
+
+        public bool IsSiteFilled(Transform site, float radius) =>
+            site && SiteHasMine(site.position, radius);
 
         public int CountPlantedMinesInArea(Vector3 center, Vector3 halfExtents)
         {
@@ -211,7 +254,10 @@ namespace MobileTacticalFPS.Weapons
                 _prevAimHeld = _inputSource.AimHeld;
 
                 if (_inputSource.DetonatePressed || (equipped && aimJustPressed && _plantedMines.Count > 0))
-                    DetonateAll();
+                {
+                    if (_selectiveDetonation) DetonateOneNearVehicle();
+                    else DetonateAll();
+                }
             }
         }
 
@@ -324,6 +370,43 @@ namespace MobileTacticalFPS.Weapons
             SyncTouchDetonateButton();
             MineStateChanged?.Invoke();
             return true;
+        }
+
+        public bool DetonateOneNearVehicle()
+        {
+            if (!DetonationEnabled) return false;
+            CleanupNullMines();
+            GameObject selected = null;
+            float best = blastRadius;
+            foreach (GameObject mine in _plantedMines)
+            {
+                if (!mine) continue;
+                float distance = ClosestLiveVehicleDistance(mine.transform.position);
+                if (distance <= best)
+                {
+                    best = distance;
+                    selected = mine;
+                }
+            }
+            if (!selected) return false; // A button press cannot waste an empty mine.
+            Vector3 centre = selected.transform.position;
+            _plantedMines.Remove(selected);
+            Destroy(selected);
+            ExplodeAt(centre);
+            SyncTouchDetonateButton();
+            MineStateChanged?.Invoke();
+            return true;
+        }
+
+        private float ClosestLiveVehicleDistance(Vector3 point)
+        {
+            if (_trackedVehicles == null)
+                _trackedVehicles = FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Exclude);
+            float best = float.PositiveInfinity;
+            foreach (ConvoyVehicle vehicle in _trackedVehicles)
+                if (vehicle && !vehicle.IsDefeated && !vehicle.HasEscaped)
+                    best = Mathf.Min(best, vehicle.DistanceToPoint(point));
+            return best;
         }
 
         private void ExplodeAt(Vector3 centre)
@@ -474,6 +557,22 @@ namespace MobileTacticalFPS.Weapons
 
                 if (_hasPlacementArea && !IsWithinPlacementArea(hit.point))
                     return false;
+
+                if (_placementSites != null && _placementSites.Length > 0)
+                {
+                    bool anyOpen = false;
+                    bool insideOpen = false;
+                    foreach (Transform site in _placementSites)
+                    {
+                        if (!site || SiteHasMine(site.position, _placementSiteRadius)) continue;
+                        anyOpen = true;
+                        Vector2 delta = new Vector2(hit.point.x - site.position.x,
+                            hit.point.z - site.position.z);
+                        if (delta.sqrMagnitude <= _placementSiteRadius * _placementSiteRadius)
+                            insideOpen = true;
+                    }
+                    if (anyOpen && !insideOpen) return false;
+                }
 
                 return true;
             }

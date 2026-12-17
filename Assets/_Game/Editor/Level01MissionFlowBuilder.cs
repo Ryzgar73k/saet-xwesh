@@ -58,6 +58,12 @@ namespace MobileTacticalFPS.Editor
             Transform approach = Point(root.transform, "Approach_LeftOfCliff", 9f, -4f);
             Transform lookout = Point(root.transform, "Lookout", 16f, 6.5f);
             Transform mineArea = Point(root.transform, "MineArea_Road", 14f, 18f);
+            Transform[] mineSites =
+            {
+                Point(root.transform, "MineSite_1", 0f, 18f),
+                Point(root.transform, "MineSite_2", 14f, 18f),
+                Point(root.transform, "MineSite_3", 28f, 18f)
+            };
             Transform cover = Point(root.transform, "ReturnToCover", 16.25f, 7.73f);
             Transform exitLane = Point(root.transform, "ExitLane_SouthOfBarrier", 20f, 4f);
             Transform extraction = Point(root.transform, "Extraction_Southeast", 38f, 4f);
@@ -119,6 +125,25 @@ namespace MobileTacticalFPS.Editor
             subtitle.raycastTarget = false;
             subtitleObject.SetActive(false);
 
+            Transform previousRoute = safeArea.Find("MissionRouteText");
+            if (previousRoute) UnityEngine.Object.DestroyImmediate(previousRoute.gameObject);
+            GameObject routeObject = new GameObject("MissionRouteText", typeof(RectTransform),
+                typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            routeObject.transform.SetParent(safeArea, false);
+            RectTransform routeRect = routeObject.GetComponent<RectTransform>();
+            routeRect.anchorMin = new Vector2(0.5f, 1f);
+            routeRect.anchorMax = new Vector2(0.5f, 1f);
+            routeRect.pivot = new Vector2(0.5f, 1f);
+            routeRect.anchoredPosition = new Vector2(0f, -270f);
+            routeRect.sizeDelta = new Vector2(800f, 50f);
+            TextMeshProUGUI routeText = routeObject.GetComponent<TextMeshProUGUI>();
+            routeText.font = subtitle.font;
+            routeText.fontSize = 21f;
+            routeText.alignment = TextAlignmentOptions.Center;
+            routeText.color = Color.white;
+            routeText.raycastTarget = false;
+            routeObject.SetActive(false);
+
             AudioSource radio = missionObject.GetComponent<AudioSource>();
             if (!radio) radio = missionObject.AddComponent<AudioSource>();
             radio.playOnAwake = false;
@@ -152,11 +177,12 @@ namespace MobileTacticalFPS.Editor
                     radioSubtitle = "Komuta: Konvoyu izle. Bu yol onların güzergâhı; mayınları araçların geçeceği hatta kuracağız."
                 },
                 new MissionPhase {
-                    kind = MissionPhaseKind.PlantMines, objective = "YOLA EN AZ İKİ MAYIN YERLEŞTİR",
-                    location = mineArea, requiredMines = 2,
+                    kind = MissionPhaseKind.PlantMines, objective = "ÜÇ AYRI NOKTAYA MAYIN YERLEŞTİR",
+                    location = mineArea, requiredMines = 3, mineSites = mineSites,
+                    mineSiteRadius = 4f,
                     mineAreaHalfExtents = new Vector3(24f, 3f, 4.2f),
                     radioClip = Voice("level01_mines.wav"),
-                    radioSubtitle = "Komuta: Yolun üzerine en az iki mayın kur. Kalanları gerektiğinde kullanabilirsin."
+                    radioSubtitle = "Komuta: İşaretlenen üç ayrı yol noktasına birer mayın kur. Her patlatma yalnız bir mayını kullanacak."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "GÜVENLİ SİPERE GERİ ÇEKİL",
@@ -167,7 +193,7 @@ namespace MobileTacticalFPS.Editor
                     kind = MissionPhaseKind.DefeatTargets, objective = "ÜÇ KONVOY ARACINI DURDUR",
                     targets = targetBehaviours, releaseConvoyOnEnter = true,
                     radioClip = Voice("level01_attack.wav"),
-                    radioSubtitle = "Komuta: Konvoy geliyor. Doğru anda mayınları patlat ve tüm araçları durdur."
+                    radioSubtitle = "Komuta: Konvoy geliyor. Araçlar mayına yaklaşınca patlat tuşuna ayrı ayrı bas."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "BARİKATLARIN GÜNEYİNDEN ÇIKIŞA İLERLE",
@@ -182,8 +208,17 @@ namespace MobileTacticalFPS.Editor
 
             MissionSequenceController sequence = missionObject.GetComponent<MissionSequenceController>();
             if (!sequence) sequence = missionObject.AddComponent<MissionSequenceController>();
-            sequence.Configure(phases, vehicles, marker.transform, subtitle, radio);
+            sequence.Configure(phases);
+            MissionPresentationController presentation =
+                missionObject.GetComponent<MissionPresentationController>();
+            if (!presentation) presentation = missionObject.AddComponent<MissionPresentationController>();
+            presentation.Configure(marker.transform, subtitle, routeText, radio);
+            ConvoyEncounterController encounter = missionObject.GetComponent<ConvoyEncounterController>();
+            if (!encounter) encounter = missionObject.AddComponent<ConvoyEncounterController>();
+            encounter.Configure(vehicles);
             EditorUtility.SetDirty(sequence);
+            EditorUtility.SetDirty(presentation);
+            EditorUtility.SetDirty(encounter);
             EditorUtility.SetDirty(radio);
             EditorSceneManager.MarkSceneDirty(scene);
         }
