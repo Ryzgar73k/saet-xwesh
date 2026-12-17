@@ -57,6 +57,9 @@ namespace MobileTacticalFPS.Mission
         private int _phaseIndex = -1;
         private float _holdElapsed;
         private float _subtitleUntil;
+        private float _phaseEnteredAt;
+        private float _nextGuidanceAt;
+        private bool _showingGuidance;
 
         public bool IsRunning => _phaseIndex >= 0 && phases != null && _phaseIndex < phases.Length;
         public bool IsTargetPhase => IsRunning && phases[_phaseIndex].kind == MissionPhaseKind.DefeatTargets;
@@ -80,6 +83,14 @@ namespace MobileTacticalFPS.Mission
             _player = FindAnyObjectByType<PlayerMotor>();
             if (!radioSource) radioSource = GetComponent<AudioSource>();
             if (_mines) _mines.SetDetonationEnabled(false);
+
+            if (_mines && phases != null)
+                foreach (MissionPhase phase in phases)
+                    if (phase.kind == MissionPhaseKind.PlantMines && phase.location)
+                    {
+                        _mines.SetPlacementArea(phase.location.position, phase.mineAreaHalfExtents);
+                        break;
+                    }
 
             if (heldConvoy != null)
                 foreach (ConvoyVehicle vehicle in heldConvoy)
@@ -111,12 +122,14 @@ namespace MobileTacticalFPS.Mission
             }
 
             MissionPhase phase = phases[_phaseIndex];
-            if (radioSubtitleText && radioSubtitleText.gameObject.activeSelf && Time.time >= _subtitleUntil)
+            if (TryCatchUp()) return;
+            if (radioSubtitleText && !_showingGuidance && radioSubtitleText.gameObject.activeSelf && Time.time >= _subtitleUntil)
                 radioSubtitleText.gameObject.SetActive(false);
 
             UpdateWaypoint(phase);
             bool complete = EvaluatePhase(phase, out float progress);
             if (_hud) _hud.SetObjectivePhase(phase.objective, progress);
+            UpdateGuidance(phase);
             if (complete) EnterPhase(_phaseIndex + 1);
         }
 
@@ -124,6 +137,9 @@ namespace MobileTacticalFPS.Mission
         {
             _phaseIndex = index;
             _holdElapsed = 0f;
+            _phaseEnteredAt = Time.time;
+            _nextGuidanceAt = Time.time;
+            _showingGuidance = false;
             if (!IsRunning)
             {
                 if (waypointVisual) waypointVisual.gameObject.SetActive(false);
@@ -159,6 +175,118 @@ namespace MobileTacticalFPS.Mission
             }
             UpdateWaypoint(phase);
             if (_hud) _hud.SetObjectivePhase(phase.objective, 0f);
+        }
+
+        private bool TryCatchUp()
+        {
+            if (!_player || !IsRunning || phases[_phaseIndex].kind != MissionPhaseKind.ReachPoint)
+                return false;
+
+            Vector3 position = _player.transform.position;
+            for (int i = _phaseIndex + 1; i < phases.Length; i++)
+            {
+                MissionPhase next = phases[i];
+                if ((next.kind == MissionPhaseKind.ReachPoint || next.kind == MissionPhaseKind.Extract) &&
+                    next.location && FlatDistance(position, next.location.position) <= next.radius)
+                {
+                    EnterPhase(i + 1);
+                    return true;
+                }
+
+                if (next.kind == MissionPhaseKind.PlantMines)
+                {
+                    if (next.location && (InsideArea(position, next.location.position, next.mineAreaHalfExtents) ||
+                        (_mines && _mines.CountPlantedMinesInArea(next.location.position,
+                            next.mineAreaHalfExtents) > 0) || NearHeldConvoy(position, 12f)))
+                    {
+                        EnterPhase(i);
+                        return true;
+                    }
+                    break; // Planting is mandatory even if a later marker was visited.
+                }
+
+                if (next.kind != MissionPhaseKind.ReachPoint && next.kind != MissionPhaseKind.Extract)
+                    break;
+            }
+            return false;
+        }
+
+        private bool NearHeldConvoy(Vector3 position, float radius)
+        {
+            if (heldConvoy == null) return false;
+            foreach (ConvoyVehicle vehicle in heldConvoy)
+                if (vehicle && FlatDistance(position, vehicle.transform.position) <= radius)
+                    return true;
+            return false;
+        }
+
+        private static bool InsideArea(Vector3 point, Vector3 center, Vector3 halfExtents)
+        {
+            return Mathf.Abs(point.x - center.x) <= halfExtents.x &&
+                   Mathf.Abs(point.z - center.z) <= halfExtents.z;
+        }
+
+        private void UpdateGuidance(MissionPhase phase)
+        {
+            if (!radioSubtitleText || Time.time < _subtitleUntil ||
+                Time.time < _phaseEnteredAt + 8f || Time.time < _nextGuidanceAt)
+                return;
+            _nextGuidanceAt = Time.time + 0.5f;
+
+            string hint = string.Empty;
+            if ((phase.kind == MissionPhaseKind.ReachPoint || phase.kind == MissionPhaseKind.Extract) &&
+                phase.location && _player)
+            {
+                float distance = FlatDistance(_player.transform.position, phase.location.position);
+                hint = $"İŞARET {distance:0} m {DirectionHint(phase.location.position)}";
+            }
+            else if (phase.kind == MissionPhaseKind.PlantMines && _mines && phase.location)
+            {
+                int planted = _mines.CountPlantedMinesInArea(phase.location.position,
+                    phase.mineAreaHalfExtents);
+                if (_mines.RemainingMines == 0 && planted < phase.requiredMines)
+                {
+                    _mission.FailSequence("Yolda yeterli mayın yok; görev yeniden başlatılmalı.");
+                    return;
+                }
+                if (_player && !InsideArea(_player.transform.position,
+                    phase.location.position, phase.mineAreaHalfExtents))
+                    hint = $"İŞARETLİ PUSU BÖLGESİNE İLERLE · {FlatDistance(_player.transform.position, phase.location.position):0} m";
+                else if (!_mines.IsMineEquipped)
+                    hint = "MAYINI SEÇ VE YOLUN ÜZERİNE İLERLE";
+                else if (_mines.CanPlantNow)
+                    hint = $"YOLA {phase.requiredMines - planted} MAYIN DAHA KUR";
+                else
+                    hint = "KIRMIZI ÖNİZLEMEDE MAYIN KURULMAZ; YOLDA DÜZ ZEMİNE BAK";
+            }
+            else if (phase.kind == MissionPhaseKind.DefeatTargets && _mines && _mines.PlantedMineCount > 0)
+                hint = "KONVOY YAKLAŞINCA KURULU MAYINLARI PATLAT";
+
+            if (!string.IsNullOrEmpty(hint))
+            {
+                _showingGuidance = true;
+                radioSubtitleText.text = hint;
+                radioSubtitleText.gameObject.SetActive(true);
+            }
+        }
+
+        private string DirectionHint(Vector3 destination)
+        {
+            Camera camera = Camera.main;
+            if (!camera && _player) camera = _player.GetComponentInChildren<Camera>();
+            if (!camera) return "UZAKTA";
+
+            Vector3 toTarget = Vector3.ProjectOnPlane(destination - camera.transform.position, Vector3.up);
+            Vector3 forward = Vector3.ProjectOnPlane(camera.transform.forward, Vector3.up);
+            if (toTarget.sqrMagnitude < 0.01f || forward.sqrMagnitude < 0.01f) return "ÖNÜNDE";
+            toTarget.Normalize();
+            forward.Normalize();
+            float ahead = Vector3.Dot(forward, toTarget);
+            if (ahead < -0.5f) return "ARKANDA";
+            float side = Vector3.Dot(camera.transform.right, toTarget);
+            if (side > 0.3f) return "SAĞINDA";
+            if (side < -0.3f) return "SOLUNDA";
+            return "ÖNÜNDE";
         }
 
         private void UpdateWaypoint(MissionPhase phase)

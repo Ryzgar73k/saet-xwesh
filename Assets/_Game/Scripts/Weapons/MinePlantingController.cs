@@ -77,6 +77,9 @@ namespace MobileTacticalFPS.Weapons
         private Vector3 _previewGhostRestPos = PreviewGhostProceduralRestPos;
 
         private bool _canPlantNow;
+        private bool _hasPlacementArea;
+        private Vector3 _placementCenter;
+        private Vector3 _placementHalfExtents;
         private Vector3 _previewPoint;
         private Vector3 _previewNormal = Vector3.up;
         private bool _prevAimHeld;
@@ -92,6 +95,13 @@ namespace MobileTacticalFPS.Weapons
             DetonationEnabled = enabled;
             SyncTouchDetonateButton();
             MineStateChanged?.Invoke();
+        }
+
+        public void SetPlacementArea(Vector3 center, Vector3 halfExtents)
+        {
+            _placementCenter = center;
+            _placementHalfExtents = halfExtents;
+            _hasPlacementArea = halfExtents.x > 0f && halfExtents.z > 0f;
         }
 
         public int CountPlantedMinesInArea(Vector3 center, Vector3 halfExtents)
@@ -451,10 +461,21 @@ namespace MobileTacticalFPS.Weapons
                 if (horizDist > maxPlantReachRadius)
                     return false;
 
+                if (_hasPlacementArea && !IsWithinPlacementArea(hit.point))
+                    return false;
+
                 return true;
             }
 
             return false;
+        }
+
+        private bool IsWithinPlacementArea(Vector3 point)
+        {
+            Vector3 delta = point - _placementCenter;
+            return Mathf.Abs(delta.x) <= _placementHalfExtents.x &&
+                   Mathf.Abs(delta.y) <= Mathf.Max(_placementHalfExtents.y, 2f) &&
+                   Mathf.Abs(delta.z) <= _placementHalfExtents.z;
         }
 
         // ── Procedural placement preview ──────────────────────────────────────

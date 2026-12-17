@@ -144,7 +144,7 @@ namespace MobileTacticalFPS.Editor
                     location = mineArea, requiredMines = 2,
                     mineAreaHalfExtents = new Vector3(24f, 3f, 4.2f),
                     radioClip = Voice("level01_mines.wav"),
-                    radioSubtitle = "Komuta: Yolun üzerine en az iki mayın kur. Üçüncüyü istediğin yerde kullanabilirsin."
+                    radioSubtitle = "Komuta: Yolun üzerine en az iki mayın kur. Kalanları gerektiğinde kullanabilirsin."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "GÜVENLİ SİPERE GERİ ÇEKİL",
