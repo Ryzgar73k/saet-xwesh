@@ -331,7 +331,7 @@ namespace MobileTacticalFPS.Editor
             Place(parent, "East_SupplyCrate", military + "Decorations/Box_005.prefab", 62f, -24f, 15f, true);
         }
 
-        private static void Place(Transform parent, string name, string path, float x, float z, float yaw,
+        private static GameObject Place(Transform parent, string name, string path, float x, float z, float yaw,
             bool solid = false)
         {
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -344,6 +344,7 @@ namespace MobileTacticalFPS.Editor
                 UnityEngine.Object.DestroyImmediate(collider);
             if (solid) FitBoxCollider(obj);
             GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
+            return obj;
         }
 
         private static void FitBoxCollider(GameObject root)
@@ -431,8 +432,12 @@ namespace MobileTacticalFPS.Editor
             Block(parent, "WestBend_Screen", new Vector3(-55f, 3.3f, 2f), new Vector3(8f, 6.6f, 11f), ground, -20f);
             // Repeated low wall segments teach the player which side of the road is safe.
             for (int i = 0; i < 6; i++)
-                Block(parent, "SouthTrench_" + (i + 1), new Vector3(-18f + i * 12f, 0.65f, 4f),
-                    new Vector3(8f, 1.3f, 1.1f), cover);
+            {
+                GameObject wall = Place(parent, "SouthTrench_" + (i + 1),
+                    "Assets/ThirdParty/Military_Free/Prefabs/Decorations/Barrier_007.prefab",
+                    -18f + i * 12f, 4f, 0f, true);
+                wall.transform.localScale = new Vector3(1.25f, 1.35f, 2f);
+            }
             Block(parent, "DetonationPost", new Vector3(44f, 1.2f, 1.5f), new Vector3(2.4f, 2.4f, 2.4f), cover);
             Block(parent, "EastExit_Bunker", new Vector3(62f, 1.7f, -2f), new Vector3(8f, 3.4f, 5f), cover, -20f);
             Block(parent, "EastExit_CoverA", new Vector3(57f, 0.75f, -10f), new Vector3(5f, 1.5f, 1.2f), cover, -25f);
