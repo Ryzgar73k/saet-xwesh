@@ -107,6 +107,7 @@ namespace MobileTacticalFPS.Editor
             MinePlantingController mineController = player.GetComponent<MinePlantingController>();
             if (!mineController) throw new InvalidOperationException("Level 01 player is missing MinePlantingController.");
             mineController.SetStartingMines(3);
+            mineController.ConfigureExplosion(10f, 150f);
             EditorUtility.SetDirty(mineController);
             for (int i = 0; i < mineSites.Length; i++)
                 CreateMineSiteMarker(root.transform, mineSites[i], i + 1, markerMaterial);

@@ -285,6 +285,12 @@ namespace MobileTacticalFPS.Weapons
             MineStateChanged?.Invoke();
         }
 
+        public void ConfigureExplosion(float radius, float damage)
+        {
+            blastRadius = Mathf.Max(0.5f, radius);
+            explosionDamage = Mathf.Max(1f, damage);
+        }
+
         /// <summary>
         /// Returns the world position of the planted mine closest to <paramref name="worldPos"/>.
         /// Used by detonation hints and scripted playtests.
