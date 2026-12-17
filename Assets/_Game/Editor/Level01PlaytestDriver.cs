@@ -16,7 +16,11 @@ namespace MobileTacticalFPS.Editor
     {
         private static readonly Vector3[] Route =
         {
+            new Vector3(-130f, 0f, -65f),
+            new Vector3(-112f, 0f, -54f),
             Level01FullRebuildBuilder.Approach,
+            new Vector3(-75f, 0f, -34f),
+            new Vector3(-55f, 0f, -24f),
             new Vector3(-37f, 0f, -13f),
             Level01FullRebuildBuilder.Lookout
         };
@@ -46,8 +50,9 @@ namespace MobileTacticalFPS.Editor
         private static int _extractPoint;
         private static readonly Vector3[] ExtractionRoute =
         {
-            new Vector3(65f, 0f, -8f),
-            new Vector3(72f, 0f, -8f),
+            new Vector3(64f, 0f, -20f),
+            new Vector3(82f, 0f, -19f),
+            new Vector3(101f, 0f, -34f),
             Level01FullRebuildBuilder.Extraction
         };
         public static string MineRouteReport { get; private set; } = "Not run";
@@ -179,7 +184,7 @@ namespace MobileTacticalFPS.Editor
                 Finish("FAIL: Play Mode or mission ended unexpectedly.");
                 return;
             }
-            if (Time.realtimeSinceStartup - _started > 45f)
+            if (Time.realtimeSinceStartup - _started > 100f)
             {
                 Finish("FAIL: Approach timeout at " + _player.transform.position);
                 return;
@@ -240,34 +245,43 @@ namespace MobileTacticalFPS.Editor
             _player = Object.FindAnyObjectByType<PlayerMotor>();
             _mines = _player ? _player.GetComponent<MinePlantingController>() : null;
             CharacterController cc = _player ? _player.GetComponent<CharacterController>() : null;
-            if (!EditorApplication.isPlaying || !_sequence || _sequence.PhaseIndex != 3 ||
+            if (!EditorApplication.isPlaying || !_sequence ||
+                (_sequence.PhaseIndex != 3 && _sequence.PhaseIndex != 5) ||
                 !_player || !_mines || !cc)
             {
-                AmbushReport = "FAIL: Start in Play Mode at the mine placement phase.";
+                AmbushReport = "FAIL: Start at mine placement or convoy phase in Play Mode.";
                 return;
             }
-            WeaponSwitcher switcher = _player.GetComponent<WeaponSwitcher>();
-            if (switcher && !_mines.IsMineEquipped) switcher.EquipBySlot(1);
-            Time.timeScale = 0f;
-            for (int i = 0; i < Level01FullRebuildBuilder.Sites.Length; i++)
+            if (_sequence.PhaseIndex == 3)
             {
-                Vector3 site = Level01FullRebuildBuilder.Sites[i];
+                WeaponSwitcher switcher = _player.GetComponent<WeaponSwitcher>();
+                if (switcher && !_mines.IsMineEquipped) switcher.EquipBySlot(1);
+                Time.timeScale = 0f;
+                for (int i = 0; i < Level01FullRebuildBuilder.Sites.Length; i++)
+                {
+                    Vector3 site = Level01FullRebuildBuilder.Sites[i];
+                    cc.enabled = false;
+                    _player.transform.position = new Vector3(site.x, 0.3f, site.z - 3f);
+                    cc.enabled = true;
+                    cc.Move(Vector3.down * 0.4f);
+                    Physics.SyncTransforms();
+                    if (!_mines.TryPlantMine())
+                    {
+                        AmbushReport = "FAIL: Mine " + (i + 1) + " could not be planted at " + site;
+                        Time.timeScale = 1f;
+                        return;
+                    }
+                }
                 cc.enabled = false;
-                _player.transform.position = new Vector3(site.x, 0.3f, site.z - 3f);
+                _player.transform.position = Level01FullRebuildBuilder.OnGround(Level01FullRebuildBuilder.Cover, 0.3f);
                 cc.enabled = true;
                 cc.Move(Vector3.down * 0.4f);
-                Physics.SyncTransforms();
-                if (!_mines.TryPlantMine())
-                {
-                    AmbushReport = "FAIL: Mine " + (i + 1) + " could not be planted at " + site;
-                    Time.timeScale = 1f;
-                    return;
-                }
             }
-            cc.enabled = false;
-            _player.transform.position = Level01FullRebuildBuilder.OnGround(Level01FullRebuildBuilder.Cover, 0.3f);
-            cc.enabled = true;
-            cc.Move(Vector3.down * 0.4f);
+            else if (_mines.PlantedMineCount != 3)
+            {
+                AmbushReport = "FAIL: Three mines must be planted before resuming the convoy phase.";
+                return;
+            }
             _vehicles = Object.FindObjectsByType<ConvoyVehicle>();
             if (_vehicles.Length != 3)
             {
