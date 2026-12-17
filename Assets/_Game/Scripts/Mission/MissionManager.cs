@@ -32,6 +32,7 @@ namespace MobileTacticalFPS.Mission
         [Header("Configuration")]
         [SerializeField] private LevelConfig levelConfig;
         [SerializeField, Min(0f)] private float failDelaySecondsOverride = -1f;
+        [SerializeField] private float playerFallFailureY = -12f;
 
         [Header("Player & Weapon References")]
         [SerializeField] private CameraModeController cameraController;
@@ -146,6 +147,8 @@ namespace MobileTacticalFPS.Mission
             string death = _pendingPlayerDeathReason;
             if (playerHealth && playerHealth.IsDead && string.IsNullOrEmpty(death))
                 death = "ETKİSİZ HALE GETİRİLDİN";
+            if (playerMotor && playerMotor.transform.position.y < playerFallFailureY && string.IsNullOrEmpty(death))
+                death = "GÖREV ALANINDAN DÜŞTÜN";
             if (!string.IsNullOrEmpty(death))
             {
                 SetState(MissionState.Failed, death);

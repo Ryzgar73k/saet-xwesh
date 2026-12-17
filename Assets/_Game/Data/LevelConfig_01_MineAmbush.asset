@@ -1,4 +1,4 @@
-﻿%YAML 1.1
+%YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
 --- !u!114 &11400000
 MonoBehaviour:
@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: LevelConfig_01_MineAmbush
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Mission.LevelConfig
   levelId: level_01
-  displayTitle: "B\u00D6L\u00DCM 1: MAYIN PUSU"
+  displayTitle: "B\xD6L\xDCM 1: MAYIN PUSU"
   sceneName: Level01_MineAmbush
   nextSceneName: Level02_RpgConvoy
   cameraPolicy: 2
@@ -21,7 +21,8 @@ MonoBehaviour:
   startingWeapons:
   - {fileID: 11400000, guid: 0020e1209b39420479aa5c49c25878b6, type: 2}
   - {fileID: 11400000, guid: 2fcffd14b900c594d939d4503c350ce8, type: 2}
-  startingMines: 4
+  - {fileID: 11400000, guid: 95f4f0557f13b8a4ca4e7bfeef099ad4, type: 2}
+  startingMines: 3
   objectiveSummary: "Konvoy ara\xE7lar\u0131n\u0131 may\u0131nlarla durdur (3/3)."
   targetCountOverride: 0
   failDelaySeconds: 2.75

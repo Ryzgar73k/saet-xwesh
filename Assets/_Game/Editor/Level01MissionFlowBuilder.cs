@@ -40,7 +40,7 @@ namespace MobileTacticalFPS.Editor
             SceneManager.MoveGameObjectToScene(root, scene);
             Transform approach = Point(root.transform, "Approach_DryCreek", Level01FullRebuildBuilder.Approach);
             Transform lookout = Point(root.transform, "Lookout", Level01FullRebuildBuilder.Lookout);
-            Transform mineArea = Point(root.transform, "MineArea_Road", new Vector3(14f, 0f, 18f));
+            Transform mineArea = Point(root.transform, "MineArea_Road", new Vector3(20f, 0f, 18f));
             Transform[] mineSites =
             {
                 Point(root.transform, "MineSite_1", Level01FullRebuildBuilder.Sites[0]),
@@ -48,8 +48,15 @@ namespace MobileTacticalFPS.Editor
                 Point(root.transform, "MineSite_3", Level01FullRebuildBuilder.Sites[2])
             };
             Transform cover = Point(root.transform, "DetonationCover", Level01FullRebuildBuilder.Cover);
-            Transform exitLane = Point(root.transform, "ExitLane_SouthOfBunker", new Vector3(43f, 0f, -13f));
+            Transform counterattackCue = Point(root.transform, "Counterattack_EastBunker", new Vector3(62f, 0f, -7f));
+            Transform exitLane = Point(root.transform, "ExitLane_SouthOfBunker", new Vector3(61f, 0f, -13f));
             Transform extraction = Point(root.transform, "Extraction_EastGate", Level01FullRebuildBuilder.Extraction);
+            GameObject exposureObject = new GameObject("RoadExposureZone", typeof(BoxCollider));
+            exposureObject.transform.SetParent(root.transform, false);
+            exposureObject.transform.position = new Vector3(10f, 1.5f, 18f);
+            BoxCollider exposureZone = exposureObject.GetComponent<BoxCollider>();
+            exposureZone.size = new Vector3(120f, 4f, 12f);
+            exposureZone.isTrigger = true;
 
             // Spawn behind the first rock line. The route around its left side is walkable.
             CharacterController controller = player.GetComponent<CharacterController>();
@@ -193,7 +200,7 @@ namespace MobileTacticalFPS.Editor
                     location = mineArea, requiredMines = 3, mineSites = mineSites,
                     mineSiteRadius = 4f,
                     snapMinesToSites = true, plantSitesInOrder = true, detonateAllMines = true,
-                    mineAreaHalfExtents = new Vector3(24f, 3f, 4.2f),
+                    mineAreaHalfExtents = new Vector3(25f, 3f, 4.2f),
                     radioClip = Voice("level01_mines.wav"),
                     radioSubtitle = "Komuta: Yol üzerindeki bir, iki ve üç numaralı sabit noktalara sırayla mayın yerleştir. Güney siperinden ilerle."
                 },
@@ -211,7 +218,8 @@ namespace MobileTacticalFPS.Editor
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.DefeatTargets, objective = "KARŞI SALDIRIYI PÜSKÜRT",
-                    targets = infantryTargets, activateOnEnter = new[] { infantryRoot },
+                    location = counterattackCue, targets = infantryTargets,
+                    activateOnEnter = new[] { infantryRoot },
                     radioSubtitle = "Komuta: Doğu sığınağından iki asker çıkıyor! AK-74 ile karşı saldırıyı durdur."
                 },
                 new MissionPhase {
@@ -235,6 +243,7 @@ namespace MobileTacticalFPS.Editor
             ConvoyEncounterController encounter = missionObject.GetComponent<ConvoyEncounterController>();
             if (!encounter) encounter = missionObject.AddComponent<ConvoyEncounterController>();
             encounter.Configure(vehicles);
+            encounter.ConfigureEarlyExposureZone(exposureZone);
             encounter.ConfigureGuard(22f, 0.85f, 1.5f);
             encounter.ConfigureApproachTiming(35f, 8f);
             EditorUtility.SetDirty(sequence);

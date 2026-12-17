@@ -14,6 +14,7 @@ namespace MobileTacticalFPS.Mission
     public sealed class ConvoyEncounterController : MonoBehaviour
     {
         [SerializeField] private ConvoyVehicle[] vehicles;
+        [SerializeField] private Collider earlyExposureZone;
         [SerializeField, Min(1f)] private float stagingSightRange = 9f;
         [SerializeField, Min(1f)] private float combatSightRange = 14f;
         [SerializeField, Range(20f, 180f)] private float visionAngle = 120f;
@@ -41,6 +42,8 @@ namespace MobileTacticalFPS.Mission
         private bool _convoyReleased;
 
         public void Configure(ConvoyVehicle[] convoy) => vehicles = convoy;
+
+        public void ConfigureEarlyExposureZone(Collider zone) => earlyExposureZone = zone;
 
         public void ConfigureGuard(float damage, float interval, float exposureSeconds)
         {
@@ -127,6 +130,8 @@ namespace MobileTacticalFPS.Mission
 
             ConvoyVehicle observer = null;
             bool damagedEarly = _attackedEarly;
+            bool roadBreach = !combat && _sequence.PhaseIndex < 3 && earlyExposureZone &&
+                earlyExposureZone.bounds.Contains(_player.transform.position + Vector3.up);
             foreach (ConvoyVehicle vehicle in vehicles)
             {
                 if (!vehicle) continue;
@@ -135,7 +140,7 @@ namespace MobileTacticalFPS.Mission
                 if (!observer && CanSeePlayer(vehicle, combat ? combatSightRange : stagingSightRange))
                     observer = vehicle;
             }
-            if (!combat && (damagedEarly || observer))
+            if (!combat && (damagedEarly || observer || roadBreach))
             {
                 if (_sequence.EnterNextCombatEarly())
                 {
@@ -144,7 +149,9 @@ namespace MobileTacticalFPS.Mission
                             vehicle.ReleaseDeparture(breachedDepartureDelay);
                     _presentation?.Announce(observer
                         ? "Komuta: Konvoy seni gördü! Sipere kaç, ateş altındasın!"
-                        : "Komuta: Erken saldırı! Konvoy harekete geçti!", 5f);
+                        : roadBreach
+                            ? "Komuta: Açık yoldasın! Konvoy hızlandı; hemen sipere kaç!"
+                            : "Komuta: Erken saldırı! Konvoy harekete geçti!", 5f);
                 }
             }
             if (observer)

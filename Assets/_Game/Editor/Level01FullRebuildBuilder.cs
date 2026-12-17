@@ -3,6 +3,7 @@ using System;
 using FpsGame.Gameplay;
 using FpsGame.Weapons;
 using MobileTacticalFPS.Gameplay;
+using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Weapons;
 using Unity.AI.Navigation;
 using Unity.Mathematics;
@@ -20,9 +21,7 @@ namespace MobileTacticalFPS.Editor
     {
         private const string ScenePath = "Assets/_Game/Scenes/Level01_MineAmbush.unity";
         private const string RootName = "L01_Blockout";
-        private const string GroundMat = "Assets/_Game/Materials/Desert_Ground.mat";
-        private const string RoadMat = "Assets/_Game/Materials/Convoy_Road.mat";
-        private const string CoverMat = "Assets/_Game/Materials/Sandbox_Cover.mat";
+        private const string MaterialFolder = "Assets/_Game/Materials/Level01";
         private const string SoldierPrefab = "Assets/_Game/Prefabs/Enemies/EnemySoldier_LowPoly.prefab";
         private const string AkData = "Assets/_Game/Data/WeaponData_AK74.asset";
         private const string AkPrefab = "Assets/ThirdParty/Weapons/Prefabs/AK74.prefab";
@@ -33,10 +32,10 @@ namespace MobileTacticalFPS.Editor
         public static readonly Vector3 Lookout = new Vector3(-30f, 0f, -4f);
         public static readonly Vector3[] Sites =
         {
-            new Vector3(0f, 0f, 18f), new Vector3(14f, 0f, 18f), new Vector3(28f, 0f, 18f)
+            new Vector3(0f, 0f, 18f), new Vector3(20f, 0f, 18f), new Vector3(40f, 0f, 18f)
         };
-        public static readonly Vector3 Cover = new Vector3(29f, 0f, 5f);
-        public static readonly Vector3 Extraction = new Vector3(57f, 0f, -15f);
+        public static readonly Vector3 Cover = new Vector3(36f, 0f, 0.7f);
+        public static readonly Vector3 Extraction = new Vector3(75f, 0f, -15f);
 
         [MenuItem("MobileTacticalFPS/Level 01/Rebuild Complete Blockout")]
         public static void Rebuild()
@@ -80,12 +79,19 @@ namespace MobileTacticalFPS.Editor
 
             GameObject root = new GameObject(RootName);
             SceneManager.MoveGameObjectToScene(root, scene);
-            Material ground = RequiredMaterial(GroundMat);
-            Material road = RequiredMaterial(RoadMat);
-            Material cover = RequiredMaterial(CoverMat);
+            Material ground = LevelMaterial("Ground", new Color(0.40f, 0.43f, 0.35f));
+            Material road = LevelMaterial("Road", new Color(0.25f, 0.27f, 0.27f));
+            Material cover = LevelMaterial("Cover", new Color(0.31f, 0.34f, 0.31f));
+            Material path = LevelMaterial("Path", new Color(0.53f, 0.46f, 0.35f));
+            Material markings = LevelMaterial("Markings", new Color(0.76f, 0.64f, 0.40f));
             BuildTerrain(root.transform, ground);
             BuildRoad(root.transform, road);
+            BuildTrail(root.transform, path);
+            BuildRoadMarkings(root.transform, markings);
             BuildLandmarks(root.transform, cover, ground);
+            BuildDressing(root.transform);
+            BuildAmbience(root.transform);
+            ConfigureLighting();
             ConfigureSpline(splineObject.GetComponent<SplineContainer>());
             ConfigureConvoy(convoy, splineObject.GetComponent<SplineContainer>());
             ConfigurePlayer(player);
@@ -99,10 +105,22 @@ namespace MobileTacticalFPS.Editor
             EditorSceneManager.MarkSceneDirty(scene);
         }
 
-        private static Material RequiredMaterial(string path)
+        private static Material LevelMaterial(string name, Color color)
         {
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            string path = MaterialFolder + "/L01_" + name + ".mat";
             Material result = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (!result) throw new InvalidOperationException("Missing blockout material: " + path);
+            if (!result)
+            {
+                Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+                if (!shader) throw new InvalidOperationException("URP/Lit shader is missing.");
+                result = new Material(shader) { name = "L01_" + name };
+                AssetDatabase.CreateAsset(result, path);
+            }
+            result.SetColor("_BaseColor", color);
+            result.SetFloat("_Smoothness", 0.06f);
+            EditorUtility.SetDirty(result);
             return result;
         }
 
@@ -138,8 +156,8 @@ namespace MobileTacticalFPS.Editor
             float routeDistance = Mathf.Min(DistanceToSegment(p, new Vector2(-55f, -32f), new Vector2(-43f, -20f)),
                 DistanceToSegment(p, new Vector2(-43f, -20f), new Vector2(-30f, -4f)));
             routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-30f, -4f), new Vector2(-26f, 9f)));
-            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-26f, 9f), new Vector2(28f, 9f)));
-            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(28f, 9f), new Vector2(57f, -15f)));
+            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-26f, 9f), new Vector2(40f, 9f)));
+            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(40f, 9f), new Vector2(75f, -15f)));
             float cleared = Mathf.Min(Mathf.Clamp01((roadDistance - 6f) / 16f),
                 Mathf.Clamp01((routeDistance - 3f) / 12f));
             float relief = 2.8f + Mathf.Sin(x * 0.09f) * 0.7f + Mathf.Cos(z * 0.13f) * 0.5f;
@@ -211,6 +229,159 @@ namespace MobileTacticalFPS.Editor
             go.GetComponent<MeshRenderer>().sharedMaterial = material;
         }
 
+        private static void BuildTrail(Transform parent, Material material)
+        {
+            BuildStrip(parent, "DryCreek_Approach", new[] {
+                Spawn, new Vector3(-48f, 0f, -26f), Approach,
+                new Vector3(-37f, 0f, -13f), Lookout }, 3.4f, material);
+            BuildStrip(parent, "Extraction_Footpath", new[] {
+                new Vector3(46f, 0f, -2f), new Vector3(51f, 0f, -7f),
+                new Vector3(61f, 0f, -13f), Extraction }, 3.1f, material);
+        }
+
+        private static void BuildStrip(Transform parent, string name, Vector3[] line,
+            float width, Material material)
+        {
+            var points = new System.Collections.Generic.List<Vector3>();
+            for (int i = 0; i < line.Length - 1; i++)
+            {
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(line[i], line[i + 1]) / 3f));
+                for (int j = 0; j < steps; j++)
+                    points.Add(Vector3.Lerp(line[i], line[i + 1], j / (float)steps));
+            }
+            points.Add(line[line.Length - 1]);
+            Vector3[] vertices = new Vector3[points.Count * 2];
+            int[] triangles = new int[(points.Count - 1) * 6];
+            for (int i = 0; i < points.Count; i++)
+            {
+                Vector3 delta = points[Mathf.Min(i + 1, points.Count - 1)] - points[Mathf.Max(i - 1, 0)];
+                Vector3 side = new Vector3(-delta.z, 0f, delta.x).normalized * width * 0.5f;
+                vertices[i * 2] = OnGround(points[i] - side, 0.055f);
+                vertices[i * 2 + 1] = OnGround(points[i] + side, 0.055f);
+                if (i == points.Count - 1) continue;
+                int k = i * 6, a = i * 2;
+                triangles[k] = a; triangles[k + 1] = a + 1; triangles[k + 2] = a + 2;
+                triangles[k + 3] = a + 1; triangles[k + 4] = a + 3; triangles[k + 5] = a + 2;
+            }
+            Mesh mesh = new Mesh { name = "L01_" + name };
+            mesh.vertices = vertices; mesh.triangles = triangles; mesh.RecalculateNormals();
+            mesh = SaveMesh(mesh, mesh.name);
+            GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            go.GetComponent<MeshRenderer>().sharedMaterial = material;
+        }
+
+        private static void BuildRoadMarkings(Transform parent, Material material)
+        {
+            for (int x = -25; x <= 75; x += 12)
+            {
+                GameObject dash = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                dash.name = "Road_CenterDash_" + x;
+                dash.transform.SetParent(parent, false);
+                dash.transform.position = new Vector3(x, 0.07f, 18f);
+                dash.transform.localScale = new Vector3(3f, 0.015f, 0.18f);
+                UnityEngine.Object.DestroyImmediate(dash.GetComponent<Collider>());
+                dash.GetComponent<MeshRenderer>().sharedMaterial = material;
+            }
+        }
+
+        private static void BuildDressing(Transform parent)
+        {
+            const string military = "Assets/ThirdParty/Military_Free/Prefabs/";
+            const string nature = "Assets/Polytope Studio/Lowpoly_Environments/Prefabs/";
+            Place(parent, "Observation_RelayTower", military + "Buildings/Tower_003.prefab", -45f, -3f, 25f, true);
+            Place(parent, "Extraction_FieldTent", military + "Buildings/Tent_010.prefab", 59f, -28f, -20f, true);
+            Place(parent, "Extraction_RadioStation", military + "Buildings/Radiostation_001.prefab", 84f, -23f, -20f, true);
+            Place(parent, "East_Generator", military + "Vehicles/Generator_004.prefab", 82f, -8f, 45f, true);
+            foreach (Vector2 p in new[] { new Vector2(-76f,-27f), new Vector2(-68f,-11f),
+                         new Vector2(-53f,25f), new Vector2(-35f,34f), new Vector2(-22f,-26f),
+                         new Vector2(7f,-24f), new Vector2(28f,-26f), new Vector2(52f,-34f),
+                         new Vector2(75f,38f), new Vector2(88f,-35f) })
+                Place(parent, "DeadPine", nature + "Trees/PT_Pine_Tree_03_dead.prefab", p.x, p.y, p.x * 17f);
+            foreach (Vector2 p in new[] { new Vector2(-72f,5f), new Vector2(-51f,-17f),
+                         new Vector2(-20f,28f), new Vector2(-4f,-10f), new Vector2(14f,31f),
+                         new Vector2(37f,-16f), new Vector2(51f,29f), new Vector2(79f,7f) })
+                Place(parent, "RockCluster", nature + "Rocks/PT_River_Rock_Pile_02.prefab", p.x, p.y, p.x * 11f, true);
+            foreach (Vector2 p in new[] { new Vector2(-62f,-24f), new Vector2(-38f,-23f),
+                         new Vector2(-19f,-18f), new Vector2(13f,-15f), new Vector2(35f,-15f),
+                         new Vector2(70f,-25f) })
+                Place(parent, "DryShrub", nature + "Shrubs/PT_Generic_Shrub_01_dead.prefab", p.x, p.y, 0f);
+            Place(parent, "Extraction_Barrier", military + "Decorations/Barrier_006.prefab", 71f, -22f, 35f, true);
+            Place(parent, "East_SupplyCrate", military + "Decorations/Box_005.prefab", 62f, -24f, 15f, true);
+        }
+
+        private static void Place(Transform parent, string name, string path, float x, float z, float yaw,
+            bool solid = false)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (!prefab) throw new InvalidOperationException("Missing Level 01 prop: " + path);
+            GameObject obj = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            obj.name = name;
+            obj.transform.SetPositionAndRotation(OnGround(new Vector3(x, 0f, z), 0.02f),
+                Quaternion.Euler(0f, yaw, 0f));
+            foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
+                UnityEngine.Object.DestroyImmediate(collider);
+            if (solid) FitBoxCollider(obj);
+            GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
+        }
+
+        private static void FitBoxCollider(GameObject root)
+        {
+            Bounds local = new Bounds(Vector3.zero, Vector3.zero);
+            bool found = false;
+            foreach (MeshFilter filter in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (!filter.sharedMesh) continue;
+                Bounds mesh = filter.sharedMesh.bounds;
+                for (int x = -1; x <= 1; x += 2)
+                    for (int y = -1; y <= 1; y += 2)
+                        for (int z = -1; z <= 1; z += 2)
+                        {
+                            Vector3 corner = mesh.center + Vector3.Scale(mesh.extents, new Vector3(x, y, z));
+                            Vector3 point = root.transform.InverseTransformPoint(filter.transform.TransformPoint(corner));
+                            if (!found) { local = new Bounds(point, Vector3.zero); found = true; }
+                            else local.Encapsulate(point);
+                        }
+            }
+            if (!found) return;
+            BoxCollider collider = root.AddComponent<BoxCollider>();
+            collider.center = local.center;
+            collider.size = local.size + new Vector3(0.1f, 0.1f, 0.1f);
+        }
+
+        private static void BuildAmbience(Transform parent)
+        {
+            AudioClip wind = AssetDatabase.LoadAssetAtPath<AudioClip>(
+                "Assets/_Game/Audio/Ambience/level01_dry_wind.wav");
+            if (!wind) throw new InvalidOperationException("Level 01 wind ambience is missing.");
+            GameObject go = new GameObject("DryWind_Ambience", typeof(AudioSource));
+            go.transform.SetParent(parent, false);
+            AudioSource source = go.GetComponent<AudioSource>();
+            source.clip = wind;
+            source.loop = true;
+            source.playOnAwake = true;
+            source.spatialBlend = 0f;
+            source.volume = 0.18f;
+        }
+
+        private static void ConfigureLighting()
+        {
+            Light sun = GameObject.Find("Directional Light")?.GetComponent<Light>();
+            if (sun)
+            {
+                sun.transform.rotation = Quaternion.Euler(36f, 135f, 0f);
+                sun.color = new Color(1f, 0.86f, 0.68f);
+                sun.intensity = 1.25f;
+            }
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = new Color(0.48f, 0.51f, 0.48f);
+            RenderSettings.fogStartDistance = 80f;
+            RenderSettings.fogEndDistance = 180f;
+            RenderSettings.ambientLight = new Color(0.50f, 0.52f, 0.48f);
+        }
+
         private static void Block(Transform parent, string name, Vector3 center, Vector3 scale, Material material, float yaw = 0f)
         {
             GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -227,19 +398,19 @@ namespace MobileTacticalFPS.Editor
             // Three readable areas: dry approach, observation ridge, and ambush trench.
             Block(parent, "Creek_LeftBank", new Vector3(-58f, 1.4f, -14f), new Vector3(6f, 2.8f, 30f), ground, -35f);
             Block(parent, "Creek_RightBank", new Vector3(-31f, 1.4f, -30f), new Vector3(6f, 2.8f, 23f), ground, -35f);
-            Block(parent, "Observation_Backstop", new Vector3(-30f, 1.35f, 1f), new Vector3(10f, 2.7f, 1.7f), cover);
+            Block(parent, "Observation_Backstop", new Vector3(-34f, 1.35f, 1f), new Vector3(5f, 2.7f, 1.7f), cover);
             Block(parent, "Observation_LeftShield", new Vector3(-36f, 1.25f, -3f), new Vector3(1.8f, 2.5f, 8f), cover);
             Block(parent, "WestBend_Screen", new Vector3(-55f, 3.3f, 2f), new Vector3(8f, 6.6f, 11f), ground, -20f);
             // Repeated low wall segments teach the player which side of the road is safe.
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 6; i++)
                 Block(parent, "SouthTrench_" + (i + 1), new Vector3(-18f + i * 12f, 0.65f, 4f),
                     new Vector3(8f, 1.3f, 1.1f), cover);
-            Block(parent, "DetonationPost", new Vector3(30f, 1.2f, 2.5f), new Vector3(2.4f, 2.4f, 2.4f), cover);
-            Block(parent, "EastExit_Bunker", new Vector3(48f, 1.7f, -2f), new Vector3(8f, 3.4f, 5f), cover, -20f);
-            Block(parent, "EastExit_CoverA", new Vector3(39f, 0.75f, -10f), new Vector3(5f, 1.5f, 1.2f), cover, -25f);
-            Block(parent, "EastExit_CoverB", new Vector3(50f, 0.75f, -14f), new Vector3(5f, 1.5f, 1.2f), cover, 22f);
-            Block(parent, "Extraction_GateLeft", new Vector3(57f, 1.4f, -19f), new Vector3(1.2f, 2.8f, 1.2f), cover);
-            Block(parent, "Extraction_GateRight", new Vector3(57f, 1.4f, -11f), new Vector3(1.2f, 2.8f, 1.2f), cover);
+            Block(parent, "DetonationPost", new Vector3(44f, 1.2f, 1.5f), new Vector3(2.4f, 2.4f, 2.4f), cover);
+            Block(parent, "EastExit_Bunker", new Vector3(62f, 1.7f, -2f), new Vector3(8f, 3.4f, 5f), cover, -20f);
+            Block(parent, "EastExit_CoverA", new Vector3(57f, 0.75f, -10f), new Vector3(5f, 1.5f, 1.2f), cover, -25f);
+            Block(parent, "EastExit_CoverB", new Vector3(69f, 0.75f, -14f), new Vector3(5f, 1.5f, 1.2f), cover, 22f);
+            Block(parent, "Extraction_GateLeft", new Vector3(75f, 1.4f, -19f), new Vector3(1.2f, 2.8f, 1.2f), cover);
+            Block(parent, "Extraction_GateRight", new Vector3(75f, 1.4f, -11f), new Vector3(1.2f, 2.8f, 1.2f), cover);
         }
 
         private static void ConfigureSpline(SplineContainer container)
@@ -290,24 +461,43 @@ namespace MobileTacticalFPS.Editor
             if (!holder) throw new InvalidOperationException("Player has no WeaponHolder.");
             WeaponSwitcher switcher = player.GetComponent<WeaponSwitcher>();
             if (!switcher) throw new InvalidOperationException("Player has no WeaponSwitcher.");
+            WeaponData data = AssetDatabase.LoadAssetAtPath<WeaponData>(AkData);
+            if (!data) throw new InvalidOperationException("AK74 data is missing.");
             WeaponItem ak = holder.Find("Weapon_AK74")?.GetComponent<WeaponItem>();
             if (!ak)
             {
-                WeaponData data = AssetDatabase.LoadAssetAtPath<WeaponData>(AkData);
                 GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AkPrefab);
-                if (!data || !prefab) throw new InvalidOperationException("AK74 data or prefab missing.");
+                if (!prefab) throw new InvalidOperationException("AK74 prefab is missing.");
                 GameObject slot = new GameObject("Weapon_AK74");
                 slot.transform.SetParent(holder, false);
                 slot.transform.localPosition = new Vector3(0.24f, -0.22f, 0.45f);
                 GameObject model = (GameObject)PrefabUtility.InstantiatePrefab(prefab, slot.transform);
                 foreach (Collider collider in model.GetComponentsInChildren<Collider>(true))
                     UnityEngine.Object.DestroyImmediate(collider);
-                GameObject muzzle = new GameObject("MuzzlePoint");
-                muzzle.transform.SetParent(slot.transform, false);
-                muzzle.transform.localPosition = new Vector3(0f, 0.05f, 0.55f);
                 ak = slot.AddComponent<WeaponItem>();
-                ak.Configure(data.weaponId, data.displayName, data.category, 3,
-                    slot.transform.localPosition, Vector3.zero, data, muzzle.transform);
+            }
+            Transform muzzlePoint = ak.transform.Find("MuzzlePoint");
+            if (!muzzlePoint)
+            {
+                GameObject muzzle = new GameObject("MuzzlePoint");
+                muzzle.transform.SetParent(ak.transform, false);
+                muzzlePoint = muzzle.transform;
+            }
+            muzzlePoint.localPosition = new Vector3(0f, 0.05f, 0.55f);
+            ak.Configure(data.weaponId, data.displayName, data.category, 3,
+                new Vector3(0.24f, -0.22f, 0.45f), Vector3.zero, data, muzzlePoint);
+            EditorUtility.SetDirty(ak);
+            LevelConfig level = AssetDatabase.LoadAssetAtPath<LevelConfig>(
+                "Assets/_Game/Data/LevelConfig_01_MineAmbush.asset");
+            if (level)
+            {
+                level.startingWeapons = new[]
+                {
+                    AssetDatabase.LoadAssetAtPath<WeaponData>("Assets/_Game/Data/WeaponData_Mine.asset"),
+                    AssetDatabase.LoadAssetAtPath<WeaponData>("Assets/_Game/Data/WeaponData_Crowbar.asset"),
+                    data
+                };
+                EditorUtility.SetDirty(level);
             }
             SerializedObject sw = new SerializedObject(switcher);
             SerializedProperty list = sw.FindProperty("weapons");
@@ -329,7 +519,9 @@ namespace MobileTacticalFPS.Editor
             if (!prefab) throw new InvalidOperationException("Enemy soldier prefab missing.");
             GameObject root = new GameObject("L01_Infantry");
             SceneManager.MoveGameObjectToScene(root, scene);
-            Vector3[] positions = { new Vector3(42f, 0f, -2f), new Vector3(54f, 0f, -9f) };
+            // They emerge from behind the eastern bunker, giving the player time to read
+            // the new threat and change weapons before either soldier has a clear shot.
+            Vector3[] positions = { new Vector3(68f, 0f, -5f), new Vector3(78f, 0f, -2f) };
             for (int i = 0; i < positions.Length; i++)
             {
                 GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
