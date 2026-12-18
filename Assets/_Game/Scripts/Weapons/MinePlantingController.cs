@@ -92,6 +92,9 @@ namespace MobileTacticalFPS.Weapons
         private Vector3 _previewPoint;
         private Vector3 _previewNormal = Vector3.up;
         private bool _prevAimHeld;
+        private WeaponItem _heldVisualOwner;
+        private GameObject _heldMineMesh;
+        private GameObject _heldRemoteMesh;
 
         public int StartingMines => startingMines;
         public int RemainingMines { get; private set; }
@@ -217,6 +220,7 @@ namespace MobileTacticalFPS.Weapons
                 ResolveInputSource();
 
             CleanupNullMines();
+            UpdateHeldVisual();
 
             // While mounted on the Bixi emplacement, dead, or after the mission ended, the
             // mine controller must not react to shared Fire / Interact / Aim inputs
@@ -263,6 +267,38 @@ namespace MobileTacticalFPS.Weapons
                     else DetonateAll();
                 }
             }
+
+            UpdateHeldVisual();
+        }
+
+        private void UpdateHeldVisual()
+        {
+            // The fixed, all-at-once ambush uses the mine while preparing and the
+            // remote after the last site is filled. Other mine missions keep their
+            // existing visual and interaction behavior.
+            if (!_snapToSites || !_detonateAllAtOnce || !weaponSwitcher || !IsMineEquipped)
+                return;
+
+            WeaponItem item = weaponSwitcher.CurrentWeapon;
+            if (_heldVisualOwner != item || !_heldMineMesh || !_heldRemoteMesh)
+            {
+                _heldVisualOwner = item;
+                _heldMineMesh = null;
+                _heldRemoteMesh = null;
+                foreach (Transform child in item.GetComponentsInChildren<Transform>(true))
+                {
+                    if (string.Equals(child.name, "c4", StringComparison.OrdinalIgnoreCase))
+                        _heldMineMesh = child.gameObject;
+                    else if (string.Equals(child.name, "remote", StringComparison.OrdinalIgnoreCase))
+                        _heldRemoteMesh = child.gameObject;
+                }
+            }
+
+            bool showRemote = RemainingMines == 0;
+            if (_heldMineMesh && _heldMineMesh.activeSelf == showRemote)
+                _heldMineMesh.SetActive(!showRemote);
+            if (_heldRemoteMesh && _heldRemoteMesh.activeSelf != showRemote)
+                _heldRemoteMesh.SetActive(showRemote);
         }
 
         private static bool NearEmplacement()
