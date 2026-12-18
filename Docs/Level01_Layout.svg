@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-180 -90 330 160" width="1320" height="640" role="img" aria-label="Bölüm 1 kuşbakışı görev yerleşimi">
+  <rect x="-180" y="-90" width="330" height="160" fill="#e2dfcc"/>
+  <path d="M-100 36 L-82 35 L-64 29 L-48 20 L-28 18 L0 18 L14 18 L28 18 L55 18 L85 18" fill="none" stroke="#555b57" stroke-width="9" stroke-linejoin="round"/>
+  <path d="M-100 36 L-82 35 L-64 29 L-48 20 L-28 18 L0 18 L14 18 L28 18 L55 18 L85 18" fill="none" stroke="#8e938b" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M-145 -70 L-130 -65 L-112 -54 L-95 -42 L-75 -34 L-55 -24 L-37 -13 L-30 -4" fill="none" stroke="#397e7c" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M-30 -4 L-26 9 L0 16.5 L20 16.5 L40 16.5 L36 0.7" fill="none" stroke="#d99237" stroke-width="2.1" stroke-dasharray="5 2" stroke-linejoin="round"/>
+  <path d="M36 0.7 L61 -13 L64 -20 L82 -19 L101 -34 L124 -46" fill="none" stroke="#397e7c" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="58" y="-4.5" width="8" height="5" fill="#5a655b" stroke="#222b25" stroke-width=".5" transform="rotate(-20 62 -2)"/>
+  <rect x="-37" y="0" width="6" height="2" fill="#5a655b"/>
+  <g fill="#c64e38" stroke="#5e221c" stroke-width=".5">
+    <circle cx="0" cy="18" r="2.3"/><circle cx="20" cy="18" r="2.3"/><circle cx="40" cy="18" r="2.3"/>
+  </g>
+  <g fill="#d27a2b" stroke="#5a3013" stroke-width=".5">
+    <circle cx="68" cy="-5" r="1.8"/><circle cx="78" cy="-2" r="1.8"/>
+    <circle cx="102" cy="-22" r="1.8"/><circle cx="114" cy="-33" r="1.8"/>
+  </g>
+  <g fill="#285b82" stroke="#0c304d" stroke-width=".5">
+    <circle cx="-145" cy="-70" r="3"/><circle cx="-95" cy="-42" r="2.6"/>
+    <circle cx="-30" cy="-4" r="2.6"/><circle cx="36" cy=".7" r="2.6"/>
+    <circle cx="124" cy="-46" r="3"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="4.1" font-weight="600" fill="#172b2d" paint-order="stroke" stroke="#e2dfcc" stroke-width="1.3">
+    <text x="-170" y="-78">GİRİŞ KAMPI</text>
+    <text x="-145" y="-74">Başlangıç</text>
+    <text x="-96" y="-47">Ara hedef</text>
+    <text x="-32" y="-9">Gözlem</text>
+    <text x="-5" y="29">1</text><text x="17" y="29">2</text><text x="38" y="29">3</text>
+    <text x="31" y="-5">Patlatma siperi</text>
+    <text x="62" y="8">Doğu sığınağı</text>
+    <text x="74" y="-8">İlk karşı saldırı</text>
+    <text x="99" y="-15">Tahliye devriyesi</text>
+    <text x="111" y="-54">Tahliye kapısı</text>
+    <text x="-173" y="58" font-size="3.8">Mavi: oyuncu yolu   Kırmızı: mayın   Turuncu: asker   Gri: konvoy yolu</text>
+    <text x="91" y="58" font-size="3.5">X sağa, Z aşağı</text>
+  </g>
+</svg>
