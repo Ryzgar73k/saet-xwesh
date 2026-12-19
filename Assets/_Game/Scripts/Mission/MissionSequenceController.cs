@@ -25,6 +25,8 @@ namespace MobileTacticalFPS.Mission
         public string objective;
         public MissionPhaseKind kind;
         public Transform location;
+        public Transform routeVia;
+        [Min(0.5f)] public float routeViaRadius = 3f;
         public Transform observationTarget;
         [Min(0.5f)] public float radius = 3f;
         [Min(0f)] public float cameraFocusSeconds = 2.2f;
@@ -191,9 +193,12 @@ namespace MobileTacticalFPS.Mission
                     if (!_player || !phase.location || !phase.observationTarget ||
                         !_presentation || !_presentation.ActiveCamera) return false;
                     bool inPosition = FlatDistance(_player.transform.position, phase.location.position) <= phase.radius + 1f;
-                    Vector3 sight = phase.observationTarget.position - _presentation.ActiveCamera.transform.position;
+                    Vector3 observationPoint = phase.observationTarget.position + Vector3.up * 1.4f;
+                    Vector3 sight = observationPoint - _presentation.ActiveCamera.transform.position;
                     bool watching = sight.sqrMagnitude > 0.01f &&
-                        Vector3.Angle(_presentation.ActiveCamera.transform.forward, sight) <= 23f;
+                        Vector3.Angle(_presentation.ActiveCamera.transform.forward, sight) <= 23f &&
+                        HasClearObservationSight(_presentation.ActiveCamera.transform.position,
+                            observationPoint, phase.observationTarget);
                     if (!_presentation.IsCameraFocusActive && inPosition && watching)
                         _holdElapsed += Time.deltaTime;
                     else if (!inPosition || !watching)
@@ -243,5 +248,24 @@ namespace MobileTacticalFPS.Mission
 
         public static float FlatDistance(Vector3 a, Vector3 b) =>
             Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
+
+        private bool HasClearObservationSight(Vector3 eye, Vector3 targetPoint, Transform target)
+        {
+            Vector3 direction = targetPoint - eye;
+            float distance = direction.magnitude;
+            if (distance < 0.01f) return false;
+            RaycastHit[] hits = Physics.RaycastAll(eye, direction / distance, distance,
+                ~0, QueryTriggerInteraction.Ignore);
+            float nearest = float.PositiveInfinity;
+            Collider first = null;
+            foreach (RaycastHit hit in hits)
+            {
+                if (!hit.collider || hit.distance >= nearest ||
+                    (_player && hit.collider.transform.IsChildOf(_player.transform))) continue;
+                nearest = hit.distance;
+                first = hit.collider;
+            }
+            return !first || first.transform.IsChildOf(target);
+        }
     }
 }

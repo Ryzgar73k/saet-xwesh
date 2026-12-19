@@ -29,12 +29,12 @@ namespace MobileTacticalFPS.Editor
 
         public static readonly Vector3 Spawn = new Vector3(-145f, 0f, -70f);
         public static readonly Vector3 Approach = new Vector3(-95f, 0f, -42f);
-        public static readonly Vector3 Lookout = new Vector3(-30f, 0f, -4f);
+        public static readonly Vector3 Lookout = new Vector3(-47f, 0f, 6f);
         public static readonly Vector3[] Sites =
         {
             new Vector3(0f, 0f, 18f), new Vector3(20f, 0f, 18f), new Vector3(40f, 0f, 18f)
         };
-        public static readonly Vector3 Cover = new Vector3(36f, 0f, 0.7f);
+        public static readonly Vector3 Cover = new Vector3(24f, 0f, -1.5f);
         public static readonly Vector3 Extraction = new Vector3(124f, 0f, -46f);
 
         [MenuItem("MobileTacticalFPS/Level 01/Rebuild Complete Blockout")]
@@ -153,20 +153,22 @@ namespace MobileTacticalFPS.Editor
         public static float GroundHeight(float x, float z)
         {
             Vector2 p = new Vector2(x, z);
-            float roadDistance = Mathf.Min(DistanceToSegment(p, new Vector2(-95f, 34f), new Vector2(-48f, 20f)),
-                DistanceToSegment(p, new Vector2(-48f, 20f), new Vector2(83f, 18f)));
+            float roadDistance = Mathf.Min(DistanceToSegment(p, new Vector2(-42f, 190f), new Vector2(-42f, 18f)),
+                DistanceToSegment(p, new Vector2(-42f, 18f), new Vector2(85f, 18f)));
             float routeDistance = Mathf.Min(DistanceToSegment(p, new Vector2(-145f, -70f), new Vector2(-130f, -65f)),
                 DistanceToSegment(p, new Vector2(-130f, -65f), new Vector2(-112f, -54f)));
             routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-112f, -54f), new Vector2(-95f, -42f)));
             routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-95f, -42f), new Vector2(-75f, -34f)));
             routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-75f, -34f), new Vector2(-55f, -24f)));
-            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-55f, -24f), new Vector2(-30f, -4f)));
-            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-30f, -4f), new Vector2(-26f, 9f)));
+            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-55f, -24f), new Vector2(-47f, 6f)));
+            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-47f, 6f), new Vector2(-26f, 9f)));
             routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(-26f, 9f), new Vector2(40f, 9f)));
+            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(40f, 9f), new Vector2(24f, -1.5f)));
             routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(40f, 9f), new Vector2(61f, -13f)));
             routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(61f, -13f), new Vector2(64f, -20f)));
             routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(64f, -20f), new Vector2(82f, -19f)));
-            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(82f, -19f), new Vector2(101f, -34f)));
+            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(82f, -19f), new Vector2(85f, -34f)));
+            routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(85f, -34f), new Vector2(101f, -34f)));
             routeDistance = Mathf.Min(routeDistance, DistanceToSegment(p, new Vector2(101f, -34f), new Vector2(124f, -46f)));
             float cleared = Mathf.Min(Mathf.Clamp01((roadDistance - 6f) / 16f),
                 Mathf.Clamp01((routeDistance - 3f) / 12f));
@@ -179,7 +181,7 @@ namespace MobileTacticalFPS.Editor
 
         private static void BuildTerrain(Transform parent, Material material)
         {
-            const int nx = 82, nz = 47;
+            const int nx = 82, nz = 78;
             const float minX = -184f, minZ = -96f, step = 4f;
             Vector3[] vertices = new Vector3[(nx + 1) * (nz + 1)];
             int[] triangles = new int[nx * nz * 6];
@@ -211,9 +213,10 @@ namespace MobileTacticalFPS.Editor
 
         private static void BuildRoad(Transform parent, Material material)
         {
-            // Wide west bend hides the convoy start; the kill zone is a clear straight.
-            Vector3[] center = { new Vector3(-100f, 0f, 36f), new Vector3(-82f, 0f, 35f),
-                new Vector3(-64f, 0f, 29f), new Vector3(-48f, 0f, 20f),
+            // The north road is concealed by a solid ridge until the convoy turns east.
+            Vector3[] center = { new Vector3(-42f, 0f, 190f), new Vector3(-42f, 0f, 150f),
+                new Vector3(-42f, 0f, 110f), new Vector3(-42f, 0f, 70f),
+                new Vector3(-42f, 0f, 36f), new Vector3(-42f, 0f, 18f),
                 new Vector3(-28f, 0f, 18f), new Vector3(0f, 0f, 18f),
                 new Vector3(14f, 0f, 18f), new Vector3(28f, 0f, 18f),
                 new Vector3(55f, 0f, 18f), new Vector3(85f, 0f, 18f) };
@@ -244,11 +247,16 @@ namespace MobileTacticalFPS.Editor
             BuildStrip(parent, "DryCreek_Approach", new[] {
                 Spawn, new Vector3(-130f, 0f, -65f), new Vector3(-112f, 0f, -54f), Approach,
                 new Vector3(-75f, 0f, -34f), new Vector3(-55f, 0f, -24f),
-                new Vector3(-37f, 0f, -13f), Lookout }, 3.4f, material);
+                new Vector3(-60f, 0f, -8f), Lookout }, 3.4f, material);
+            BuildStrip(parent, "Covered_MineAccess", new[] {
+                Lookout, new Vector3(-28f, 0f, 8f),
+                new Vector3(0f, 0f, 9f), new Vector3(20f, 0f, 9f),
+                new Vector3(40f, 0f, 9f), Cover }, 2.5f, material);
             BuildStrip(parent, "Extraction_Footpath", new[] {
                 new Vector3(46f, 0f, -2f), new Vector3(51f, 0f, -7f),
                 new Vector3(61f, 0f, -13f), new Vector3(64f, 0f, -20f),
                 new Vector3(82f, 0f, -19f),
+                new Vector3(85f, 0f, -34f),
                 new Vector3(101f, 0f, -34f), Extraction }, 3.1f, material);
         }
 
@@ -305,7 +313,7 @@ namespace MobileTacticalFPS.Editor
             const string nature = "Assets/Polytope Studio/Lowpoly_Environments/Prefabs/";
             Place(parent, "Insertion_FieldTent", military + "Buildings/Tent_002.prefab", -161f, -82f, -30f, true);
             Place(parent, "Insertion_SupplyCrate", military + "Decorations/Box_003.prefab", -156f, -77f, 12f, true);
-            Place(parent, "Observation_RelayTower", military + "Buildings/Tower_003.prefab", -45f, -3f, 25f, true);
+            Place(parent, "Observation_RelayTower", military + "Buildings/Tower_003.prefab", -57f, -2f, 25f, true);
             Place(parent, "Extraction_FieldTent", military + "Buildings/Tent_010.prefab", 109f, -57f, -20f, true);
             Place(parent, "Extraction_RadioStation", military + "Buildings/Radiostation_001.prefab", 135f, -54f, -20f, true);
             Place(parent, "East_Generator", military + "Vehicles/Generator_004.prefab", 82f, -8f, 45f, true);
@@ -427,23 +435,25 @@ namespace MobileTacticalFPS.Editor
                 new Vector3(14f, 2.8f, 19f), ground, -32f);
             Block(parent, "Creek_LeftBank", new Vector3(-66f, 1.4f, -7f), new Vector3(6f, 2.8f, 23f), ground, -35f);
             Block(parent, "Creek_RightBank", new Vector3(-31f, 1.4f, -30f), new Vector3(6f, 2.8f, 23f), ground, -35f);
-            Block(parent, "Observation_Backstop", new Vector3(-34f, 1.35f, 1f), new Vector3(5f, 2.7f, 1.7f), cover);
-            Block(parent, "Observation_LeftShield", new Vector3(-36f, 1.25f, -3f), new Vector3(1.8f, 2.5f, 8f), cover);
-            Block(parent, "WestBend_Screen", new Vector3(-55f, 3.3f, 2f), new Vector3(8f, 6.6f, 11f), ground, -20f);
-            // Repeated low wall segments teach the player which side of the road is safe.
-            for (int i = 0; i < 6; i++)
-            {
-                GameObject wall = Place(parent, "SouthTrench_" + (i + 1),
-                    "Assets/ThirdParty/Military_Free/Prefabs/Decorations/Barrier_007.prefab",
-                    -18f + i * 12f, 4f, 0f, true);
-                wall.transform.localScale = new Vector3(1.25f, 1.35f, 2f);
-            }
-            Block(parent, "DetonationPost", new Vector3(44f, 1.2f, 1.5f), new Vector3(2.4f, 2.4f, 2.4f), cover);
+            // The lookout faces north. Its parapet and rear wall never intersect that sightline.
+            Block(parent, "Observation_RearCover", new Vector3(-48f, 1.2f, -1f), new Vector3(8f, 2.4f, 1.5f), cover);
+            Block(parent, "Observation_Parapet", new Vector3(-49f, 0.55f, 10f), new Vector3(8f, 1.1f, 1f), cover);
+            // Continuous north ridge: upstream vehicles cannot see the mine lane and vice versa.
+            Block(parent, "Bend_OccluderWest", new Vector3(-14f, 4f, 46f), new Vector3(42f, 8f, 44f), ground);
+            Block(parent, "Bend_OccluderEast", new Vector3(27f, 4f, 46f), new Vector3(42f, 8f, 44f), ground);
+            // Full-height shelter blocks incoming fire; the east end is open for retreat.
+            Block(parent, "Ambush_SouthShelter", new Vector3(10f, 1.4f, 7f),
+                new Vector3(48f, 2.8f, 1.5f), cover);
+            Block(parent, "DetonationPost", new Vector3(27f, 1.2f, -5f), new Vector3(2.4f, 2.4f, 2.4f), cover);
             Block(parent, "EastExit_Bunker", new Vector3(62f, 1.7f, -2f), new Vector3(8f, 3.4f, 5f), cover, -20f);
+            Block(parent, "Counterattack_SpawnScreen", new Vector3(72f, 2f, -8.5f),
+                new Vector3(6f, 4f, 6f), ground);
             Block(parent, "EastExit_CoverA", new Vector3(57f, 0.75f, -10f), new Vector3(5f, 1.5f, 1.2f), cover, -25f);
             Block(parent, "EastExit_CoverB", new Vector3(69f, 0.75f, -14f), new Vector3(5f, 1.5f, 1.2f), cover, 22f);
             Block(parent, "Extraction_ApproachCover", new Vector3(85f, 0.75f, -26f),
                 new Vector3(4.5f, 1.5f, 1.1f), cover, -20f);
+            Block(parent, "Extraction_SpawnScreen", new Vector3(89f, 1.9f, -23f),
+                new Vector3(8f, 3.8f, 10f), ground);
             Block(parent, "Extraction_RelayCover", new Vector3(104f, 0.75f, -40f),
                 new Vector3(4.5f, 1.5f, 1.1f), cover, 20f);
             Block(parent, "Extraction_GateLeft", new Vector3(124f, 1.4f, -50f), new Vector3(1.2f, 2.8f, 1.2f), cover);
@@ -455,8 +465,9 @@ namespace MobileTacticalFPS.Editor
             if (!container) throw new InvalidOperationException("ConvoySpline has no SplineContainer.");
             Spline spline = container.Spline;
             spline.Clear();
-            foreach (Vector3 point in new[] { new Vector3(-100f, 0f, 36f), new Vector3(-82f, 0f, 35f),
-                         new Vector3(-64f, 0f, 29f), new Vector3(-48f, 0f, 20f),
+            foreach (Vector3 point in new[] { new Vector3(-42f, 0f, 190f), new Vector3(-42f, 0f, 150f),
+                         new Vector3(-42f, 0f, 110f), new Vector3(-42f, 0f, 70f),
+                         new Vector3(-42f, 0f, 36f), new Vector3(-42f, 0f, 18f),
                          new Vector3(-28f, 0f, 18f), new Vector3(0f, 0f, 18f),
                          new Vector3(14f, 0f, 18f), new Vector3(28f, 0f, 18f),
                          new Vector3(55f, 0f, 18f), new Vector3(85f, 0f, 18f) })
@@ -472,10 +483,10 @@ namespace MobileTacticalFPS.Editor
             Array.Sort(vehicles, (a, b) => string.CompareOrdinal(a.name, b.name));
             for (int i = 0; i < vehicles.Length; i++)
             {
-                float progress = 0.15f - i * 0.07f;
+                float progress = 0.30f - i * 0.07f;
                 SerializedObject so = new SerializedObject(vehicles[i]);
                 so.FindProperty("startProgressOffset").floatValue = progress;
-                so.FindProperty("moveSpeed").floatValue = 4.6f;
+                so.FindProperty("moveSpeed").floatValue = 2.3f;
                 so.ApplyModifiedPropertiesWithoutUndo();
                 if (spline.Evaluate(progress, out float3 position, out float3 tangent, out float3 _))
                 {
@@ -558,7 +569,7 @@ namespace MobileTacticalFPS.Editor
             SceneManager.MoveGameObjectToScene(root, scene);
             // They emerge from behind the eastern bunker, giving the player time to read
             // the new threat and change weapons before either soldier has a clear shot.
-            Vector3[] positions = { new Vector3(68f, 0f, -5f), new Vector3(78f, 0f, -2f) };
+            Vector3[] positions = { new Vector3(68f, 0f, -5f), new Vector3(78f, 0f, -10f) };
             for (int i = 0; i < positions.Length; i++)
             {
                 GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);

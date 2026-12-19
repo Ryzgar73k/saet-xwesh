@@ -49,9 +49,11 @@ namespace MobileTacticalFPS.Editor
                 Point(root.transform, "MineSite_3", Level01FullRebuildBuilder.Sites[2])
             };
             Transform cover = Point(root.transform, "DetonationCover", Level01FullRebuildBuilder.Cover);
+            Transform coverEntry = Point(root.transform, "DetonationCoverEntry", new Vector3(40f, 0f, 3.5f));
             Transform counterattackCue = Point(root.transform, "Counterattack_EastBunker", new Vector3(62f, 0f, -7f));
             Transform exitLane = Point(root.transform, "ExitLane_SouthOfBunker", new Vector3(61f, 0f, -13f));
             Transform extractionThreat = Point(root.transform, "Extraction_RelayThreat", new Vector3(108f, 0f, -29f));
+            Transform extractionApproach = Point(root.transform, "Extraction_SouthApproach", new Vector3(85f, 0f, -34f));
             Transform extraction = Point(root.transform, "Extraction_EastGate", Level01FullRebuildBuilder.Extraction);
             GameObject exposureObject = new GameObject("RoadExposureZone", typeof(BoxCollider));
             exposureObject.transform.SetParent(root.transform, false);
@@ -149,14 +151,15 @@ namespace MobileTacticalFPS.Editor
             arrowRect.anchorMin = new Vector2(0.5f, 1f);
             arrowRect.anchorMax = new Vector2(0.5f, 1f);
             arrowRect.pivot = new Vector2(0.5f, 0.5f);
-            arrowRect.anchoredPosition = new Vector2(-210f, -292f);
-            arrowRect.sizeDelta = new Vector2(64f, 64f);
+            arrowRect.anchoredPosition = new Vector2(-250f, -292f);
+            arrowRect.sizeDelta = new Vector2(72f, 72f);
             TextMeshProUGUI arrowText = arrowObject.GetComponent<TextMeshProUGUI>();
             arrowText.font = subtitle.font;
-            arrowText.fontSize = 46f;
+            arrowText.fontSize = 58f;
             arrowText.alignment = TextAlignmentOptions.Center;
-            arrowText.color = new Color(1f, 0.76f, 0.18f);
-            arrowText.text = "▲";
+            arrowText.color = new Color(1f, 0.82f, 0.22f);
+            arrowText.fontStyle = FontStyles.Bold;
+            arrowText.text = "↑";
             arrowText.raycastTarget = false;
             arrowObject.SetActive(false);
 
@@ -215,8 +218,9 @@ namespace MobileTacticalFPS.Editor
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "PATLATMA MEVZİSİNE GEÇ",
-                    location = cover, radius = 2.7f, radioClip = Voice("level01_cover.wav"),
-                    radioSubtitle = "Komuta: Mayınlar hazır. Güney siperdeki patlatma mevzisine geç."
+                    location = cover, routeVia = coverEntry, routeViaRadius = 3f,
+                    radius = 2.7f, radioClip = Voice("level01_cover.wav"),
+                    radioSubtitle = "Komuta: Mayınlar hazır. Siperin doğu ucundan dönüp patlatma mevzisine geç."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.DefeatTargets, objective = "ÜÇ KONVOY ARACINI DURDUR",
@@ -238,9 +242,10 @@ namespace MobileTacticalFPS.Editor
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.DefeatTargets, objective = "TAHLİYE HATTINDAKİ DEVRİYEYİ DURDUR",
-                    location = extractionThreat, targets = extractionTargets,
+                    location = extractionThreat, routeVia = extractionApproach, routeViaRadius = 3.5f,
+                    targets = extractionTargets,
                     activateOnEnter = new[] { extractionInfantryRoot },
-                    radioSubtitle = "Komuta: İleride iki asker var! Kayalık siperlerden yaklaş, tahliye yolunu aç."
+                    radioSubtitle = "Komuta: İleride iki asker var! Görüş perdesinin güneyinden dolan, sonra tahliye yolunu aç."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.Extract, objective = "ÇIKIŞ NOKTASINA ULAŞ",
@@ -261,7 +266,7 @@ namespace MobileTacticalFPS.Editor
             encounter.Configure(vehicles);
             encounter.ConfigureEarlyExposureZone(exposureZone);
             encounter.ConfigureGuard(22f, 0.85f, 1.5f);
-            encounter.ConfigureApproachTiming(35f, 8f);
+            encounter.ConfigureSight(32f, 32f);
             EditorUtility.SetDirty(sequence);
             EditorUtility.SetDirty(presentation);
             EditorUtility.SetDirty(encounter);
@@ -283,7 +288,7 @@ namespace MobileTacticalFPS.Editor
             disc.name = "MineSite_GroundMarker_" + number;
             disc.transform.SetParent(parent, false);
             disc.transform.position = new Vector3(site.position.x, 0.055f, site.position.z);
-            disc.transform.localScale = new Vector3(1.55f, 0.015f, 1.55f);
+            disc.transform.localScale = new Vector3(2.5f, 0.015f, 2.5f);
             UnityEngine.Object.DestroyImmediate(disc.GetComponent<Collider>());
             disc.GetComponent<MeshRenderer>().sharedMaterial = material;
             MineSiteGroundMarker state = disc.AddComponent<MineSiteGroundMarker>();
@@ -291,9 +296,9 @@ namespace MobileTacticalFPS.Editor
 
             GameObject label = new GameObject("SiteNumber", typeof(TextMeshPro));
             label.transform.SetParent(parent, false);
-            label.transform.position = site.position + Vector3.up * 0.08f;
+            label.transform.position = site.position + Vector3.up * 0.14f;
             label.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
-            label.transform.localScale = Vector3.one * 0.55f;
+            label.transform.localScale = Vector3.one * 0.8f;
             TextMeshPro text = label.GetComponent<TextMeshPro>();
             text.font = TMPro.TMP_Settings.defaultFontAsset;
             text.fontSize = 3f;

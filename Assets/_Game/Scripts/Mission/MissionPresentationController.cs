@@ -26,6 +26,7 @@ namespace MobileTacticalFPS.Mission
         private float _subtitleUntil;
         private float _enteredAt;
         private float _bestDistance;
+        private bool _routeViaReached;
         private bool _focusHeld;
         private bool _movementWasLocked;
         private bool _weaponsWereLocked;
@@ -135,6 +136,7 @@ namespace MobileTacticalFPS.Mission
             ReleaseBriefing(true);
             _enteredAt = Time.time;
             _bestDistance = float.PositiveInfinity;
+            _routeViaReached = false;
             if (phase.kind == MissionPhaseKind.Observe && phase.observationTarget && _camera && _player)
             {
                 _movementWasLocked = _player.IsMovementLocked;
@@ -195,7 +197,8 @@ namespace MobileTacticalFPS.Mission
         private void UpdateWaypoint(MissionPhase phase)
         {
             if (!waypointVisual) return;
-            if (phase.kind == MissionPhaseKind.DefeatTargets && !phase.detonateAllMines &&
+            if (phase.kind == MissionPhaseKind.DefeatTargets && !phase.location &&
+                !phase.detonateAllMines &&
                 _sequence.Mines &&
                 _sequence.Mines.SelectedMine)
             {
@@ -215,6 +218,13 @@ namespace MobileTacticalFPS.Mission
 
         private Transform ResolveDestination(MissionPhase phase)
         {
+            if (phase.routeVia && !_routeViaReached && _player)
+            {
+                if (MissionSequenceController.FlatDistance(_player.transform.position,
+                    phase.routeVia.position) <= phase.routeViaRadius)
+                    _routeViaReached = true;
+                else return phase.routeVia;
+            }
             if (phase.kind == MissionPhaseKind.PlantMines && phase.mineSites != null && _sequence.Mines)
                 foreach (Transform site in phase.mineSites)
                     if (site && !_sequence.Mines.IsSiteFilled(site, phase.mineSiteRadius))
@@ -244,11 +254,14 @@ namespace MobileTacticalFPS.Mission
                 return;
             }
             routeText.gameObject.SetActive(true);
-            UpdateArrow(destination.position);
             UpdateWaypoint(phase);
             float distance = MissionSequenceController.FlatDistance(_player.transform.position, destination.position);
             _bestDistance = Mathf.Min(_bestDistance, distance);
-            if (_alertUntil > Time.time) return;
+            if (_alertUntil > Time.time)
+            {
+                UpdateArrow(destination.position);
+                return;
+            }
             if (phase.kind == MissionPhaseKind.Observe && distance <= phase.radius + 1f)
             {
                 if (routeArrowText) routeArrowText.gameObject.SetActive(false);
@@ -257,30 +270,46 @@ namespace MobileTacticalFPS.Mission
             }
             if (phase.kind == MissionPhaseKind.PlantMines && distance <= phase.mineSiteRadius)
             {
+                if (routeArrowText) routeArrowText.gameObject.SetActive(false);
                 int nextSite = _sequence.Mines ? _sequence.Mines.PlantedMineCount + 1 : 1;
                 routeText.text = $"MAYIN {nextSite}/{phase.mineSites.Length} · İŞARETLİ NOKTAYA KUR";
                 return;
             }
+            if (distance <= Mathf.Max(phase.radius, 3f))
+            {
+                if (routeArrowText) routeArrowText.gameObject.SetActive(false);
+                routeText.text = phase.kind == MissionPhaseKind.DefeatTargets
+                    ? "MEVZİDESİN · DÜŞMANLARI DURDUR"
+                    : "HEDEF NOKTASINDASIN";
+                return;
+            }
+            string direction = UpdateArrow(destination.position);
             bool wrongWay = Time.time - _enteredAt > 4f && distance > _bestDistance + 8f;
             routeText.text = wrongWay
-                ? $"ROTADAN UZAKLAŞTIN · {distance:0} m"
+                ? $"ROTADAN UZAKLAŞTIN · {direction} · {distance:0} m"
                 : phase.kind == MissionPhaseKind.DefeatTargets
-                    ? $"DÜŞMAN MEVZİSİ · {distance:0} m"
-                    : $"HEDEF · {distance:0} m";
+                    ? $"DÜŞMAN MEVZİSİ · {direction} · {distance:0} m"
+                    : $"HEDEF · {direction} · {distance:0} m";
         }
 
-        private void UpdateArrow(Vector3 destination)
+        private string UpdateArrow(Vector3 destination)
         {
-            if (!routeArrowText) return;
             Camera view = ActiveCamera;
-            routeArrowText.gameObject.SetActive(view);
-            if (!view) return;
+            if (routeArrowText) routeArrowText.gameObject.SetActive(view);
+            if (!view) return "HEDEFİ BUL";
             Vector3 to = Vector3.ProjectOnPlane(destination - view.transform.position, Vector3.up).normalized;
             Vector3 forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
             float ahead = Vector3.Dot(forward, to);
             float side = Vector3.Dot(Vector3.ProjectOnPlane(view.transform.right, Vector3.up), to);
-            routeArrowText.rectTransform.localRotation = Quaternion.Euler(0f, 0f,
-                -Mathf.Atan2(side, ahead) * Mathf.Rad2Deg);
+            float angle = Mathf.Atan2(side, ahead) * Mathf.Rad2Deg;
+            if (routeArrowText)
+                routeArrowText.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -angle);
+            float absoluteAngle = Mathf.Abs(angle);
+            if (absoluteAngle < 25f) return "DÜZ İLERİ";
+            if (absoluteAngle >= 155f) return "GERİ DÖN";
+            if (absoluteAngle < 70f) return angle > 0f ? "SAĞ ÖNDE" : "SOL ÖNDE";
+            if (absoluteAngle < 115f) return angle > 0f ? "SAĞDA" : "SOLDA";
+            return angle > 0f ? "SAĞ ARKADA" : "SOL ARKADA";
         }
     }
 }

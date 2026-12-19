@@ -52,6 +52,7 @@ namespace MobileTacticalFPS.Editor
         {
             new Vector3(64f, 0f, -20f),
             new Vector3(82f, 0f, -19f),
+            new Vector3(85f, 0f, -34f),
             new Vector3(101f, 0f, -34f),
             Level01FullRebuildBuilder.Extraction
         };
@@ -65,6 +66,7 @@ namespace MobileTacticalFPS.Editor
             new Vector3(0f, 0f, 16.5f),
             new Vector3(20f, 0f, 16.5f),
             new Vector3(40f, 0f, 16.5f),
+            new Vector3(40f, 0f, 3.5f),
             Level01FullRebuildBuilder.Cover
         };
 
@@ -524,7 +526,8 @@ namespace MobileTacticalFPS.Editor
                     if (soldier && soldier.name.StartsWith("ExtractionGuard_") && !soldier.IsDefeated &&
                         (target == null || string.CompareOrdinal(soldier.name, target.name) < 0))
                         target = soldier;
-                if (target && Vector3.Distance(_player.transform.position, target.transform.position) < 45f)
+                if (target && Vector3.Distance(_player.transform.position, target.transform.position) < 45f &&
+                    CanSeeExtractionGuard(target))
                 {
                     Camera active = _camera.ActiveCamera;
                     if (!active) return;
@@ -546,6 +549,26 @@ namespace MobileTacticalFPS.Editor
             }
             _camera.SetRotation(Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg, 0f);
             Drive(new Vector2(0f, 1f), true);
+        }
+
+        private static bool CanSeeExtractionGuard(EnemySoldierAI target)
+        {
+            Camera active = _camera ? _camera.ActiveCamera : null;
+            if (!active || !target) return false;
+            Vector3 ray = target.transform.position + Vector3.up * 1.15f - active.transform.position;
+            float distance = ray.magnitude;
+            if (distance < 0.01f) return false;
+            float nearest = float.PositiveInfinity;
+            Collider first = null;
+            foreach (RaycastHit hit in Physics.RaycastAll(active.transform.position,
+                ray / distance, distance, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (!hit.collider || hit.collider.GetComponentInParent<PlayerMotor>() == _player ||
+                    hit.distance >= nearest) continue;
+                nearest = hit.distance;
+                first = hit.collider;
+            }
+            return first && first.GetComponentInParent<EnemySoldierAI>() == target;
         }
 
         private static void FinishExtraction(string report)

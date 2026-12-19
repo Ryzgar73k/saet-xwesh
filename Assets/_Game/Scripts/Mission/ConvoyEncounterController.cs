@@ -23,8 +23,6 @@ namespace MobileTacticalFPS.Mission
         [SerializeField, Min(1f)] private float guardShotDamage = 28f;
         [SerializeField, Min(0.1f)] private float guardShotInterval = 0.7f;
         [SerializeField, Min(0f)] private float breachedDepartureDelay = 0.5f;
-        [SerializeField, Min(0f)] private float preparationGraceSeconds = 16f;
-        [SerializeField, Min(0f)] private float approachWarningSeconds = 5f;
         [SerializeField] private bool showVisionArcs = true;
 
         private MissionSequenceController _sequence;
@@ -40,6 +38,13 @@ namespace MobileTacticalFPS.Mission
         private float _preparationStartedAt = -1f;
         private bool _approachWarned;
         private bool _convoyReleased;
+        private float _compromisedAt = -1f;
+
+        public void ConfigureSight(float stagingRange, float battleRange)
+        {
+            stagingSightRange = Mathf.Max(1f, stagingRange);
+            combatSightRange = Mathf.Max(stagingSightRange, battleRange);
+        }
 
         public void Configure(ConvoyVehicle[] convoy) => vehicles = convoy;
 
@@ -50,12 +55,6 @@ namespace MobileTacticalFPS.Mission
             guardShotDamage = Mathf.Max(1f, damage);
             guardShotInterval = Mathf.Max(0.1f, interval);
             exposedSecondsToFire = Mathf.Max(0.2f, exposureSeconds);
-        }
-
-        public void ConfigureApproachTiming(float graceSeconds, float warningSeconds)
-        {
-            preparationGraceSeconds = Mathf.Max(0f, graceSeconds);
-            approachWarningSeconds = Mathf.Clamp(warningSeconds, 0f, preparationGraceSeconds);
         }
 
         private void Awake()
@@ -92,9 +91,19 @@ namespace MobileTacticalFPS.Mission
 
         private void OnPhaseEntered(MissionPhase phase, int index)
         {
-            if (phase.kind == MissionPhaseKind.PlantMines && preparationGraceSeconds > 0f)
+            if (phase.kind == MissionPhaseKind.PlantMines)
+            {
                 _preparationStartedAt = Time.time;
-            if (!phase.releaseConvoyOnEnter || vehicles == null) return;
+                // The convoy is already on the north road while the player works.
+                // Terrain, not an artificial countdown, conceals its approach.
+                if (!_convoyReleased && vehicles != null)
+                {
+                    foreach (ConvoyVehicle vehicle in vehicles)
+                        if (vehicle && !vehicle.IsDefeated) vehicle.ReleaseDeparture(0f);
+                    _convoyReleased = true;
+                }
+            }
+            if (!phase.releaseConvoyOnEnter || vehicles == null || _compromisedAt >= 0f) return;
             if (_convoyReleased) return;
             foreach (ConvoyVehicle vehicle in vehicles)
                 if (vehicle && !vehicle.IsDefeated) vehicle.ReleaseDeparture(2f);
@@ -109,23 +118,29 @@ namespace MobileTacticalFPS.Mission
                 return;
             }
             if (!_player || !_health || _health.IsDead || vehicles == null) return;
-            if (!_convoyReleased && _preparationStartedAt >= 0f)
+            if (_compromisedAt >= 0f && Time.time - _compromisedAt >= 5f)
             {
-                float elapsed = Time.time - _preparationStartedAt;
-                if (!_approachWarned && elapsed >= preparationGraceSeconds - approachWarningSeconds)
-                {
-                    _approachWarned = true;
-                    _presentation?.Announce("Komuta: Konvoy batı virajına yaklaşıyor. Son mayınları kur, görünmeden sipere dön!", 5f);
-                    _presentation?.ShowThreat(0.25f, "KONVOY YAKLAŞIYOR · SİPERE DÖN", 5f);
-                }
-                if (elapsed >= preparationGraceSeconds)
-                {
-                    foreach (ConvoyVehicle vehicle in vehicles)
-                        if (vehicle && !vehicle.IsDefeated) vehicle.ReleaseDeparture(0f);
-                    _convoyReleased = true;
-                }
+                _mission.FailSequence("Pusu açığa çıktı: konvoy mayın hattına girmedi.");
+                return;
+            }
+            if (_convoyReleased && !_approachWarned && _preparationStartedAt >= 0f &&
+                !_sequence.IsTargetPhase && IsConvoyNearBend())
+            {
+                _approachWarned = true;
+                _presentation?.Announce("Komuta: Konvoy viraja yaklaştı. Mayınları tamamla ve güney sipere çekil!", 5f);
+                _presentation?.ShowThreat(0.35f, "KONVOY VİRAJDA · SİPERE ÇEKİL", 5f);
             }
             bool combat = _sequence.IsTargetPhase;
+            if (!combat && _sequence.PhaseIndex >= 3 && _compromisedAt < 0f)
+            {
+                foreach (ConvoyVehicle vehicle in vehicles)
+                    if (vehicle && (vehicle.HasEscaped ||
+                        (!vehicle.IsDefeated && vehicle.transform.position.x > 51f)))
+                    {
+                        _mission.FailSequence("Mayınlar zamanında hazır değildi; öncü araç pusu hattını geçti.");
+                        return;
+                    }
+            }
             UpdateVisionArcs(combat ? combatSightRange : stagingSightRange);
 
             ConvoyVehicle observer = null;
@@ -140,7 +155,16 @@ namespace MobileTacticalFPS.Mission
                 if (!observer && CanSeePlayer(vehicle, combat ? combatSightRange : stagingSightRange))
                     observer = vehicle;
             }
-            if (!combat && (damagedEarly || observer || roadBreach))
+            if (!combat && observer && _sequence.PhaseIndex >= 3 && _compromisedAt < 0f)
+            {
+                _compromisedAt = Time.time;
+                foreach (ConvoyVehicle vehicle in vehicles)
+                    if (vehicle && !vehicle.IsDefeated) vehicle.HoldDeparture();
+                _presentation?.Announce("Komuta: Fark edildin! Konvoy pusu hattına girmiyor; siper al!", 5f);
+                _presentation?.ShowThreat(1f, "PUSU AÇIĞA ÇIKTI · SİPERE GİR", 5f);
+            }
+            if (!combat && _compromisedAt < 0f &&
+                (damagedEarly || roadBreach || (observer && _sequence.PhaseIndex < 3)))
             {
                 if (_sequence.EnterNextCombatEarly())
                 {
@@ -179,6 +203,15 @@ namespace MobileTacticalFPS.Mission
                 }
             }
             else _exposure = Mathf.Max(0f, _exposure - Time.deltaTime * 2f);
+        }
+
+        private bool IsConvoyNearBend()
+        {
+            foreach (ConvoyVehicle vehicle in vehicles)
+                if (vehicle && !vehicle.IsDefeated && !vehicle.HasEscaped &&
+                    vehicle.transform.position.x < -35f && vehicle.transform.position.z < 65f)
+                    return true;
+            return false;
         }
 
         private bool CanSeePlayer(ConvoyVehicle vehicle, float range)
