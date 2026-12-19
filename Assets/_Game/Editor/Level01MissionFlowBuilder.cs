@@ -55,6 +55,10 @@ namespace MobileTacticalFPS.Editor
             Transform extractionThreat = Point(root.transform, "Extraction_RelayThreat", new Vector3(108f, 0f, -29f));
             Transform extractionApproach = Point(root.transform, "Extraction_SouthApproach", new Vector3(85f, 0f, -34f));
             Transform extraction = Point(root.transform, "Extraction_EastGate", Level01FullRebuildBuilder.Extraction);
+            Transform bendApproachGate = Point(root.transform, "Convoy_BendApproachGate", new Vector3(-42f, 0f, 65f));
+            bendApproachGate.rotation = Quaternion.Euler(0f, 180f, 0f);
+            Transform trapExitGate = Point(root.transform, "Convoy_TrapExitGate", new Vector3(51f, 0f, 18f));
+            trapExitGate.rotation = Quaternion.Euler(0f, 90f, 0f);
             GameObject exposureObject = new GameObject("RoadExposureZone", typeof(BoxCollider));
             exposureObject.transform.SetParent(root.transform, false);
             exposureObject.transform.position = new Vector3(10f, 1.5f, 18f);
@@ -265,6 +269,7 @@ namespace MobileTacticalFPS.Editor
             if (!encounter) encounter = missionObject.AddComponent<ConvoyEncounterController>();
             encounter.Configure(vehicles);
             encounter.ConfigureEarlyExposureZone(exposureZone);
+            encounter.ConfigureRoadGates(bendApproachGate, trapExitGate);
             encounter.ConfigureGuard(22f, 0.85f, 1.5f);
             encounter.ConfigureSight(32f, 32f);
             EditorUtility.SetDirty(sequence);

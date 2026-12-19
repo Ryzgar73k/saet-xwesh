@@ -15,6 +15,8 @@ namespace MobileTacticalFPS.Mission
     {
         [SerializeField] private ConvoyVehicle[] vehicles;
         [SerializeField] private Collider earlyExposureZone;
+        [SerializeField] private Transform bendApproachGate;
+        [SerializeField] private Transform trapExitGate;
         [SerializeField, Min(1f)] private float stagingSightRange = 9f;
         [SerializeField, Min(1f)] private float combatSightRange = 14f;
         [SerializeField, Range(20f, 180f)] private float visionAngle = 120f;
@@ -49,6 +51,14 @@ namespace MobileTacticalFPS.Mission
         public void Configure(ConvoyVehicle[] convoy) => vehicles = convoy;
 
         public void ConfigureEarlyExposureZone(Collider zone) => earlyExposureZone = zone;
+
+        // A gate faces along the convoy's travel direction. Its plane is crossed
+        // when a vehicle moves from behind it to in front of it.
+        public void ConfigureRoadGates(Transform approach, Transform trapExit)
+        {
+            bendApproachGate = approach;
+            trapExitGate = trapExit;
+        }
 
         public void ConfigureGuard(float damage, float interval, float exposureSeconds)
         {
@@ -131,11 +141,11 @@ namespace MobileTacticalFPS.Mission
                 _presentation?.ShowThreat(0.35f, "KONVOY VİRAJDA · SİPERE ÇEKİL", 5f);
             }
             bool combat = _sequence.IsTargetPhase;
-            if (!combat && _sequence.PhaseIndex >= 3 && _compromisedAt < 0f)
+            if (!combat && _convoyReleased && _compromisedAt < 0f && trapExitGate)
             {
                 foreach (ConvoyVehicle vehicle in vehicles)
                     if (vehicle && (vehicle.HasEscaped ||
-                        (!vehicle.IsDefeated && vehicle.transform.position.x > 51f)))
+                        (!vehicle.IsDefeated && HasCrossedGate(vehicle, trapExitGate))))
                     {
                         _mission.FailSequence("Mayınlar zamanında hazır değildi; öncü araç pusu hattını geçti.");
                         return;
@@ -145,7 +155,7 @@ namespace MobileTacticalFPS.Mission
 
             ConvoyVehicle observer = null;
             bool damagedEarly = _attackedEarly;
-            bool roadBreach = !combat && _sequence.PhaseIndex < 3 && earlyExposureZone &&
+            bool roadBreach = !combat && !_convoyReleased && earlyExposureZone &&
                 earlyExposureZone.bounds.Contains(_player.transform.position + Vector3.up);
             foreach (ConvoyVehicle vehicle in vehicles)
             {
@@ -155,7 +165,7 @@ namespace MobileTacticalFPS.Mission
                 if (!observer && CanSeePlayer(vehicle, combat ? combatSightRange : stagingSightRange))
                     observer = vehicle;
             }
-            if (!combat && observer && _sequence.PhaseIndex >= 3 && _compromisedAt < 0f)
+            if (!combat && observer && _convoyReleased && _compromisedAt < 0f)
             {
                 _compromisedAt = Time.time;
                 foreach (ConvoyVehicle vehicle in vehicles)
@@ -164,7 +174,7 @@ namespace MobileTacticalFPS.Mission
                 _presentation?.ShowThreat(1f, "PUSU AÇIĞA ÇIKTI · SİPERE GİR", 5f);
             }
             if (!combat && _compromisedAt < 0f &&
-                (damagedEarly || roadBreach || (observer && _sequence.PhaseIndex < 3)))
+                (damagedEarly || roadBreach || (observer && !_convoyReleased)))
             {
                 if (_sequence.EnterNextCombatEarly())
                 {
@@ -207,12 +217,16 @@ namespace MobileTacticalFPS.Mission
 
         private bool IsConvoyNearBend()
         {
+            if (!bendApproachGate) return false;
             foreach (ConvoyVehicle vehicle in vehicles)
                 if (vehicle && !vehicle.IsDefeated && !vehicle.HasEscaped &&
-                    vehicle.transform.position.x < -35f && vehicle.transform.position.z < 65f)
+                    HasCrossedGate(vehicle, bendApproachGate))
                     return true;
             return false;
         }
+
+        private static bool HasCrossedGate(ConvoyVehicle vehicle, Transform gate) =>
+            Vector3.Dot(vehicle.transform.position - gate.position, gate.forward) >= 0f;
 
         private bool CanSeePlayer(ConvoyVehicle vehicle, float range)
         {
