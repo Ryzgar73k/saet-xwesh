@@ -144,7 +144,12 @@ namespace MobileTacticalFPS.Mission
             if (phase.activateOnEnter != null)
             {
                 foreach (GameObject item in phase.activateOnEnter)
-                    if (item) item.SetActive(true);
+                    if (item)
+                    {
+                        DormantEnemyGroup waitingGroup = item.GetComponent<DormantEnemyGroup>();
+                        if (waitingGroup) waitingGroup.Awaken();
+                        else item.SetActive(true);
+                    }
                 _mission.RefreshTargets();
             }
             if (phase.kind == MissionPhaseKind.PlantMines || phase.kind == MissionPhaseKind.DefeatTargets)

@@ -42,3 +42,4 @@ Editör test sürücüsü yaklaşma, mayın hattı ve tahliyede gerçek hareket 
 - Gözlemden önce yol ihlali: konvoy çatışması aşamasına geçti. Play Mode sonunda Unity konsolunda 0 hata vardı.
 - Oyuncunun serbest oynayışı, dokunmatik kontroller, hedef süre ve orta sınıf Android'de 30 FPS henüz doğrulanmadı.
 - Sahneye bağlı viraj ve pusu çıkışı işaretleriyle Play Mode denemesi: hazırlık aşamasında konvoy hareket ederken viraj uyarısı tetiklendi; mayın kurmadan öncü araç çıkış işaretini geçince görev `Failed` oldu. Testten sonra Play Mode kapatıldı; konsolda 0 hata vardı.
+- Karşı saldırı ve tahliye askerleri artık sahnede baştan mevcut. Play Mode açılışında dört AI bekliyordu; oyuncu tahliye bölgesine aşama başlamadan yaklaşınca iki nöbetçi uyandı, karşı saldırı aşaması açılınca ilk iki asker uyandı. Görünür doğma yerine erken rota ihlali de tepki veriyor; oyuncunun doğal oynayışında zamanlama ve çatışma hissi hâlâ test edilmeli.

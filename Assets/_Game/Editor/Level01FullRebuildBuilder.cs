@@ -576,7 +576,7 @@ namespace MobileTacticalFPS.Editor
                 soldier.name = "Counterattack_" + (i + 1);
                 soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f), Quaternion.Euler(0f, 250f, 0f));
             }
-            root.SetActive(false);
+            root.AddComponent<DormantEnemyGroup>();
             return root;
         }
 
@@ -594,7 +594,7 @@ namespace MobileTacticalFPS.Editor
                 soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f),
                     Quaternion.Euler(0f, 245f, 0f));
             }
-            root.SetActive(false);
+            root.AddComponent<DormantEnemyGroup>();
             return root;
         }
     }
