@@ -41,3 +41,4 @@ Editör test sürücüsü yaklaşma, mayın hattı ve tahliyede gerçek hareket 
 - Tahliye askerlerinin yaklaşmada gizli, güney rota sonunda görünür olması ve tahliyeye gerçek yürüyüş: geçti; görev `Completed` oldu.
 - Gözlemden önce yol ihlali: konvoy çatışması aşamasına geçti. Play Mode sonunda Unity konsolunda 0 hata vardı.
 - Oyuncunun serbest oynayışı, dokunmatik kontroller, hedef süre ve orta sınıf Android'de 30 FPS henüz doğrulanmadı.
+- Sahneye bağlı viraj ve pusu çıkışı işaretleriyle Play Mode denemesi: hazırlık aşamasında konvoy hareket ederken viraj uyarısı tetiklendi; mayın kurmadan öncü araç çıkış işaretini geçince görev `Failed` oldu. Testten sonra Play Mode kapatıldı; konsolda 0 hata vardı.
