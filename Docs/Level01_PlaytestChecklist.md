@@ -32,3 +32,12 @@ Bu liste, Editör otomasyonunun ölçemediği oyuncu deneyimini doğrulamak içi
 ## Otomasyonun sınırı
 
 Editör test sürücüsü yaklaşma, mayın hattı ve tahliyede gerçek hareket girdisi kullanıyor. Mayın kurmayı doğrudan `TryPlantMine()` ile, piyade nişanını doğrudan `TryFirePublic()` ile tetikliyor; ilk çatışmada oyuncuyu mevziye taşıyor. Bu yüzden dokunmatik etkileşim, serbest nişan, gerçek zorluk ve yön bulma yalnız bu testlerle onaylanmış sayılmaz.
+
+## 19 Aralık otomasyon kaydı
+
+- Açılış kilidi sonrası gözleme gerçek hareketle varış ve duvarsız görüş hattından bakış tutma: geçti.
+- Üç mayını kurma, siperin doğu girişinden mevziye yürüme, üç aracı tek komutla patlatma: geçti; oyuncu 100 canla siperde kaldı.
+- İlk iki askerin NavMesh üzerinde ve başlangıçta siper arkasında olması: doğrulandı. Test sürücüsünün AK-74 çatışması geçti.
+- Tahliye askerlerinin yaklaşmada gizli, güney rota sonunda görünür olması ve tahliyeye gerçek yürüyüş: geçti; görev `Completed` oldu.
+- Gözlemden önce yol ihlali: konvoy çatışması aşamasına geçti. Play Mode sonunda Unity konsolunda 0 hata vardı.
+- Oyuncunun serbest oynayışı, dokunmatik kontroller, hedef süre ve orta sınıf Android'de 30 FPS henüz doğrulanmadı.
