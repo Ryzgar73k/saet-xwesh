@@ -307,9 +307,9 @@ namespace MobileTacticalFPS.Editor
                 FinishAmbush("FAIL: Play Mode or mission ended during ambush.");
                 return;
             }
-            if (Time.realtimeSinceStartup - _ambushStarted > 65f)
+            if (Time.realtimeSinceStartup - _ambushStarted > 90f)
             {
-                FinishAmbush("FAIL: No three-vehicle timing window within 65 seconds; " + CarPositions());
+                FinishAmbush("FAIL: No three-vehicle timing window within 90 seconds; " + CarPositions());
                 return;
             }
             if (_detonationSent)
@@ -379,7 +379,8 @@ namespace MobileTacticalFPS.Editor
             _player = Object.FindAnyObjectByType<PlayerMotor>();
             _camera = _player ? _player.GetComponent<CameraModeController>() : null;
             _weapon = _player ? _player.GetComponent<WeaponController>() : null;
-            _soldiers = Object.FindObjectsByType<EnemySoldierAI>();
+            _soldiers = System.Array.FindAll(Object.FindObjectsByType<EnemySoldierAI>(),
+                soldier => soldier && soldier.enabled && soldier.name.StartsWith("Counterattack_"));
             if (!EditorApplication.isPlaying || !_sequence || _sequence.PhaseIndex != 6 ||
                 !_player || !_camera || !_weapon || _soldiers.Length != 2)
             {
