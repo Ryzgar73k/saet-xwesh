@@ -136,8 +136,8 @@ namespace MobileTacticalFPS.Editor
             routeRect.anchorMin = new Vector2(0.5f, 1f);
             routeRect.anchorMax = new Vector2(0.5f, 1f);
             routeRect.pivot = new Vector2(0.5f, 1f);
-            routeRect.anchoredPosition = new Vector2(0f, -270f);
-            routeRect.sizeDelta = new Vector2(800f, 50f);
+            routeRect.anchoredPosition = new Vector2(35f, -270f);
+            routeRect.sizeDelta = new Vector2(760f, 60f);
             TextMeshProUGUI routeText = routeObject.GetComponent<TextMeshProUGUI>();
             routeText.font = subtitle.font;
             routeText.fontSize = 21f;
@@ -155,7 +155,8 @@ namespace MobileTacticalFPS.Editor
             arrowRect.anchorMin = new Vector2(0.5f, 1f);
             arrowRect.anchorMax = new Vector2(0.5f, 1f);
             arrowRect.pivot = new Vector2(0.5f, 0.5f);
-            arrowRect.anchoredPosition = new Vector2(-250f, -292f);
+            // Keep the arrow outside the route label's bounds at every screen scale.
+            arrowRect.anchoredPosition = new Vector2(-420f, -310f);
             arrowRect.sizeDelta = new Vector2(72f, 72f);
             TextMeshProUGUI arrowText = arrowObject.GetComponent<TextMeshProUGUI>();
             arrowText.font = subtitle.font;
