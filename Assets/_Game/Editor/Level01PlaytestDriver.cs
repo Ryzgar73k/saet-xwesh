@@ -60,6 +60,8 @@ namespace MobileTacticalFPS.Editor
         private static bool _mineRouteRunning;
         private static float _mineRouteStarted;
         private static int _mineRoutePoint;
+        private static int _plantRequestedAtPoint;
+        private static float _plantRequestedAt;
         private static readonly Vector3[] MineRoute =
         {
             new Vector3(-26f, 0f, 9f),
@@ -87,6 +89,7 @@ namespace MobileTacticalFPS.Editor
             WeaponSwitcher switcher = _player.GetComponent<WeaponSwitcher>();
             if (switcher) switcher.EquipBySlot(1);
             _mineRoutePoint = 0;
+            _plantRequestedAtPoint = 0;
             _mineRouteStarted = Time.realtimeSinceStartup;
             _mineRouteRunning = true;
             MineRouteReport = "RUNNING";
@@ -125,10 +128,20 @@ namespace MobileTacticalFPS.Editor
             if (delta.magnitude < 2.2f)
             {
                 if (_mineRoutePoint >= 1 && _mineRoutePoint <= 3 &&
-                    !_mines.TryPlantMine())
+                    _mines.PlantedMineCount < _mineRoutePoint)
                 {
-                    FinishMineRoute("FAIL: Could not plant mine " + _mineRoutePoint +
-                        " at " + _player.transform.position);
+                    if (_plantRequestedAtPoint != _mineRoutePoint)
+                    {
+                        _plantRequestedAtPoint = _mineRoutePoint;
+                        _plantRequestedAt = Time.realtimeSinceStartup;
+                        DesktopInputSource.Automation = new DesktopInputSource.AutomationState
+                        {
+                            enabled = true, firePressed = true
+                        };
+                    }
+                    else if (Time.realtimeSinceStartup - _plantRequestedAt > 3f)
+                        FinishMineRoute("FAIL: Fire input did not plant mine " +
+                            _mineRoutePoint + " at " + _player.transform.position);
                     return;
                 }
                 if (_mineRoutePoint < MineRoute.Length - 1) _mineRoutePoint++;
