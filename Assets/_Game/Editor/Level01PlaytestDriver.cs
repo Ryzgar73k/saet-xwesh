@@ -50,6 +50,9 @@ namespace MobileTacticalFPS.Editor
         private static int _extractPoint;
         private static readonly Vector3[] ExtractionRoute =
         {
+            new Vector3(52f, 0f, -8f),
+            new Vector3(52f, 0f, -14f),
+            new Vector3(61f, 0f, -13f),
             new Vector3(64f, 0f, -20f),
             new Vector3(82f, 0f, -19f),
             new Vector3(85f, 0f, -34f),
@@ -407,10 +410,10 @@ namespace MobileTacticalFPS.Editor
                 CombatReport = "FAIL: AK-74 could not be selected via slot 3.";
                 return;
             }
-            TeleportCombat(new Vector3(52f, 0f, -8f));
             _combatStarted = Time.realtimeSinceStartup;
             _combatRunning = true;
             CombatReport = "RUNNING";
+            DesktopInputSource.AutomationBypassFocus = true;
             EditorApplication.update += TickCombat;
         }
 
@@ -431,7 +434,7 @@ namespace MobileTacticalFPS.Editor
                 FinishCombat("PASS: AK-74 defeated both counterattack soldiers; phase=" + _sequence.PhaseIndex);
                 return;
             }
-            if (Time.realtimeSinceStartup - _combatStarted > 30f)
+            if (Time.realtimeSinceStartup - _combatStarted > 60f)
             {
                 FinishCombat("FAIL: Combat timeout; " + SoldierHealth());
                 return;
@@ -442,24 +445,24 @@ namespace MobileTacticalFPS.Editor
                     (target == null || string.CompareOrdinal(soldier.name, target.name) < 0))
                     target = soldier;
             if (!target) return;
-            if (target.name.EndsWith("2") && _player.transform.position.x < 58f)
-                TeleportCombat(new Vector3(60f, 0f, -10f));
+            Vector3 firingPoint = target.name.EndsWith("2")
+                ? new Vector3(60f, 0f, -10f) : new Vector3(52f, 0f, -8f);
+            Vector3 route = firingPoint - _player.transform.position;
+            route.y = 0f;
+            if (route.magnitude > 2.5f)
+            {
+                _camera.SetRotation(Mathf.Atan2(route.x, route.z) * Mathf.Rad2Deg, 0f);
+                Drive(new Vector2(0f, 1f), true);
+                return;
+            }
             Camera active = _camera.ActiveCamera;
             if (!active) return;
             Vector3 aim = target.transform.position + Vector3.up * 1.15f - active.transform.position;
             float yaw = Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg;
             float pitch = -Mathf.Atan2(aim.y, new Vector2(aim.x, aim.z).magnitude) * Mathf.Rad2Deg;
             _camera.SetRotation(yaw, pitch);
+            Drive(Vector2.zero, false);
             _weapon.TryFirePublic();
-        }
-
-        private static void TeleportCombat(Vector3 point)
-        {
-            CharacterController cc = _player.GetComponent<CharacterController>();
-            cc.enabled = false;
-            _player.transform.position = Level01FullRebuildBuilder.OnGround(point, 0.3f);
-            cc.enabled = true;
-            cc.Move(Vector3.down * 0.4f);
         }
 
         private static string SoldierHealth()
@@ -482,6 +485,8 @@ namespace MobileTacticalFPS.Editor
         {
             EditorApplication.update -= TickCombat;
             _combatRunning = false;
+            DesktopInputSource.Automation = default;
+            DesktopInputSource.AutomationBypassFocus = false;
         }
 
         [MenuItem("MobileTacticalFPS/Level 01/Test Real Input Extraction")]
