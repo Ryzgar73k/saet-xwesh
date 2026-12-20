@@ -122,12 +122,22 @@ namespace MobileTacticalFPS.Mission
         {
             if (!IsRunning || !_mission || _mission.State != MissionState.InProgress)
                 return false;
+            // While mines are being planted the alarm accelerates the convoy and wakes
+            // the garrison, but the preparation phase itself continues normally.
+            if (phases[_phaseIndex].kind == MissionPhaseKind.PlantMines)
+                return false;
             for (int i = _phaseIndex + 1; i < phases.Length; i++)
+            {
+                // Early fire raises the alarm immediately, but it must never skip the
+                // mine preparation phase. The player still has to finish the ambush.
+                if (phases[i].kind == MissionPhaseKind.PlantMines)
+                    return false;
                 if (phases[i].kind == MissionPhaseKind.DefeatTargets && phases[i].releaseConvoyOnEnter)
                 {
                     EnterPhase(i);
                     return true;
                 }
+            }
             return false;
         }
 

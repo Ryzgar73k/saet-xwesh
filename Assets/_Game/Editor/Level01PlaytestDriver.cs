@@ -538,7 +538,7 @@ namespace MobileTacticalFPS.Editor
                     "; state=" + _mission.State);
                 return;
             }
-            if (_sequence.PhaseIndex == 8)
+            if (_sequence.PhaseIndex == 7)
             {
                 EnemySoldierAI target = null;
                 foreach (EnemySoldierAI soldier in Object.FindObjectsByType<EnemySoldierAI>())

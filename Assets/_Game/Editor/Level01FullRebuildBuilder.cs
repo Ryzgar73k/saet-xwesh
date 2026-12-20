@@ -313,7 +313,9 @@ namespace MobileTacticalFPS.Editor
             const string nature = "Assets/Polytope Studio/Lowpoly_Environments/Prefabs/";
             Place(parent, "Insertion_FieldTent", military + "Buildings/Tent_002.prefab", -161f, -82f, -30f, true);
             Place(parent, "Insertion_SupplyCrate", military + "Decorations/Box_003.prefab", -156f, -77f, 12f, true);
-            Place(parent, "Observation_RelayTower", military + "Buildings/Tower_003.prefab", -57f, -2f, 25f, true);
+            GameObject tower = Place(parent, "Observation_RelayTower",
+                military + "Buildings/Tower_003.prefab", -57f, -2f, 25f, true);
+            BuildTowerSearchlight(tower.transform);
             Place(parent, "Extraction_FieldTent", military + "Buildings/Tent_010.prefab", 109f, -57f, -20f, true);
             Place(parent, "Extraction_RadioStation", military + "Buildings/Radiostation_001.prefab", 135f, -54f, -20f, true);
             Place(parent, "East_Generator", military + "Vehicles/Generator_004.prefab", 82f, -8f, 45f, true);
@@ -396,19 +398,68 @@ namespace MobileTacticalFPS.Editor
 
         private static void ConfigureLighting()
         {
+            // Dawn: low warm sun, cool ambient fill and a short fog range so the
+            // west bend and the kill zone read as one coherent early-morning scene.
             Light sun = GameObject.Find("Directional Light")?.GetComponent<Light>();
             if (sun)
             {
-                sun.transform.rotation = Quaternion.Euler(36f, 135f, 0f);
-                sun.color = new Color(1f, 0.86f, 0.68f);
-                sun.intensity = 1.25f;
+                sun.transform.rotation = Quaternion.Euler(13f, 202f, 0f);
+                sun.color = new Color(1f, 0.74f, 0.55f);
+                sun.intensity = 0.68f;
+                sun.shadows = LightShadows.Soft;
             }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.48f, 0.51f, 0.48f);
-            RenderSettings.fogStartDistance = 80f;
-            RenderSettings.fogEndDistance = 180f;
-            RenderSettings.ambientLight = new Color(0.50f, 0.52f, 0.48f);
+            RenderSettings.fogColor = new Color(0.20f, 0.25f, 0.34f);
+            RenderSettings.fogStartDistance = 40f;
+            RenderSettings.fogEndDistance = 155f;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.22f, 0.27f, 0.38f);
+        }
+
+        private static void BuildTowerSearchlight(Transform tower)
+        {
+            GameObject pivot = new GameObject("Tower_SearchlightPivot");
+            pivot.transform.SetParent(tower, false);
+            pivot.transform.position = tower.position + Vector3.up * 12.4f;
+            GameObject lightObject = new GameObject("Tower_Searchlight", typeof(Light));
+            lightObject.transform.SetParent(pivot.transform, false);
+            Light spot = lightObject.GetComponent<Light>();
+            spot.type = LightType.Spot;
+            spot.range = 110f;
+            spot.spotAngle = 11f;
+            spot.innerSpotAngle = 6f;
+            spot.intensity = 70f;
+            spot.color = new Color(1f, 0.92f, 0.74f);
+            spot.shadows = LightShadows.None;
+            spot.renderMode = LightRenderMode.Auto;
+            TowerSearchlight sweep = pivot.AddComponent<TowerSearchlight>();
+            // Slow sweep over the mine lane between the shelter and the road. The
+            // lookout, the shelter and the extraction side stay outside the pan.
+            sweep.Configure(spot, 70f, 16f, 32f, 11f);
+            EditorUtility.SetDirty(pivot);
+            EditorUtility.SetDirty(lightObject);
+        }
+
+        private static Transform Waypoint(Transform parent, string name, float x, float z)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = OnGround(new Vector3(x, 0f, z), 0.12f);
+            return go.transform;
+        }
+
+        private static void AssignPatrol(EnemySoldierAI soldier, params Transform[] waypoints)
+        {
+            if (!soldier) return;
+            SerializedObject so = new SerializedObject(soldier);
+            SerializedProperty list = so.FindProperty("patrolWaypoints");
+            if (list == null) return;
+            list.arraySize = waypoints.Length;
+            for (int i = 0; i < waypoints.Length; i++)
+                list.GetArrayElementAtIndex(i).objectReferenceValue = waypoints[i];
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(soldier);
         }
 
         private static void Block(Transform parent, string name, Vector3 center, Vector3 scale, Material material, float yaw = 0f)
@@ -570,11 +621,19 @@ namespace MobileTacticalFPS.Editor
             // They emerge from behind the eastern bunker, giving the player time to read
             // the new threat and change weapons before either soldier has a clear shot.
             Vector3[] positions = { new Vector3(68f, 0f, -5f), new Vector3(78f, 0f, -10f) };
+            Vector2[][] patrols =
+            {
+                new[] { new Vector2(63f, -8f), new Vector2(66f, -11f) },
+                new[] { new Vector2(75f, -14f), new Vector2(81f, -12f) }
+            };
             for (int i = 0; i < positions.Length; i++)
             {
                 GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
                 soldier.name = "Counterattack_" + (i + 1);
                 soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f), Quaternion.Euler(0f, 250f, 0f));
+                AssignPatrol(soldier.GetComponent<EnemySoldierAI>(),
+                    Waypoint(root.transform, soldier.name + "_PatrolA", patrols[i][0].x, patrols[i][0].y),
+                    Waypoint(root.transform, soldier.name + "_PatrolB", patrols[i][1].x, patrols[i][1].y));
             }
             root.AddComponent<DormantEnemyGroup>();
             return root;
@@ -587,14 +646,24 @@ namespace MobileTacticalFPS.Editor
             GameObject root = new GameObject("L01_ExtractionInfantry");
             SceneManager.MoveGameObjectToScene(root, scene);
             Vector3[] positions = { new Vector3(102f, 0f, -22f), new Vector3(114f, 0f, -33f) };
+            Vector2[][] patrols =
+            {
+                new[] { new Vector2(98f, -21f), new Vector2(106f, -20f) },
+                new[] { new Vector2(109f, -30f), new Vector2(119f, -36f) }
+            };
             for (int i = 0; i < positions.Length; i++)
             {
                 GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
                 soldier.name = "ExtractionGuard_" + (i + 1);
                 soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f),
                     Quaternion.Euler(0f, 245f, 0f));
+                AssignPatrol(soldier.GetComponent<EnemySoldierAI>(),
+                    Waypoint(root.transform, soldier.name + "_PatrolA", patrols[i][0].x, patrols[i][0].y),
+                    Waypoint(root.transform, soldier.name + "_PatrolB", patrols[i][1].x, patrols[i][1].y));
             }
-            root.AddComponent<DormantEnemyGroup>();
+            DormantEnemyGroup extractionGroup = root.AddComponent<DormantEnemyGroup>();
+            // Extraction sentries stay at their post; only their own phase or trespass wakes them.
+            extractionGroup.ConfigureAlarmResponse(false);
             return root;
         }
     }

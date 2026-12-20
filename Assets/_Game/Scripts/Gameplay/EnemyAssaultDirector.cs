@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
 using UnityEngine;
@@ -41,6 +42,7 @@ namespace MobileTacticalFPS.Gameplay
         private readonly List<EnemySoldierAI> _aliveEnemiesBuffer = new List<EnemySoldierAI>();
         private readonly List<EnemySoldierAI> _nearbyEnemiesBuffer = new List<EnemySoldierAI>();
         private float _stealthHudTimer;
+        private bool _convoyOwnsStealthHud;
 
         private const float StealthHudUpdateInterval = 0.12f;
 
@@ -67,6 +69,8 @@ namespace MobileTacticalFPS.Gameplay
             }
 
             _playerHud = FindAnyObjectByType<PlayerHudController>();
+            // ConvoyEncounterController is the single stealth HUD owner on its scenes.
+            _convoyOwnsStealthHud = FindAnyObjectByType<ConvoyEncounterController>() != null;
 
             // Cache enemies once at start
             RefreshEnemyCache();
@@ -77,7 +81,7 @@ namespace MobileTacticalFPS.Gameplay
 
         private void Update()
         {
-            if (!stealthEncounterMode)
+            if (!stealthEncounterMode || _convoyOwnsStealthHud)
                 return;
 
             _stealthHudTimer += Time.deltaTime;
@@ -219,9 +223,9 @@ namespace MobileTacticalFPS.Gameplay
             {
                 GrantTacticalAlerts(_aliveEnemiesBuffer, playerPos);
             }
-            else
+            else if (!_convoyOwnsStealthHud)
             {
-                // Handle stealth mode (Level 8)
+                // Handle stealth mode (Level 8); convoy scenes own the HUD themselves.
                 UpdateStealthHUD(_aliveEnemiesBuffer);
             }
         }
@@ -296,6 +300,8 @@ namespace MobileTacticalFPS.Gameplay
 
         private void UpdateStealthHUD(List<EnemySoldierAI> aliveEnemies)
         {
+            if (_convoyOwnsStealthHud)
+                return;
             if (!_playerHud)
                 _playerHud = FindAnyObjectByType<PlayerHudController>();
 

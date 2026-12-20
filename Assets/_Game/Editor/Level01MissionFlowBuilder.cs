@@ -51,9 +51,7 @@ namespace MobileTacticalFPS.Editor
             Transform cover = Point(root.transform, "DetonationCover", Level01FullRebuildBuilder.Cover);
             Transform coverEntry = Point(root.transform, "DetonationCoverEntry", new Vector3(40f, 0f, 3.5f));
             Transform counterattackCue = Point(root.transform, "Counterattack_EastBunker", new Vector3(62f, 0f, -7f));
-            Transform exitLane = Point(root.transform, "ExitLane_SouthOfBunker", new Vector3(61f, 0f, -13f));
             Transform extractionThreat = Point(root.transform, "Extraction_RelayThreat", new Vector3(108f, 0f, -29f));
-            Transform extractionApproach = Point(root.transform, "Extraction_SouthApproach", new Vector3(85f, 0f, -34f));
             Transform extraction = Point(root.transform, "Extraction_EastGate", Level01FullRebuildBuilder.Extraction);
             Transform bendApproachGate = Point(root.transform, "Convoy_BendApproachGate", new Vector3(-42f, 0f, 65f));
             bendApproachGate.rotation = Quaternion.Euler(0f, 180f, 0f);
@@ -198,19 +196,20 @@ namespace MobileTacticalFPS.Editor
                     kind = MissionPhaseKind.ReachPoint, objective = "KURU DERE YATAĞINDAN GÖZLEM NOKTASINA İLERLE",
                     location = approach, radius = 3f, radioClip = Voice("level01_approach.wav"),
                     lockUntilRadioEnds = true,
-                    radioSubtitle = "Komuta: Kuru dere yatağını izle. Batı virajındaki konvoyu gözlem hattından doğrula."
+                    radioSubtitle = "Komuta: Konvoy yaklaşmadan sol patikadan gözlem noktasına ilerle."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "GÖZLEM SİPERİNE ULAŞ",
                     location = lookout, radius = 3f,
-                    radioSubtitle = "Komuta: Gözlem noktasına çık; konvoyun yolunu incele."
+                    radioClip = Voice("level01_lookout_arrival.wav"),
+                    radioSubtitle = "Komuta: Gözlem siperine ulaştın. Konvoyu gözle ve mayın hattını hazırla."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.Observe, objective = "KONVOYU GÖZLE VE GÜZERGÂHINI ÖĞREN",
                     location = lookout, observationTarget = observedVehicle.transform,
                     radius = 3f, cameraFocusSeconds = 2.2f, holdSeconds = 2.5f,
-                    radioClip = Voice("level01_lookout.wav"),
-                    radioSubtitle = "Komuta: Batı virajını ve düz pusu hattını izle. Üç aracı aynı anda vuracağız."
+                    radioClip = Voice("level01_observe.wav"),
+                    radioSubtitle = "Komuta: Konvoyu gözle. Batı virajını ve düz mayın hattını izle. Üç aracı tek vuruşta durduracağız."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.PlantMines, objective = "ÜÇ AYRI NOKTAYA MAYIN YERLEŞTİR",
@@ -219,43 +218,39 @@ namespace MobileTacticalFPS.Editor
                     snapMinesToSites = true, plantSitesInOrder = true, detonateAllMines = true,
                     mineAreaHalfExtents = new Vector3(25f, 3f, 4.2f),
                     radioClip = Voice("level01_mines.wav"),
-                    radioSubtitle = "Komuta: Yol üzerindeki bir, iki ve üç numaralı sabit noktalara sırayla mayın yerleştir. Güney siperinden ilerle."
+                    radioSubtitle = "Komuta: Yol üzerindeki üç işaretli noktaya birer mayın yerleştir. Araçlar aralıklı ilerleyecek."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "PATLATMA MEVZİSİNE GEÇ",
                     location = cover, routeVia = coverEntry, routeViaRadius = 3f,
                     radius = 2.7f, radioClip = Voice("level01_cover.wav"),
-                    radioSubtitle = "Komuta: Mayınlar hazır. Siperin doğu ucundan dönüp patlatma mevzisine geç."
+                    radioSubtitle = "Komuta: Mayınlar hazır. Konvoy gelmeden sipere dön."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.DefeatTargets, objective = "ÜÇ KONVOY ARACINI DURDUR",
                     targets = targetBehaviours, releaseConvoyOnEnter = true,
                     detonateAllMines = true,
-                    radioClip = Voice("level01_attack.wav"),
-                    radioSubtitle = "Komuta: Üç araç mayın hattına dizilince tek komutla hepsini patlat. Erken ya da geç davranırsan araç kaçabilir."
+                    radioClip = Voice("level01_attack_all.wav"),
+                    radioSubtitle = "Komuta: Üç araç mayın hattında. Tek komutla üç mayını patlat. Erken ya da geç davranırsan araç kaçabilir."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.DefeatTargets, objective = "KARŞI SALDIRIYI PÜSKÜRT",
                     location = counterattackCue, targets = infantryTargets,
                     activateOnEnter = new[] { infantryRoot },
-                    radioSubtitle = "Komuta: Doğu sığınağından iki asker çıkıyor! AK-74 ile karşı saldırıyı durdur."
+                    radioClip = Voice("level01_counterattack.wav"),
+                    radioSubtitle = "Komuta: Doğu sığınağından iki asker çıkıyor. Karşı saldırıyı durdur."
                 },
                 new MissionPhase {
-                    kind = MissionPhaseKind.ReachPoint, objective = "DOĞU SIĞINAĞININ GÜNEYİNDEN İLERLE",
-                    location = exitLane, radius = 3.5f,
-                    radioSubtitle = "Komuta: Doğu sığınağının güneyinden ilerle. Tahliye hattında hâlâ devriye olabilir."
-                },
-                new MissionPhase {
-                    kind = MissionPhaseKind.DefeatTargets, objective = "TAHLİYE HATTINDAKİ DEVRİYEYİ DURDUR",
-                    location = extractionThreat, routeVia = extractionApproach, routeViaRadius = 3.5f,
-                    targets = extractionTargets,
+                    kind = MissionPhaseKind.DefeatTargets, objective = "TAHLİYE HATTINDAKİ NÖBETÇİLERİ DURDUR",
+                    location = extractionThreat, targets = extractionTargets,
                     activateOnEnter = new[] { extractionInfantryRoot },
-                    radioSubtitle = "Komuta: İleride iki asker var! Görüş perdesinin güneyinden dolan, sonra tahliye yolunu aç."
+                    radioClip = Voice("level01_extraction_guard.wav"),
+                    radioSubtitle = "Komuta: Tahliye hattında iki nöbetçi var. Onları etkisiz hale getir, sonra kapıya ilerle."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.Extract, objective = "ÇIKIŞ NOKTASINA ULAŞ",
-                    location = extraction, radius = 3.5f, radioClip = Voice("level01_extract.wav"),
-                    radioSubtitle = "Komuta: Yol güvenli. Tahliye kapısına ilerle."
+                    location = extraction, radius = 3.5f, radioClip = Voice("level01_extract_clear.wav"),
+                    radioSubtitle = "Komuta: Hedefler durduruldu. Tahliye kapısına ilerle."
                 }
             };
 
@@ -272,7 +267,9 @@ namespace MobileTacticalFPS.Editor
             encounter.ConfigureEarlyExposureZone(exposureZone);
             encounter.ConfigureRoadGates(bendApproachGate, trapExitGate);
             encounter.ConfigureGuard(22f, 0.85f, 1.5f);
-            encounter.ConfigureSight(32f, 32f);
+            encounter.ConfigureSight(26f, 32f);
+            encounter.ConfigureAlarm(1.45f, 1.4f, 1.4f,
+                Voice("level01_alarm_spotted.wav"), Voice("level01_alarm_early.wav"));
             EditorUtility.SetDirty(sequence);
             EditorUtility.SetDirty(presentation);
             EditorUtility.SetDirty(encounter);

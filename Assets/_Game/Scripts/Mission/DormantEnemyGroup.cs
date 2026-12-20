@@ -12,10 +12,16 @@ namespace MobileTacticalFPS.Mission
     public sealed class DormantEnemyGroup : MonoBehaviour
     {
         [SerializeField, Min(1f)] private float trespassRadius = 24f;
+        [Tooltip("Global alarm raised by the convoy or tower wakes this group and puts its soldiers on alert.")]
+        [SerializeField] private bool respondsToAlarm = true;
 
         private EnemySoldierAI[] _soldiers;
         private PlayerMotor _player;
         private bool _awake;
+
+        public bool RespondsToAlarm => respondsToAlarm;
+
+        public void ConfigureAlarmResponse(bool responds) => respondsToAlarm = responds;
 
         private void Awake()
         {
@@ -60,6 +66,23 @@ namespace MobileTacticalFPS.Mission
             if (_soldiers == null) return;
             foreach (EnemySoldierAI soldier in _soldiers)
                 if (soldier && !soldier.IsDefeated) soldier.enabled = true;
+        }
+
+        /// <summary>Wakes the group and visibly puts its existing soldiers on alert.
+        /// No new soldiers are spawned; alarm propagation stays local to the group.</summary>
+        public void RaiseAlarm(Vector3 threatPosition)
+        {
+            if (!_awake)
+            {
+                if (_soldiers == null) _soldiers = GetComponentsInChildren<EnemySoldierAI>(true);
+                foreach (EnemySoldierAI soldier in _soldiers)
+                    if (soldier && !soldier.IsDefeated) soldier.enabled = true;
+                _awake = true;
+            }
+            if (_soldiers == null) return;
+            foreach (EnemySoldierAI soldier in _soldiers)
+                if (soldier && !soldier.IsDefeated && !soldier.IsAlerted)
+                    soldier.TriggerLocalizedAlarm(threatPosition);
         }
     }
 }

@@ -130,6 +130,22 @@ namespace MobileTacticalFPS.Mission
             _subtitleUntil = Time.time + seconds;
         }
 
+        /// <summary>Interrupts the radio with an urgent voice line plus its caption and
+        /// an optional red route warning. Used by the single alarm coordinator.</summary>
+        public void PlayAlert(AudioClip clip, string message, float seconds = 5f, string threatMessage = null)
+        {
+            if (clip && radioSource)
+            {
+                radioSource.Stop();
+                radioSource.clip = clip;
+                radioSource.Play();
+                seconds = Mathf.Max(seconds, clip.length);
+            }
+            Announce(message, seconds);
+            if (!string.IsNullOrEmpty(threatMessage))
+                ShowThreat(0.75f, threatMessage, seconds);
+        }
+
         private void OnPhaseEntered(MissionPhase phase, int index)
         {
             ReleaseFocus(true);

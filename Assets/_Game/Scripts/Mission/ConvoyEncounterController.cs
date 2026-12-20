@@ -3,11 +3,13 @@ using FpsGame.Gameplay;
 using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Player;
+using MobileTacticalFPS.UI;
 using UnityEngine;
 
 namespace MobileTacticalFPS.Mission
 {
-    /// <summary>Convoy departure, early breach and visible guard awareness.
+    /// <summary>Single alarm coordinator for Level 01: convoy sight, tower searchlight,
+    /// early attack, vehicle speed/return fire, resident soldiers and the stealth HUD.
     /// Phase evaluation remains in MissionSequenceController.</summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(MissionSequenceController))]
@@ -22,16 +24,23 @@ namespace MobileTacticalFPS.Mission
         [SerializeField, Range(20f, 180f)] private float visionAngle = 120f;
         [SerializeField, Min(0f)] private float closeNoticeRange = 3.5f;
         [SerializeField, Min(0.2f)] private float exposedSecondsToFire = 1.5f;
+        [SerializeField, Min(0.2f)] private float suspicionSeconds = 1.4f;
+        [SerializeField, Min(0.2f)] private float searchlightSecondsToAlarm = 1.4f;
+        [SerializeField, Min(0f)] private float suspicionDecayPerSecond = 0.45f;
+        [SerializeField, Range(1f, 3f)] private float alarmSpeedMultiplier = 1.45f;
         [SerializeField, Min(1f)] private float guardShotDamage = 28f;
         [SerializeField, Min(0.1f)] private float guardShotInterval = 0.7f;
-        [SerializeField, Min(0f)] private float breachedDepartureDelay = 0.5f;
         [SerializeField] private bool showVisionArcs = true;
+        [SerializeField] private AudioClip alarmSpottedClip;
+        [SerializeField] private AudioClip alarmEarlyClip;
 
         private MissionSequenceController _sequence;
         private MissionPresentationController _presentation;
         private MissionManager _mission;
         private PlayerMotor _player;
         private HealthComponent _health;
+        private PlayerHudController _hud;
+        private TowerSearchlight[] _searchlights;
         private readonly List<LineRenderer> _arcs = new List<LineRenderer>();
         private Material _arcMaterial;
         private float _exposure;
@@ -40,12 +49,34 @@ namespace MobileTacticalFPS.Mission
         private float _preparationStartedAt = -1f;
         private bool _approachWarned;
         private bool _convoyReleased;
-        private float _compromisedAt = -1f;
+        private bool _alarmed;
+        private bool _soldiersAlarmed;
+        private float _detection;
+        private float _searchlightExposure;
+
+        public bool IsAlarmed => _alarmed;
+        public float Detection01 => _detection;
+        public float SearchlightExposure01 => searchlightSecondsToAlarm > 0f
+            ? Mathf.Clamp01(_searchlightExposure / searchlightSecondsToAlarm) : 0f;
+        public bool HasAlarmedSoldiers => _soldiersAlarmed;
+        public float SuspicionSeconds => suspicionSeconds;
+        public float SearchlightSecondsToAlarm => searchlightSecondsToAlarm;
+        public float AlarmSpeedMultiplierValue => alarmSpeedMultiplier;
 
         public void ConfigureSight(float stagingRange, float battleRange)
         {
             stagingSightRange = Mathf.Max(1f, stagingRange);
             combatSightRange = Mathf.Max(stagingSightRange, battleRange);
+        }
+
+        public void ConfigureAlarm(float speedMultiplier, float secondsToSpot,
+            float secondsUnderSearchlight, AudioClip spottedClip, AudioClip earlyClip)
+        {
+            alarmSpeedMultiplier = Mathf.Clamp(speedMultiplier, 1f, 3f);
+            suspicionSeconds = Mathf.Max(0.2f, secondsToSpot);
+            searchlightSecondsToAlarm = Mathf.Max(0.2f, secondsUnderSearchlight);
+            alarmSpottedClip = spottedClip;
+            alarmEarlyClip = earlyClip;
         }
 
         public void Configure(ConvoyVehicle[] convoy) => vehicles = convoy;
@@ -74,6 +105,8 @@ namespace MobileTacticalFPS.Mission
             _mission = GetComponent<MissionManager>();
             _player = FindAnyObjectByType<PlayerMotor>();
             if (_player) _health = _player.GetComponent<HealthComponent>();
+            _hud = FindAnyObjectByType<PlayerHudController>();
+            _searchlights = FindObjectsByType<TowerSearchlight>(FindObjectsSortMode.None);
             _sequence.PhaseEntered += OnPhaseEntered;
             if (vehicles != null)
                 foreach (ConvoyVehicle vehicle in vehicles)
@@ -83,6 +116,7 @@ namespace MobileTacticalFPS.Mission
                         vehicle.OnAttacked += OnVehicleAttacked;
                     }
             if (showVisionArcs) CreateVisionArcs();
+            if (_hud) _hud.SetStealthState(false, 0f, false);
         }
 
         private void OnDestroy()
@@ -113,8 +147,7 @@ namespace MobileTacticalFPS.Mission
                     _convoyReleased = true;
                 }
             }
-            if (!phase.releaseConvoyOnEnter || vehicles == null || _compromisedAt >= 0f) return;
-            if (_convoyReleased) return;
+            if (!phase.releaseConvoyOnEnter || vehicles == null || _convoyReleased) return;
             foreach (ConvoyVehicle vehicle in vehicles)
                 if (vehicle && !vehicle.IsDefeated) vehicle.ReleaseDeparture(2f);
             _convoyReleased = true;
@@ -125,14 +158,11 @@ namespace MobileTacticalFPS.Mission
             if (!_mission || _mission.State != MissionState.InProgress || !_sequence.IsRunning)
             {
                 SetArcsActive(false);
+                if (_hud) _hud.SetStealthState(false, 0f, false);
                 return;
             }
             if (!_player || !_health || _health.IsDead || vehicles == null) return;
-            if (_compromisedAt >= 0f && Time.time - _compromisedAt >= 5f)
-            {
-                _mission.FailSequence("Pusu açığa çıktı: konvoy mayın hattına girmedi.");
-                return;
-            }
+
             if (_convoyReleased && !_approachWarned && _preparationStartedAt >= 0f &&
                 !_sequence.IsTargetPhase && IsConvoyNearBend())
             {
@@ -140,18 +170,37 @@ namespace MobileTacticalFPS.Mission
                 _presentation?.Announce("Komuta: Konvoy viraja yaklaştı. Mayınları tamamla ve güney sipere çekil!", 5f);
                 _presentation?.ShowThreat(0.35f, "KONVOY VİRAJDA · SİPERE ÇEKİL", 5f);
             }
+
             bool combat = _sequence.IsTargetPhase;
-            if (!combat && _convoyReleased && _compromisedAt < 0f && trapExitGate)
+            if (!combat && _convoyReleased && trapExitGate)
             {
                 foreach (ConvoyVehicle vehicle in vehicles)
                     if (vehicle && (vehicle.HasEscaped ||
                         (!vehicle.IsDefeated && HasCrossedGate(vehicle, trapExitGate))))
                     {
-                        _mission.FailSequence("Mayınlar zamanında hazır değildi; öncü araç pusu hattını geçti.");
+                        _mission.FailSequence("Öncü araç mayın hattını geçti! Pusu zamanında hazırlanamadı.");
                         return;
                     }
             }
-            UpdateVisionArcs(combat ? combatSightRange : stagingSightRange);
+
+            Vector3 targetPoint = _player.transform.position + Vector3.up * 1.2f;
+            bool towerSpotted = false;
+            if (_searchlights != null)
+                foreach (TowerSearchlight searchlight in _searchlights)
+                    if (searchlight && searchlight.TryDetect(targetPoint, out _))
+                    {
+                        towerSpotted = true;
+                        break;
+                    }
+            if (towerSpotted)
+                _searchlightExposure = Mathf.Min(searchlightSecondsToAlarm,
+                    _searchlightExposure + Time.deltaTime);
+            else
+                _searchlightExposure = Mathf.Max(0f, _searchlightExposure - Time.deltaTime * 1.5f);
+
+            bool hostile = _alarmed || combat;
+            float sightRange = hostile ? combatSightRange : stagingSightRange;
+            UpdateVisionArcs(sightRange);
 
             ConvoyVehicle observer = null;
             bool damagedEarly = _attackedEarly;
@@ -162,37 +211,35 @@ namespace MobileTacticalFPS.Mission
                 if (!vehicle) continue;
                 if (!combat && (vehicle.IsDefeated || vehicle.CurrentHealth < vehicle.MaxHealth - 0.01f))
                     damagedEarly = true;
-                if (!observer && CanSeePlayer(vehicle, combat ? combatSightRange : stagingSightRange))
+                if (!observer && CanSeePlayer(vehicle, sightRange))
                     observer = vehicle;
             }
-            if (!combat && observer && _convoyReleased && _compromisedAt < 0f)
+
+            bool earlyAttack = !combat && (damagedEarly || roadBreach);
+            if (!_alarmed)
             {
-                _compromisedAt = Time.time;
-                foreach (ConvoyVehicle vehicle in vehicles)
-                    if (vehicle && !vehicle.IsDefeated) vehicle.HoldDeparture();
-                _presentation?.Announce("Komuta: Fark edildin! Konvoy pusu hattına girmiyor; siper al!", 5f);
-                _presentation?.ShowThreat(1f, "PUSU AÇIĞA ÇIKTI · SİPERE GİR", 5f);
+                float vehicleRate = observer ? 1f / suspicionSeconds : 0f;
+                float towerRate = towerSpotted ? 1f / searchlightSecondsToAlarm : 0f;
+                float fillRate = Mathf.Max(vehicleRate, towerRate);
+                if (fillRate > 0f)
+                    _detection = Mathf.Min(1f, _detection + fillRate * Time.deltaTime);
+                else
+                    _detection = Mathf.Max(0f, _detection - suspicionDecayPerSecond * Time.deltaTime);
+
+                if (earlyAttack) RaiseAlarm(true);
+                else if (_detection >= 1f) RaiseAlarm(false);
             }
-            if (!combat && _compromisedAt < 0f &&
-                (damagedEarly || roadBreach || (observer && !_convoyReleased)))
+            else
             {
-                if (_sequence.EnterNextCombatEarly())
-                {
-                    foreach (ConvoyVehicle vehicle in vehicles)
-                        if (vehicle && !vehicle.IsDefeated)
-                            vehicle.ReleaseDeparture(breachedDepartureDelay);
-                    _presentation?.Announce(observer
-                        ? "Komuta: Konvoy seni gördü! Sipere kaç, ateş altındasın!"
-                        : roadBreach
-                            ? "Komuta: Açık yoldasın! Konvoy hızlandı; hemen sipere kaç!"
-                            : "Komuta: Erken saldırı! Konvoy harekete geçti!", 5f);
-                }
+                _detection = 1f;
             }
-            if (observer)
+
+            if (observer && (_alarmed || combat))
             {
                 _exposure = Mathf.Min(exposedSecondsToFire, _exposure + Time.deltaTime);
-                _presentation?.ShowThreat(_exposure / exposedSecondsToFire,
-                    _exposure >= exposedSecondsToFire * 0.7f
+                float ratio = _exposure / exposedSecondsToFire;
+                _presentation?.ShowThreat(ratio,
+                    ratio >= 0.7f
                         ? "KONVOY ATEŞ AÇIYOR · SİPERE GİR"
                         : "KONVOY SENİ GÖRDÜ · SİPERE GİR");
                 if (_exposure >= exposedSecondsToFire && Time.time >= _nextShotAt)
@@ -212,7 +259,67 @@ namespace MobileTacticalFPS.Mission
                     });
                 }
             }
-            else _exposure = Mathf.Max(0f, _exposure - Time.deltaTime * 2f);
+            else
+            {
+                _exposure = Mathf.Max(0f, _exposure - Time.deltaTime * 2f);
+                if (!_alarmed && (observer || towerSpotted))
+                {
+                    string warning = !observer && towerSpotted
+                        ? "PROJEKTÖR SENİ TARADI · SİPERE GİR"
+                        : _detection >= 0.6f
+                            ? "KONVOY ATEŞ AÇIYOR · SİPERE GİR"
+                            : "KONVOY SENİ GÖRDÜ · SİPERE GİR";
+                    _presentation?.ShowThreat(_detection, warning, 0.3f);
+                }
+            }
+
+            UpdateStealthHud(hostile);
+        }
+
+        private void RaiseAlarm(bool early)
+        {
+            if (_alarmed) return;
+            _alarmed = true;
+            _detection = 1f;
+            foreach (ConvoyVehicle vehicle in vehicles)
+            {
+                if (!vehicle || vehicle.IsDefeated) continue;
+                vehicle.SetAlarmSpeedMultiplier(alarmSpeedMultiplier);
+                vehicle.ReleaseDeparture(0f);
+            }
+            _convoyReleased = true;
+            AlertExistingSoldiers();
+            AudioClip clip = early ? alarmEarlyClip : alarmSpottedClip;
+            string subtitle = early
+                ? "Komuta: Erken saldırı! Konvoy hızlandı. Mayınları hemen tamamla!"
+                : "Komuta: Alarm! Fark edildin. Mayınları tamamla ve sipere çekil!";
+            string threat = early
+                ? "ALARM · KONVOY HIZLANDI · MAYINLARI TAMAMLA"
+                : "ALARM · FARK EDİLDİN · SİPERE ÇEKİL";
+            _presentation?.PlayAlert(clip, subtitle, 6f, threat);
+            _sequence.EnterNextCombatEarly();
+        }
+
+        private void AlertExistingSoldiers()
+        {
+            if (_soldiersAlarmed) return;
+            _soldiersAlarmed = true;
+            Vector3 threat = _player ? _player.transform.position : transform.position;
+            foreach (DormantEnemyGroup group in FindObjectsByType<DormantEnemyGroup>(FindObjectsSortMode.None))
+                if (group && group.RespondsToAlarm) group.RaiseAlarm(threat);
+        }
+
+        private void UpdateStealthHud(bool hostile)
+        {
+            if (!_hud) return;
+            bool alerted = _alarmed || hostile;
+            float meter = alerted ? 1f : _detection;
+            string label = alerted
+                ? "ALARMDA"
+                : _detection >= 0.75f
+                    ? "ŞÜPHELİ"
+                    : _detection >= 0.25f ? "GİZLİ (ŞÜPHE)" : "GİZLİ";
+            _hud.SetStealthState(true, meter, alerted, label);
         }
 
         private bool IsConvoyNearBend()
@@ -294,7 +401,8 @@ namespace MobileTacticalFPS.Mission
                 if (!arc || !vehicle) continue;
                 arc.enabled = !vehicle.IsDefeated && !vehicle.HasEscaped;
                 if (!arc.enabled) continue;
-                Color color = _exposure > 0f ? new Color(1f, 0.18f, 0.12f, 0.8f)
+                Color color = _alarmed || _exposure > 0f
+                    ? new Color(1f, 0.18f, 0.12f, 0.8f)
                     : new Color(1f, 0.7f, 0.12f, 0.6f);
                 arc.startColor = color;
                 arc.endColor = color;

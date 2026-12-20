@@ -1,53 +1,89 @@
 # Bölüm 1 · Mayın Pusu — oynanış kabul testi
 
-Bu liste, Editör otomasyonunun ölçemediği oyuncu deneyimini doğrulamak içindir. Unity Play Mode'a `Level01_MineAmbush` sahnesinden gir; bölüm başından yeniden başlayarak dene. Toplam gerçek süreyi ve takıldığın aşamayı kaydet.
+Bu liste, Editör otomasyonunun ölçemediği oyuncu deneyimini doğrulamak içindir. Unity Play Mode'a `Level01_MineAmbush` sahnesinden gir; bölüm başından yeniden başlayarak dene. Toplam gerçek süreyi ve takıldığın aşamayı kaydet. Kuş bakışı şema: `Docs/Level01_Layout.svg` (kuzey = Z+, şemada aşağı).
+
+## Kuş bakışı rota özeti
+
+- **Başlangıç** (-145,-70) → kuru dere yatağı → **ara nokta** (-95,-42) → **gözlem siperi** (-47,6).
+- **Mayın hattı**: gözlemden güneydeki güvenli patika üzerinden 1 (0,18), 2 (20,18), 3 (40,18) işaretli noktaları → **patlatma siperi** (24,-1.5).
+- **Karşı saldırı**: doğu sığınağı askerleri (68,-5) ve (78,-10); siperin arkasından çıkar, iki noktalı devriye atar.
+- **Tahliye**: nöbetçiler (102,-22) ve (114,-33), siperin arkasından çıkar, iki noktalı devriye atar; **tahliye bölgesi** doğu kapısı (124,-46). Zorunlu ara geçiş yoktur; nöbetçiler hayattayken varış görevi tamamlamaz, nöbetçiler temizlendikten sonra kuzeydoğudan, güneyden ya da batı patikasından gelmen yeterlidir.
+- **Kule projektörü** (-57,-2) mayın hattını yavaşça tarar; gözlem noktası, patlatma siperi ve tahliye tarafı tarama dışındadır.
+
+## Telsiz ses eşleştirmesi
+
+| Aşama | Klip | Konuşma (özet) |
+| --- | --- | --- |
+| Açılış / yaklaşma | `level01_approach.wav` | Konvoy yaklaşmadan sol patikadan gözlem noktasına ilerle. |
+| Gözlem noktasına varış | `level01_lookout_arrival.wav` | Gözlem siperine ulaştın. Konvoyu gözle ve mayın hattını hazırla. |
+| Gözlem | `level01_observe.wav` | Konvoyu gözle; batı virajını ve düz mayın hattını izle. Üç aracı tek vuruşta durduracağız. |
+| Mayın kurma | `level01_mines.wav` | Yol üzerindeki üç işaretli noktaya birer mayın yerleştir. Araçlar aralıklı ilerleyecek. |
+| Sipere dönüş | `level01_cover.wav` | Mayınlar hazır. Konvoy gelmeden sipere dön. |
+| Üç araç / pusu | `level01_attack_all.wav` | Üç araç mayın hattında. Tek komutla üç mayını patlat. |
+| Karşı saldırı | `level01_counterattack.wav` | Doğu sığınağından iki asker çıkıyor. Karşı saldırıyı durdur. |
+| Tahliye nöbetçileri | `level01_extraction_guard.wav` | Tahliye hattında iki nöbetçi var. Onları etkisiz hale getir, sonra kapıya ilerle. |
+| Çıkış | `level01_extract_clear.wav` | Hedefler durduruldu. Tahliye kapısına ilerle. |
+| Alarm (görüldün) | `level01_alarm_spotted.wav` | Alarm! Fark edildin. Mayınları tamamla ve sipere çekil. |
+| Alarm (erken saldırı) | `level01_alarm_early.wav` | Erken saldırı! Konvoy hızlandı. Mayınları hemen tamamla. |
+
+Yanlış eşleşen eski `level01_attack.wav`, `level01_extract.wav` ve `level01_lookout.wav` klipleri artık hiçbir aşamaya atanmaz; yeni klipler gerçek Türkçe TTS (Microsoft Tolga) ile üretilmiş geçici kayıtlardır.
+
+## Alarm davranışları
+
+- **Tek sahip**: `ConvoyEncounterController` gizlilik/alarm durumunun ve gizlilik HUD'ının (`StealthMeterRoot`) tek sahibidir. Bu sahnede `EnemyAssaultDirector` yoktur; başka bir sahnede eklenirse `ConvoyEncounterController` varken HUD'a yazmaz.
+- **Durumlar**: GİZLİ → ŞÜPHELİ → ALARM. Şüphe dolumu okunur bir uyarı verir (`KONVOY SENİ GÖRDÜ` / `KONVOY ATEŞ AÇIYOR`, metre dolar); görüş kesilince saniyede 0.45 azalır.
+- **Konvoy görüşü**: hazırlıkta 26 m, alarm/çatışmada 32 m, 120° görüş konisi, 3.5 m yakın fark etme. Görüş hattı fiziksel engellerle (siper, sığınak, sırt) kesilir; duvar arkasından görülme olmaz.
+- **Kule projektörü**: 11° dar spot, 110 m menzil, mayın hattı üzerinde yavaş salınım (yaw 70° ± 8°). Işık altında 1.4 s kalan oyuncu alarmı tetikler; gözlem, siper ve kapı bölgesi koni dışındadır.
+- **Erken saldırı**: konvoya ateş etmek ya da hazırlık öncesi açık yola çıkmak alarmı anında açar. Konvoyun seyir hızı **1.45×** olur, vitesi beklemeden kalkar; görüş hattındaki araç 1.5 s maruz kalınca 22 hasar / 0.85 s aralıkla karşı ateş eder. Araç kaynaklı ölümde sonuç nedeni `KONVOY TARAFINDAN VURULDUN` olur.
+- **Görünür asker uyarımı**: alarm anında mevcut karşı saldırı askerleri (2) uyanır ve `ALARMDA` durumuna geçer; yeni asker doğmaz. Tahliye nöbetçileri alarmdan etkilenmez; kendi aşamaları veya yakınlık ihlaliyle uyanır.
+- **Mayın aşaması atlanmaz**: erken alarm, mayın kurulmadan pusuya geçirmez. `PlantMines` içinde alarm çalınsa da üç mayın kurulabilir, siper fazı ve pusu normal akar; alarm altında pusu kazanılabilir.
+- **Zamanlama / kaçış**: üç mayın kurulmadan öncü araç pusu çıkış işaretini (x=51) geçerse görev `Öncü araç mayın hattını geçti!` ile biter. Patlatılan araçlar yok edilemezse spline sonuna ulaşan araç için `… kaçış noktasına ulaştı!` sonucu gelir. Eski "pusu açığa çıktı, 5 saniye içinde sipere dön" zaman aşımı kaldırılmıştır.
+- **Aynı karede sonuç önceliği** (`MissionManager.LateUpdate`): ölüm → hedef kaçışı → bekleyen görev hatası → görev tamamlanması (+75 altın). Aynı karede ölüm ve tamamlanma olursa ölüm kazanır.
 
 ## Ana akış
 
 1. Açılış telsizi bitene kadar hareket ve silah girdisi kilitli olmalı. Sonra kuru dere yatağından gözlem siperine ilerle. Hedef oku ve çevre işaretleri yolu buldurmalı.
 2. Gözlem siperinde kamera kuzey yolundaki konvoya yönelmeli; görüşte duvar olmamalı. Kontrol geri geldiğinde konvoya bakarak gözlemi tamamlayabilmelisin.
-3. Konvoy kuzey yolunda ilerlerken 1, 2 ve 3 numaralı işaretlere sırayla yaklaş; her birinde tek etkileşimle mayın tam işarete kurulmalı. Kurarken konvoyla karşılıklı görüş olmamalı. Üçüncü mayından siperin doğu ucundaki giriş işaretini izleyerek patlatma mevzisine yürüyebilmelisin.
+3. Konvoy mayın aşamasına girince kuzey yolunda ilerlemeye başlar. 1, 2 ve 3 numaralı işaretlere sırayla yaklaş; her birinde tek etkileşimle mayın tam işarete kurulmalı. Projektör ışığı hattı tararken ışık altında 1.4 s'den uzun kalma; gerektiğinde güneydeki sipere çekil. Üçüncü mayından siperin doğu ucundaki giriş işaretini izleyerek patlatma mevzisine yürüyebilmelisin; patlatma kilidi bu aşamada açılır.
 4. Üç araç işaretlerle hizalandığında tek patlatma girdisi üçünü de durdurmalı. Erken veya geç patlatmada kaçan araç anlaşılır biçimde fark edilmeli ve görev tutarlı sonuçlanmalı.
-5. Doğu sığınağındaki ilk iki asker siper arkasından çıkmalı; gözünün önünde belirmemeli. İkisini durdurup güney patikadan ilerle. Tahliye hattındaki ikinci devriye de görüş perdesi arkasında başlamalı. İşareti izleyip perdenin güneyinden dolan; devriye temizlenmeden kapıya koşmak görevi tamamlamamalı.
+5. Doğu sığınağındaki ilk iki asker siper arkasından çıkmalı; gözünün önünde belirmemeli. İkisini durdur; karşı saldırıdan sonra doğrudan tahliye hattına yönelirsin. Tahliye hattındaki ikinci devriye de görüş perdesi arkasından çıkar. Zorunlu bir kapı/ara geçiş yoktur; nöbetçiler yaşıyorken kapıya ulaşmak görevi tamamlamaz, ikisini de durdurduktan sonra tahliye bölgesine ulaşman yeterlidir.
 6. Kapıya ulaşınca HUD kapanmalı, sonuç ekranı açılmalı ve yeniden başlatma/bölüm geçişi çalışmalı.
 
 ## Yanlış karar ve hata denemeleri
 
-- Gözlemden önce düz yola çık: konvoy harekete geçmeli, görünür tehdit uyarısı gelmeli; açıkta kalırsan ateşle ölebilmelisin.
-- Gözlemden önce konvoya ateş et: erken saldırı normal pusu aşamasını atlatıp tutarlı bir çatışma durumuna geçmeli.
-- Mayın kurarken virajdan gelen araca açıkta yakalan: konvoy ateş açıp durmalı; mayın hattına körlemesine girmemeli.
-- Hiç mayın kurma veya üçüncü mayından sonra sipere geç kal: öncü araç hattı geçince görev başarısız olmalı.
-- Mayınları kurduktan sonra hiç patlatma: araç kaçışı görev hatasına dönüşmeli.
-- Bir aracı kaçıracak kadar erken/geç patlat: kalan hedefler ve hata sonucu çelişmemeli.
-- Görev sırasında öl: tek başarısızlık sonucu gösterilmeli; yeniden başlatma bölüm başından tutarlı başlamalı.
-- Harita kenarından düş: görev başarısız olmalı.
+- **Örtü arkasında bekle**: konvoy ve askerler duvar arkasındaki oyuncuyu görmez; metre dolmaz, alarm çalmaz.
+- **Gözlemden önce düz yola çık**: alarm anında çalar, konvoy 1.45× hızla hareket eder, karşı saldırı askerleri uyanır; açıkta kalırsan konvoy ateşiyle ölebilirsin.
+- **Gözlemden önce konvoya ateş et / hasar ver**: erken alarm çalar; `PlantMines` aşaması atlanmaz, konvoy hızlanır, mevcut askerler alarma geçer. Yine de üç mayını kurup pusuyu kazanabilmelisin.
+- **Mayın kurarken projektör ışığına yakalan**: 1.4 s sonra alarm çalar; aynı kurallar işler (hız, karşı ateş, asker uyarımı), mayın aşaması sürer.
+- **Mayın kurarken virajdan gelen araca açıkta yakalan**: konvoy ateş açar; mayın hattına körlemesine girmez, hızlanır.
+- **Hiç mayın kurma veya üçüncü mayına çok geç kal**: öncü araç çıkış işaretini geçince görev `Failed` olur.
+- **Pusu patlatmasını siper fazında erken vermeyi dene**: patlatma bu aşamada kilitlidir; ışık/konvoy görüşüyle alarm çalar ve siper fazı sürer.
+- **Mayınları kurduktan sonra hiç patlatma / erken veya geç patlat**: kalan araç kaçış noktasına ulaşınca görev hatası oluşur; kalan hedeflerle çelişkili ikinci bir sonuç gelmez.
+- **Erken alarm altında tam koşu**: üç mayın kurulur, konvoy hizalanınca tek patlatma üç aracı da durdurur; uyanan iki karşı saldırı askeri etkisiz hale getirilir, tahliye nöbetçileri temizlenir ve serbest rotayla kapıya varılır; görev `Completed` olur.
+- **Görev sırasında öl**: tek başarısızlık sonucu gösterilmeli; yeniden başlatma bölüm başından tutarlı başlamalı.
+- **Harita kenarından düş**: görev başarısız olmalı.
 
-## Ölç ve bildir
+## Ölçü ve bildir
 
-- Toplam süre; hedef 5–10 dakika. Hızlı otomatik test bu süreyi temsil etmiyor.
+- Toplam süre; hedef 5-10 dakika. Hızlı otomatik test bu süreyi temsil etmiyor.
 - Yolunu kaybettiğin yer, göremediğin hedef veya anlaşılmayan etkileşim.
-- Konvoyun görüş alanı, mayın zamanlaması, iki çatışmanın zorluğu ve tahliye bitişi.
-- Görsel bütünlük, siperlerin okunabilirliği, telsiz sesinin anlaşılabilirliği ve mobil ekrandaki HUD.
+- Alarm öncesi şüphe uyarısı ve projektör ışığının okunabilirliği; konvoy hızı ve projektör algılama süresinin zorluk hissi (1.45× / 1.4 s ayarları Play Mode'da ince ayar için serileştirilmiştir).
+- Görsel bütünlük, şafak ışığı/fog, siperlerin okunabilirliği, telsiz sesinin anlaşılabilirliği ve mobil ekrandaki HUD.
+- Orta sınıf Android cihazda 30 FPS (kule projektörü gölgesiz tek spot ışığıdır; cihaz profili hâlâ ölçülmelidir).
 
 ## Otomasyonun sınırı
 
-Editör test sürücüsü yaklaşma, mayın hattı, karşı saldırı ve tahliyede gerçek hareket girdisi kullanıyor. Üç mayını ateş girdisiyle kuruyor ve patlatmayı kumanda girdisiyle yapıyor. Piyade nişanı ve ateşi doğrudan `TryFirePublic()` ile yönetiliyor. Bu yüzden dokunmatik etkileşim, serbest nişan, gerçek zorluk ve yön bulma yalnız bu testlerle onaylanmış sayılmaz.
+Editör test sürücüsü yaklaşma, mayın hattı, karşı saldırı ve tahliyede gerçek hareket girdisi kullanır; `TryFirePublic()` ile piyade nişanı/ateşi doğrudan yönetilir. 21 Aralık 2026 Play Mode testleri (NUnit, `Phase2PlayModeTests`):
 
-## 19 Aralık otomasyon kaydı
+- `Level01_ConvoyMovesOnSpline_MinePlantAndDetonate_CompletesMission` — açılışta konvoyun beklemesi, gözlem sonrası spline hareketi, gerçek ateş girdisiyle üç mayın, patlatma kilidi, hizalanınca tek patlatma, karşı saldırı/tahliye ve tamamlanma: **geçti**.
+- `Level01_EarlyAlarm_DoesNotSkipMinePhase_AndAmbushStillWins` — erken ateş; faz 3'te kalma, 1.45× hız, mevcut 2 askerin uyanıp alarma geçmesi, yeni asker doğmaması, tahliye nöbetçilerinin uyanmaması, gizlilik HUD'ının `ConvoyEncounterController` tarafından gösterilmesi, alarm altında üç mayın + pusu + tamamlanma: **geçti**.
+- `Level01_BehindCover_ConvoyCannotSpotPlayer_ThenOpenSightRaisesAlarm` — siper arkasında 1.8 s boyunca algı 0; açık görüşte önce şüphe uyarısı (alarm değil), sonra alarm: **geçti**.
+- `Level01_FreeExtraction_NeedsLivingGuards_AnyReasonableRouteCompletes` — `ExitLane_SouthOfBunker` yok; nöbetçiler yaşıyorken kapıya varış tamamlamıyor; nöbetçiler temizlenince kuzeydoğu rotasından varış `Completed`: **geçti**.
+- `Level01_ExhaustingMines_WithSurvivingVehicles_FailsAfterDelay` — erken boşa patlatma sonrası gecikmeli kaynak tükenmesi hatası: **geçti**.
+- `Level01_TowerSearchlight_SweepsMineLane_AndRaisesAlarmOnlyInTheBeam` — projektörün salınımı, siperin koni dışında kalması, mayın hattında ışık altında alarm ve mayın fazının korunması: **geçti**.
 
-- Açılış kilidi sonrası gözleme gerçek hareketle varış ve duvarsız görüş hattından bakış tutma: geçti.
-- Üç mayını kurma, siperin doğu girişinden mevziye yürüme, üç aracı tek komutla patlatma: geçti; oyuncu 100 canla siperde kaldı.
-- İlk iki askerin NavMesh üzerinde ve başlangıçta siper arkasında olması: doğrulandı. Test sürücüsünün AK-74 çatışması geçti.
-- Tahliye askerlerinin yaklaşmada gizli, güney rota sonunda görünür olması ve tahliyeye gerçek yürüyüş: geçti; görev `Completed` oldu.
-- Gözlemden önce yol ihlali: konvoy çatışması aşamasına geçti. Play Mode sonunda Unity konsolunda 0 hata vardı.
-- Oyuncunun serbest oynayışı, dokunmatik kontroller, hedef süre ve orta sınıf Android'de 30 FPS henüz doğrulanmadı.
-- Sahneye bağlı viraj ve pusu çıkışı işaretleriyle Play Mode denemesi: hazırlık aşamasında konvoy hareket ederken viraj uyarısı tetiklendi; mayın kurmadan öncü araç çıkış işaretini geçince görev `Failed` oldu. Testten sonra Play Mode kapatıldı; konsolda 0 hata vardı.
-- Karşı saldırı ve tahliye askerleri artık sahnede baştan mevcut. Play Mode açılışında dört AI bekliyordu; oyuncu tahliye bölgesine aşama başlamadan yaklaşınca iki nöbetçi uyandı, karşı saldırı aşaması açılınca ilk iki asker uyandı. Görünür doğma yerine erken rota ihlali de tepki veriyor; oyuncunun doğal oynayışında zamanlama ve çatışma hissi hâlâ test edilmeli.
-- Asker grubu değişikliğinden sonra aşama 3'ten başlatılan zamanlı pusu testinde üç araç tek patlatmayla yenildi. Ayrı Play Mode oturumunda aşama 6'dan başlatılan AK-74 çatışması iki askeri yendi; gerçek girdili tahliye rotası 13,3 saniyede `Completed` oldu. Bu iki oturum, bölüm başından sona kesintisiz insan oynayışının yerine geçmez; son konsol kontrolü 0 hataydı.
+Bu testler teleport/doğrudan hasar kısayolları kullanır; serbest insan oynayışı, dokunmatik kontroller, hedef süre ve Android cihazda 30 FPS hâlâ gerçek oyuncu/cihaz testini gerektirir.
 
-## Son otomasyon doğrulaması
+## Kapsam dışı görsel cila
 
-- Tek Play Mode oturumunda başlangıçtan gözleme yüründü, üç mayın gerçek ateş girdisiyle kuruldu, sipere yüründü ve üç araç tek kumanda girdisiyle durduruldu. Karşı saldırı ve tahliyeye ışınlanmadan yüründü; dört asker yenildi ve görev `Completed` oldu. Play Mode kapatıldı, Unity konsolunda 0 hata vardı.
-- Ayrı erken patlatma denemesinde araçlar mayın hattının önündeyken kumanda girdisi verildi. Üç mayın tükendi, üç araç sağlam kaldı ve görev `Failed` oldu. Bu denemede test sürücüsünün kendi `AmbushReport` alanı `RUNNING` kaldı; oyun sonucu `MissionManager.State` üzerinden doğrulandı.
-- Gözlem sonrasında uzun süre açıkta bekleme denemesinde konvoy oyuncuyu vurdu ve görev `Failed` oldu.
-- Serbest insan oynayışı, dokunmatik kontroller, hedef süre ve Android cihazda 30 FPS hâlâ oyuncu testini gerektiriyor.
+Karakter/araç sanatı yenileme, yeni VFX, ses miksajı, menü/portre görselleri, gelişmiş gölge-ışık ayarları ve Android cihaz profili çıkarımı bu düzeltmenin kapsamı dışındadır.

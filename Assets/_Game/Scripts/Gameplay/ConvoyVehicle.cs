@@ -151,6 +151,16 @@ namespace FpsGame.Gameplay
 
         private float _departureAt;
         private float _routeSpeedScale = 1f;
+        private float _alarmSpeedMultiplier = 1f;
+
+        public float AlarmSpeedMultiplier => _alarmSpeedMultiplier;
+        public float BaseCruiseSpeed => Mathf.Max(0f, moveSpeed) * _routeSpeedScale;
+        public float CurrentCruiseSpeed => EffectiveMoveSpeed() * _currentSpeedScale;
+
+        public void SetAlarmSpeedMultiplier(float multiplier)
+        {
+            _alarmSpeedMultiplier = Mathf.Max(0.1f, multiplier);
+        }
 
         public void HoldDeparture()
         {
@@ -163,9 +173,11 @@ namespace FpsGame.Gameplay
             _departureHeld = false;
         }
 
+        public bool IsDepartureHeld => _departureHeld;
+
         private float EffectiveMoveSpeed()
         {
-            return Mathf.Max(0f, moveSpeed) * _routeSpeedScale;
+            return Mathf.Max(0f, moveSpeed) * _routeSpeedScale * _alarmSpeedMultiplier;
         }
 
         private Vector3 _lastSafeWreckPosition;
