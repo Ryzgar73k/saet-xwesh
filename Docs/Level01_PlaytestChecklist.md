@@ -31,7 +31,7 @@ Bu liste, Editör otomasyonunun ölçemediği oyuncu deneyimini doğrulamak içi
 
 ## Otomasyonun sınırı
 
-Editör test sürücüsü yaklaşma, mayın hattı ve tahliyede gerçek hareket girdisi kullanıyor. Mayın kurmayı doğrudan `TryPlantMine()` ile, piyade nişanını doğrudan `TryFirePublic()` ile tetikliyor; ilk çatışmada oyuncuyu mevziye taşıyor. Bu yüzden dokunmatik etkileşim, serbest nişan, gerçek zorluk ve yön bulma yalnız bu testlerle onaylanmış sayılmaz.
+Editör test sürücüsü yaklaşma, mayın hattı, karşı saldırı ve tahliyede gerçek hareket girdisi kullanıyor. Üç mayını ateş girdisiyle kuruyor ve patlatmayı kumanda girdisiyle yapıyor. Piyade nişanı ve ateşi doğrudan `TryFirePublic()` ile yönetiliyor. Bu yüzden dokunmatik etkileşim, serbest nişan, gerçek zorluk ve yön bulma yalnız bu testlerle onaylanmış sayılmaz.
 
 ## 19 Aralık otomasyon kaydı
 
@@ -44,3 +44,10 @@ Editör test sürücüsü yaklaşma, mayın hattı ve tahliyede gerçek hareket 
 - Sahneye bağlı viraj ve pusu çıkışı işaretleriyle Play Mode denemesi: hazırlık aşamasında konvoy hareket ederken viraj uyarısı tetiklendi; mayın kurmadan öncü araç çıkış işaretini geçince görev `Failed` oldu. Testten sonra Play Mode kapatıldı; konsolda 0 hata vardı.
 - Karşı saldırı ve tahliye askerleri artık sahnede baştan mevcut. Play Mode açılışında dört AI bekliyordu; oyuncu tahliye bölgesine aşama başlamadan yaklaşınca iki nöbetçi uyandı, karşı saldırı aşaması açılınca ilk iki asker uyandı. Görünür doğma yerine erken rota ihlali de tepki veriyor; oyuncunun doğal oynayışında zamanlama ve çatışma hissi hâlâ test edilmeli.
 - Asker grubu değişikliğinden sonra aşama 3'ten başlatılan zamanlı pusu testinde üç araç tek patlatmayla yenildi. Ayrı Play Mode oturumunda aşama 6'dan başlatılan AK-74 çatışması iki askeri yendi; gerçek girdili tahliye rotası 13,3 saniyede `Completed` oldu. Bu iki oturum, bölüm başından sona kesintisiz insan oynayışının yerine geçmez; son konsol kontrolü 0 hataydı.
+
+## Son otomasyon doğrulaması
+
+- Tek Play Mode oturumunda başlangıçtan gözleme yüründü, üç mayın gerçek ateş girdisiyle kuruldu, sipere yüründü ve üç araç tek kumanda girdisiyle durduruldu. Karşı saldırı ve tahliyeye ışınlanmadan yüründü; dört asker yenildi ve görev `Completed` oldu. Play Mode kapatıldı, Unity konsolunda 0 hata vardı.
+- Ayrı erken patlatma denemesinde araçlar mayın hattının önündeyken kumanda girdisi verildi. Üç mayın tükendi, üç araç sağlam kaldı ve görev `Failed` oldu. Bu denemede test sürücüsünün kendi `AmbushReport` alanı `RUNNING` kaldı; oyun sonucu `MissionManager.State` üzerinden doğrulandı.
+- Gözlem sonrasında uzun süre açıkta bekleme denemesinde konvoy oyuncuyu vurdu ve görev `Failed` oldu.
+- Serbest insan oynayışı, dokunmatik kontroller, hedef süre ve Android cihazda 30 FPS hâlâ oyuncu testini gerektiriyor.
