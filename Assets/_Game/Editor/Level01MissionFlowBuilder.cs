@@ -202,6 +202,8 @@ namespace MobileTacticalFPS.Editor
             if (extractionInfantry.Length != 2)
                 throw new InvalidOperationException("Level 01 requires two extraction guards.");
             MonoBehaviour[] extractionTargets = Array.ConvertAll(extractionInfantry, v => (MonoBehaviour)v);
+            AudioClip observeVoice = Voice("level01_observe.wav");
+            const float observationFocusSeconds = 2.2f;
             MissionPhase[] phases =
             {
                 new MissionPhase {
@@ -219,8 +221,9 @@ namespace MobileTacticalFPS.Editor
                 new MissionPhase {
                     kind = MissionPhaseKind.Observe, objective = "KULELERİN TARAMA DÜZENİNİ GÖZLE",
                     location = lookout, observationTarget = relayTowerLight,
-                    radius = 3f, cameraFocusSeconds = 2.2f, holdSeconds = 2.5f,
-                    radioClip = Voice("level01_observe.wav"),
+                    radius = 3f, cameraFocusSeconds = observationFocusSeconds,
+                    holdSeconds = observeVoice ? Mathf.Max(2.5f, observeVoice.length - observationFocusSeconds + 0.5f) : 2.5f,
+                    radioClip = observeVoice,
                     radioSubtitle = "Komuta: İki kule mayın hattını sırayla tarıyor. Batı kulesi yavaş, doğu kulesi hızlı; ışıkların boşluklarını izle ve üç mayını ona göre yerleştir."
                 },
                 new MissionPhase {

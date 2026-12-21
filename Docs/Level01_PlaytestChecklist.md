@@ -19,7 +19,7 @@ Bu liste, Editör otomasyonunun ölçemediği oyuncu deneyimini doğrulamak içi
 | --- | --- | --- |
 | Açılış / yaklaşma | `level01_approach.wav` | Konvoy yaklaşmadan sol patikadan gözlem noktasına ilerle. |
 | Gözlem noktasına varış | `level01_lookout_arrival.wav` | Gözlem siperine ulaştın. Konvoyu gözle ve mayın hattını hazırla. |
-| Gözlem | `level01_observe.wav` | İki kule mayın hattını sırayla tarıyor. Batı kulesi yavaş, doğu kulesi hızlı; ışıkların boşluklarını izle ve üç mayını ona göre yerleştir. (Metin + faz hedefi kule A ışığına güncellendi; ses kaydı eski "konvoyu gözle" cümlesini içeriyor, yeniden TTS gerekir.) |
+| Gözlem | `level01_observe.wav` | İki kule mayın hattını sırayla tarıyor. Batı kulesi yavaş, doğu kulesi hızlı; ışıkların boşluklarını izle ve üç mayını ona göre yerleştir. Geçici Türkçe ses yeni metinle güncellendi; 10,32 sn kayıt için gözlem fazının asgari süresi 10,82 sn. |
 | Mayın kurma | `level01_mines.wav` | Yol üzerindeki üç işaretli noktaya birer mayın yerleştir. Araçlar aralıklı ilerleyecek. |
 | Sipere dönüş | `level01_cover.wav` | Mayınlar hazır. Konvoy gelmeden sipere dön. |
 | Üç araç / pusu | `level01_attack_all.wav` | Üç araç mayın hattında. Tek komutla üç mayını patlat. |
@@ -74,7 +74,7 @@ Yanlış eşleşen eski `level01_attack.wav`, `level01_extract.wav` ve `level01_
 - Toplam süre; hedef 5-10 dakika. Hızlı otomatik test bu süreyi temsil etmiyor.
 - Yolunu kaybettiğin yer, göremediğin hedef veya anlaşılmayan etkileşim.
 - Alarm öncesi şüphe uyarısı ve iki kule ışığının/huzbelerinin okunabilirliği; konvoy hızı ve kule algılama süresinin zorluk hissi (1.45× / 1.4 s / B `dwell=2.4, ph=8.7` Play Mode'da ince ayar için serileştirilmiştir).
-- Görsel bütünlük, şafak ışığı/fog, siperlerin okunabilirliği, telsiz sesinin anlaşılabilirliği ve mobil ekrandaki HUD. Gözlem telsizi metni kulelere güncellendiği hâlde `level01_observe.wav` kaydı hâlen eski "Konvoyu gözle…" cümlesini içeriyor; yeniden TTS veya yeni metne göre kayıt gerekir.
+- Görsel bütünlük, şafak ışığı/fog, siperlerin okunabilirliği, telsiz sesinin anlaşılabilirliği ve mobil ekrandaki HUD. Gözlem kaydı yeni metinle eşleştirildi; doğal konuşma ve miks hâlâ insan kulağıyla değerlendirilmelidir.
 - Huzbe konisi + iki gölgeli spot ışık (2048 additional shadow map, Hard) maliyeti: orta sınıf Android cihazda 30 FPS hâlâ ölçülmelidir (önceki sürüm gölgesiz tek ışıktı; `Mobile_RPAsset` `RenderScale=0.8`, `MSAA=1` korunuyor).
 - Play Mode görsel kontrolünde huzbe gözlem noktasından tepedeki kaynaktan aşağı doğru güçlü ve okunur; kule B'nin konisi 40 m'de zemine geniş yayılıyor; `Ambush_SouthShelter` köşesinin arkasında koni kesiliyor. Yine de insan gözüyle farklı açılardan (özellikle yakın planda koni keskinliği/doygunluğu ve iki havuzun üst üste binmesi) son bir sanat yönü turu yapılmalı; huzbe materyaline `receive fog` uygulanmıyor ve uzak mesafede (90 m) koni belirginliği insan testiyle değerlendirilmeli.
 
@@ -99,4 +99,4 @@ Normal tam koşu, örtü, kaynak tükenmesi, serbest tahliye, asker devriyesi ve
 
 ## Kapsam dışı görsel cila
 
-Karakter/araç sanatı yenileme, yeni VFX, ses miksajı, menü/portre görselleri ve Android cihaz profili çıkarımı bu düzeltmenin kapsamı dışındadır. Gözlem telsizi kaydının yeni metne göre yeniden üretimi insan/araç onayı gerektirir (dosya adı aynı kaldığı için sahnede ek işlem gerekmez).
+Karakter/araç sanatı yenileme, yeni VFX, ses miksajı, menü/portre görselleri ve Android cihaz profili çıkarımı bu düzeltmenin kapsamı dışındadır. Geçici gözlem sesinin daha sonra kullanıcı kaydıyla değiştirilmesi mümkündür.
