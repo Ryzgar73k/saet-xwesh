@@ -34,8 +34,16 @@ namespace MobileTacticalFPS.Mission
         {
             _awake = true;
             if (_soldiers == null) _soldiers = GetComponentsInChildren<EnemySoldierAI>(true);
+            // The counterattack must advance after a quiet detonation, even when
+            // its patrol begins beyond ordinary sight range.
+            PlayerMotor player = respondsToAlarm ? FindAnyObjectByType<PlayerMotor>() : null;
             foreach (EnemySoldierAI soldier in _soldiers)
-                if (soldier && !soldier.IsDefeated) soldier.enabled = true;
+                if (soldier && !soldier.IsDefeated)
+                {
+                    soldier.enabled = true;
+                    if (player && !soldier.IsAlerted)
+                        soldier.TriggerAlert(player.transform.position);
+                }
         }
 
         /// <summary>Puts the group's existing soldiers on the shared alarm with a command

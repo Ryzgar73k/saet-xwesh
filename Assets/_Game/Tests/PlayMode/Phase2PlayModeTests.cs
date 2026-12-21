@@ -106,6 +106,7 @@ namespace MobileTacticalFPS.Tests
             }
             Assert.IsTrue(aligned, "Convoy never lined up on the three mine sites.");
 
+            PlaceOnGround(player, CoverX, CoverZ);
             Assert.IsTrue(mineCtrl.DetonateAll());
             yield return new WaitForFixedUpdate();
             yield return null;
@@ -117,6 +118,14 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(6, seq.PhaseIndex, "Destroying the convoy must start the counterattack phase.");
             Assert.AreEqual(MissionState.InProgress, mission.State,
                 "The mission continues until counterattack and extraction phases finish.");
+
+            EnemySoldierAI counter = GameObject.Find("Counterattack_1")?.GetComponent<EnemySoldierAI>();
+            Assert.IsNotNull(counter);
+            Vector3 counterStart = counter.transform.position;
+            yield return new WaitForSeconds(1.2f);
+            Assert.IsTrue(counter.IsAlerted, "A quiet detonation must start a real counterattack.");
+            Assert.Greater(Vector3.Distance(counterStart, counter.transform.position), 0.5f,
+                "Counterattack soldiers must leave their eastern patrol and advance.");
 
             DefeatGuards("Counterattack_");
             yield return WaitForPhase(seq, 7, 2f);
