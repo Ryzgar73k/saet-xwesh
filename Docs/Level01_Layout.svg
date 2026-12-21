@@ -1,17 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-180 -96 330 315" width="990" height="945" role="img" aria-label="Bölüm 1 kuş bakışı; kuzey aşağı doğru. Kule projektörü, devriyeler ve serbest tahliye rotası gösterilir.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-180 -96 330 315" width="990" height="945" role="img" aria-label="Bölüm 1 kuş bakışı; kuzey aşağı doğru. İki kule projektörü (A batı, B doğu), tarama hedefleri, gerçek algılı devriyeler ve serbest tahliye rotası gösterilir.">
   <rect x="-180" y="-96" width="330" height="315" fill="#d9ddc5"/>
 
-  <!-- Kule projektörü: (-57,-2) noktasından mayın hattına yavaş salınım -->
-  <polygon points="-57,-2 2,30 12,9 48,10 48,25" fill="#ffe27a" fill-opacity=".22" stroke="#c79a22" stroke-width="1" stroke-dasharray="3 2"/>
-  <rect x="-59.2" y="-4.2" width="4.4" height="4.4" fill="#3b4452" stroke="#1b222c" stroke-width=".8"/>
+  <!-- Kule A: (-57,-2) -> tarama hedefleri (-38,18) -> (0,18) -> (20,18), 90 m / 12° -->
+  <polygon points="-57,-2 -38,18 -86,47 -75,71 -21,70" fill="#ffe27a" fill-opacity=".20" stroke="#c79a22" stroke-width="1" stroke-dasharray="3 2"/>
+  <polyline points="-38,18 0,18 20,18" fill="none" stroke="#c79a22" stroke-width="1.6" stroke-dasharray="1.5 1.5"/>
+  <g fill="#c79a22"><circle cx="-38" cy="18" r="2.2"/><circle cx="0" cy="18" r="2.4"/><circle cx="20" cy="18" r="2.2"/></g>
+  <rect x="-59.2" y="-4.2" width="4.4" height="4.4" fill="#f2b53a" stroke="#1b222c" stroke-width=".8"/>
+
+  <!-- Kule B: (70,10) -> (40,18) -> (40,3.5), 40 m / 11°; yalnız doğu mayın noktası ve siper girişi -->
+  <polygon points="70,10 40,18 63,36 57,26" fill="#ffb347" fill-opacity=".24" stroke="#b85c1c" stroke-width="1" stroke-dasharray="3 2"/>
+  <polygon points="70,10 40,3.5 51,29 73,41" fill="#ffb347" fill-opacity=".20" stroke="#b85c1c" stroke-width="1" stroke-dasharray="3 2"/>
+  <polyline points="40,18 40,3.5" fill="none" stroke="#b85c1c" stroke-width="1.6" stroke-dasharray="1.5 1.5"/>
+  <g fill="#b85c1c"><circle cx="40" cy="18" r="2.2"/><circle cx="40" cy="3.5" r="2.2"/></g>
+  <rect x="67.8" y="7.8" width="4.4" height="4.4" fill="#e8792b" stroke="#1b222c" stroke-width=".8"/>
 
   <!-- Yol ve kuzey sırtı -->
   <path d="M-42 190 V18 H85" fill="none" stroke="#4d5554" stroke-width="10" stroke-linejoin="round"/>
   <path d="M-42 190 V18 H85" fill="none" stroke="#8d9289" stroke-width="7" stroke-linejoin="round"/>
   <rect x="-35" y="24" width="83" height="44" fill="#667456" stroke="#334231" stroke-width="1"/>
 
-  <!-- Ana yaya rotası (teal): başlangıç -> gözlem -> mayın hattı -> siper -> tahliye -->
-  <path d="M-145 -70 L-95 -42 L-55 -24 L-47 6 L-28 8 L0 9 L20 9 L40 9 L40 3.5 L24 -1.5" fill="none" stroke="#227f93" stroke-width="3" stroke-dasharray="5 2"/>
+  <!-- Ana yaya rotası (teal): başlangıç -> gözlem -> mayın hattı (z=14.5) -> siper -> tahliye -->
+  <path d="M-145 -70 L-95 -42 L-55 -24 L-47 -6 L-28 9 L0 14.5 L20 14.5 L40 14.5 L40 3.5 L24 -1.5" fill="none" stroke="#227f93" stroke-width="3" stroke-dasharray="5 2"/>
   <path d="M24 -1.5 L61 -13 L82 -19 L85 -34 L101 -34 L124 -46" fill="none" stroke="#227f93" stroke-width="3" stroke-dasharray="5 2"/>
 
   <!-- Serbest tahliye: zorunlu ara geçiş yok; nöbetçiler temizlenince kuzeydoğu rotası da geçerli -->
@@ -26,28 +35,36 @@
   <g fill="#c14633" stroke="#551c1c" stroke-width=".6"><circle cx="0" cy="18" r="3"/><circle cx="20" cy="18" r="3"/><circle cx="40" cy="18" r="3"/></g>
   <!-- Gözlem ve patlatma siperi işaretleri -->
   <g fill="#f5cb53" stroke="#725323" stroke-width=".5"><circle cx="-47" cy="6" r="3"/><circle cx="24" cy="-1.5" r="3"/></g>
-  <!-- Mevcut askerler ve devriye döngüleri -->
-  <path d="M62 -8 L67 -12 L82 -11 L79 -4 Z" fill="none" stroke="#d57d39" stroke-width="1.2" stroke-dasharray="2 2"/>
-  <path d="M97 -21 L108 -19 L119 -37 L111 -31 Z" fill="none" stroke="#d57d39" stroke-width="1.2" stroke-dasharray="2 2"/>
-  <g fill="#d57d39"><circle cx="68" cy="-5" r="2"/><circle cx="78" cy="-10" r="2"/><circle cx="102" cy="-22" r="2"/><circle cx="114" cy="-33" r="2"/></g>
+  <!-- Gerçek algılı mevcut askerler ve devriye döngüleri -->
+  <path d="M84 -14 L87 -10" fill="none" stroke="#d57d39" stroke-width="2.6"/>
+  <path d="M80 -18 L80 -15" fill="none" stroke="#d57d39" stroke-width="2.6"/>
+  <path d="M98 -21 L106 -20" fill="none" stroke="#d57d39" stroke-width="2.6"/>
+  <path d="M109 -30 L119 -36" fill="none" stroke="#d57d39" stroke-width="2.6"/>
+  <g fill="#d57d39"><circle cx="84" cy="-14" r="2"/><circle cx="87" cy="-10" r="2"/><circle cx="80" cy="-18" r="2"/><circle cx="80" cy="-15" r="2"/><circle cx="102" cy="-22" r="2"/><circle cx="114" cy="-33" r="2"/></g>
 
   <!-- Konvoy geliş yönü -->
   <path d="M-35 16 L-28 18 M-45 68 L-42 52 M-42 125 V110" fill="none" stroke="#edebdc" stroke-width="2" marker-end="url(#arrow)"/>
   <defs><marker id="arrow" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0 L5 2.5 L0 5" fill="#edebdc"/></marker></defs>
 
   <g font-family="Arial,sans-serif" font-size="5" fill="#1c302d" font-weight="bold" paint-order="stroke" stroke="#d9ddc5" stroke-width="1">
-    <text x="-167" y="-78">BAŞLANGIÇ</text><text x="-104" y="-48">ARA NOKTA</text>
-    <text x="-77" y="1">GÖZLEM</text><text x="-32" y="75">GÖRÜŞ KESEN SIRT</text>
+    <text x="-167" y="-78">BAŞLANGIÇ</text><text x="-112" y="-48">ARA NOKTA</text>
+    <text x="-86" y="0">GÖZLEM</text><text x="-32" y="75">GÖRÜŞ KESEN SIRT</text>
     <text x="-6" y="11">1</text><text x="16" y="11">2</text><text x="36" y="11">3</text>
-    <text x="21" y="-6">PATLATMA SİPERİ</text><text x="18" y="33" fill="#7a5a10" stroke="#d9ddc5">KULE PROJEKTÖRÜ (-57,-2) · MAYIN HATTINI TARAR</text>
-    <text x="58" y="-7">KARŞI SALDIRI DEVRİYESİ</text>
-    <text x="86" y="-30">TAHLİYE NÖBETÇİSİ DEVRİYESİ</text><text x="118" y="-52">ÇIKIŞ</text>
+    <text x="13" y="-6">PATLATMA SİPERİ</text>
+    <text x="-100" y="80" fill="#7a5a10" stroke="#d9ddc5">KULE A (-57,-2) · 90 m / 12° · 4.5°/s · uç bekleme 2.0 s</text>
+    <text x="76" y="19" fill="#8a3f0c" stroke="#d9ddc5">KULE B</text>
+    <text x="76" y="25" fill="#8a3f0c" stroke="#d9ddc5">(70,10)</text>
+    <text x="76" y="31" fill="#8a3f0c" stroke="#d9ddc5">40 m / 11° · 8°/s</text>
+    <text x="76" y="37" fill="#8a3f0c" stroke="#d9ddc5">faz 8.7 s · uç 2.4 s</text>
+    <text x="76" y="-22">KARŞI SALDIRI DEVRİYELERİ</text>
+    <text x="86" y="-31">TAHLİYE NÖBETÇİLERİ</text><text x="118" y="-52">ÇIKIŞ</text>
     <text x="96" y="-9" fill="#9a4a12" stroke="#d9ddc5">SERBEST ROTA</text>
   </g>
   <g font-family="Arial,sans-serif" font-size="4.6" fill="#1c302d" font-weight="normal">
-    <text x="-176" y="186">Konvoy kuzeyden gelir (kuzey = Z+ , aşağı). Kırmızı: üç mayın noktası. Sarı: gözlem/patlatma siperi.</text>
-    <text x="-176" y="193">Projektör yalnız mayın hattını tarar; 1.4 s ışıkta kalmak alarmı açar. Siper, gözlem ve çıkış koni dışındadır.</text>
-    <text x="-176" y="200">Tahliyede zorunlu ara geçiş yoktur: nöbetçiler temizlendikten sonra kuzeydoğu rotası (turuncu kesik) da görevi bitirir.</text>
-    <text x="-176" y="207">Alarm: konvoy 1.45× hızlanır, görüş hattındaki araç ateş açar, mevcut iki karşı saldırı askeri uyanır; mayın aşaması atlanmaz.</text>
+    <text x="-176" y="184">Konvoy kuzeyden gelir (kuzey = Z+ , aşağı). Kırmızı: üç mayın noktası (0/20/40, 18). Sarı: gözlem/patlatma siperi. Turuncu kule: B.</text>
+    <text x="-176" y="191">A batı mayın hattını (-38,18 → 0,18 → 20,18), B yalnız doğu mayın noktası ile siper girişini (40,18 → 40,3.5) tarar. Işık=huzbe=havuz=algılama aynı yön/açı/menzil.</text>
+    <text x="-176" y="198">Ölçülen sıfır-ışık çıkış pencereleri (z=14.5 rota, gerçek girdi): 9.0–10.6 s, 31.2–32.8 s, 86.6–88.2 s, 108.8–110.4 s. Gözlem, siper ve tahliye hiç aydınlanmaz.</text>
+    <text x="-176" y="205">Işık altında kesintisiz ~1.4 s alarmı açar; kısa temas metre doldurur, siperde 0.45/s azalır. Alarmda yalnız gören kule son görülen noktaya ~4 s odaklanır, sonra sabit düzene döner.</text>
+    <text x="-176" y="212">Dört asker de gerçek algılamayla (40 m / 150° / 9 m yakınlık / LOS) baştan aktiftir; alarm konvoyu 1.45× hızlandırır, mayın aşaması atlanmaz, tahliye nöbetçileri ortak alarma katılmaz.</text>
   </g>
 </svg>

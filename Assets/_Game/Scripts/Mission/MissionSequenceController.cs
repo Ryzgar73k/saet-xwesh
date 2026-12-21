@@ -280,7 +280,10 @@ namespace MobileTacticalFPS.Mission
                 nearest = hit.distance;
                 first = hit.collider;
             }
-            return !first || first.transform.IsChildOf(target);
+            // Observation targets may sit on a child pivot (for example a tower
+            // searchlight on its tower), so hitting the target's own structure counts
+            // as clear sight while any other wall or prop still blocks it.
+            return !first || first.transform.IsChildOf(target) || target.IsChildOf(first.transform);
         }
     }
 }

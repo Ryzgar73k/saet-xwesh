@@ -214,20 +214,24 @@ namespace MobileTacticalFPS.Tests
             float baseSpeed = h1.BaseCruiseSpeed;
             Assert.AreEqual(4, Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length);
 
-            // The player opens fire on the convoy during mine preparation.
-            h1.TakeDamage(new DamageInfo
-            {
-                Amount = 1f,
-                Type = DamageType.Bullet,
-                HitPoint = h1.transform.position + Vector3.up,
-                Direction = Vector3.up,
-                Source = player.gameObject,
-                Victim = h1.gameObject
-            });
+            // The player opens fire on the convoy during mine preparation with the real
+            // AK-74 input path from a clear line of sight outside the road exposure zone.
+            PlaceOnGround(player, -48f, 40f);
             yield return null;
+            yield return EquipSlot(player, 3);
+            yield return null;
+            yield return FireAimAtWorld(player, camCtrl, h1.transform.position + Vector3.up * 1.0f);
+            float alarmWait = 0f;
+            while (!encounter.IsAlarmed && alarmWait < 1.5f)
+            {
+                alarmWait += Time.deltaTime;
+                yield return null;
+            }
             yield return null;
 
-            Assert.IsTrue(encounter.IsAlarmed, "Early attack must raise the alarm.");
+            Assert.IsTrue(encounter.IsAlarmed, "Real AK-74 fire on the convoy must raise the early alarm.");
+            Assert.AreEqual(h1.MaxHealth, h1.CurrentHealth, 0.01f,
+                "The AK round triggers the alarm without reducing the armoured Hummer's health.");
             Assert.AreEqual(3, seq.PhaseIndex, "Alarm must not skip the mine planting phase.");
             Assert.Greater(h1.AlarmSpeedMultiplier, 1.2f, "Alarmed convoy must measurably speed up.");
             Assert.Greater(h1.CurrentCruiseSpeed, baseSpeed * 1.2f, "Alarm must raise the convoy's cruise speed.");
@@ -242,8 +246,8 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(2, counter2.PatrolWaypointCount);
             EnemySoldierAI guard1 = GameObject.Find("ExtractionGuard_1")?.GetComponent<EnemySoldierAI>();
             Assert.IsNotNull(guard1);
-            Assert.IsTrue(guard1.enabled && guard1.IsPassivePatrol && !guard1.IsAlerted,
-                "Extraction sentries keep patrolling passively until their own phase or trespass.");
+            Assert.IsTrue(guard1.enabled && !guard1.IsAlerted,
+                "Extraction sentries stay at their post with real perception but never join the shared alarm.");
             Assert.AreEqual(4, Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length,
                 "Alarm must not spawn new soldiers.");
 
@@ -470,36 +474,219 @@ namespace MobileTacticalFPS.Tests
             CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
             ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
             ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
-            TowerSearchlight searchlight = Object.FindAnyObjectByType<TowerSearchlight>();
+            TowerSearchlight towerA = FindTower("Observation_RelayTower");
+            TowerSearchlight towerB = FindTower("KillZone_Watchtower");
             Assert.IsNotNull(seq);
             Assert.IsNotNull(player);
             Assert.IsNotNull(encounter);
             Assert.IsNotNull(h1);
-            Assert.IsNotNull(searchlight, "Level 01 must contain a functional tower searchlight.");
-            Assert.IsNotNull(searchlight.SpotLight);
-            Assert.AreEqual(LightType.Spot, searchlight.SpotLight.type);
+            Assert.IsNotNull(towerA, "Level 01 must contain tower A on the relay tower.");
+            Assert.IsNotNull(towerB, "Level 01 must contain tower B on the new kill-zone watchtower.");
+            Assert.AreEqual(2, Object.FindObjectsByType<TowerSearchlight>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length);
+            Assert.AreEqual(3, towerA.ScanTargetCount, "Tower A scans three editable targets.");
+            Assert.AreEqual(2, towerB.ScanTargetCount, "Tower B scans two editable targets.");
+            Assert.AreEqual(90f, towerA.SpotLight.range, 0.01f);
+            Assert.AreEqual(12f, towerA.SpotLight.spotAngle, 0.01f);
+            Assert.AreEqual(40f, towerB.SpotLight.range, 0.01f);
+            Assert.AreEqual(11f, towerB.SpotLight.spotAngle, 0.01f);
+            Assert.AreEqual(4.5f, towerA.TraverseSpeed, 0.01f);
+            Assert.AreEqual(8f, towerB.TraverseSpeed, 0.01f);
+            Assert.AreEqual(2.0f, towerA.EndDwellSeconds, 0.01f);
+            Assert.AreEqual(2.4f, towerB.EndDwellSeconds, 0.01f);
+            Assert.AreEqual(8.7f, towerB.StartPhaseSeconds, 0.01f);
+            foreach (TowerSearchlight tower in new[] { towerA, towerB })
+            {
+                Assert.IsNotNull(tower.SpotLight);
+                Assert.AreEqual(LightType.Spot, tower.SpotLight.type);
+                Assert.AreNotEqual(LightShadows.None, tower.SpotLight.shadows,
+                    "Each spot light must cast real shadows so its pool stops at walls and ridges.");
+                Assert.IsNotNull(tower.BeamRenderer, "Each tower needs a visible haze cone.");
+                Material beamMaterial = tower.BeamRenderer.sharedMaterial;
+                Assert.IsNotNull(beamMaterial);
+                Assert.AreEqual("MobileTacticalFPS/SearchlightBeam", beamMaterial.shader.name);
+                Mesh beam = tower.BeamRenderer.GetComponent<MeshFilter>().sharedMesh;
+                Assert.IsNotNull(beam);
+                Assert.AreEqual(tower.SpotLight.range, beam.bounds.max.z, 0.05f,
+                    "The visible cone and the spot light must share the same range.");
+                Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.Off, tower.BeamRenderer.shadowCastingMode);
+            }
 
             yield return AdvanceToPlanting(seq, player, camCtrl, h1);
             Assert.AreEqual(3, seq.PhaseIndex);
 
-            Quaternion rotationBefore = searchlight.transform.rotation;
+            Quaternion rotationA = towerA.transform.rotation;
+            Quaternion rotationB = towerB.transform.rotation;
             PlaceOnGround(player, CoverX, CoverZ);
-            yield return new WaitForSeconds(1.2f);
-            Assert.AreNotEqual(rotationBefore, searchlight.transform.rotation, "The tower searchlight must sweep.");
-            Assert.IsFalse(encounter.IsAlarmed, "The cover must stay outside the searchlight and convoy sight.");
+            yield return new WaitForSeconds(2.5f);
+            Assert.AreNotEqual(rotationA, towerA.transform.rotation, "Tower A must sweep between its scan targets.");
+            Assert.AreNotEqual(rotationB, towerB.transform.rotation, "Tower B must sweep between its scan targets.");
+            Assert.IsFalse(encounter.IsAlarmed, "The cover must stay outside both tower beams and convoy sight.");
             Assert.Less(encounter.Detection01, 0.01f);
 
-            // Standing on the open mine lane, the slow sweep must catch the player and
-            // raise the alarm after the tuned exposure time without skipping the mine phase.
+            // Standing on the open west mine lane (site 2 at z=16.5): only tower A can
+            // reach it (tower B has 40 m range). The sweep warns first, then raises the
+            // shared alarm without skipping the mine phase.
             PlaceOnGround(player, MineSiteX[1], 16.5f);
             float waited = 0f;
-            while (!encounter.IsAlarmed && waited < 12f)
+            bool warned = false;
+            // Next A pass over site 2 starts at 25.84 s from scene load; allow a whole
+            // schedule cycle so the test is independent of how long AdvanceToPlanting took.
+            while (!encounter.IsAlarmed && waited < 26f)
+            {
+                waited += Time.deltaTime;
+                float before = encounter.Detection01;
+                yield return null;
+                if (!encounter.IsAlarmed && encounter.Detection01 > 0.15f && before > 0.05f) warned = true;
+            }
+            Assert.IsTrue(encounter.IsAlarmed, "The sweeping searchlight must detect a player standing in the lit mine lane.");
+            Assert.IsTrue(warned, "Short exposure must raise the single suspicion meter before the alarm.");
+            Assert.AreEqual(3, seq.PhaseIndex, "Searchlight alarm must not skip the mine planting phase.");
+            Assert.IsTrue(towerA.IsFocusing, "The tower that saw the player focuses the last seen point.");
+            Assert.IsFalse(towerB.IsFocusing, "A tower without a line of sight must not join the focus.");
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_TowerSearchlight_ShortExposure_Warns_AlarmDwell_ThenCoverDecays()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            TowerSearchlight towerB = FindTower("KillZone_Watchtower");
+            Assert.IsNotNull(player);
+            Assert.IsNotNull(encounter);
+            Assert.IsNotNull(towerB);
+            IsolateSearchlightTest();
+
+            // Open ground inside tower B's range and cone.
+            PlaceOnGround(player, 40f, 3.5f);
+            yield return null;
+            Assert.IsFalse(encounter.IsAlarmed);
+            towerB.FocusOnLastSeen(player.transform.position, 8f);
+
+            float waited = 0f;
+            while (encounter.Detection01 < 0.2f && waited < 4f && !encounter.IsAlarmed)
             {
                 waited += Time.deltaTime;
                 yield return null;
             }
-            Assert.IsTrue(encounter.IsAlarmed, "The sweeping searchlight must detect a player standing in the lit mine lane.");
-            Assert.AreEqual(3, seq.PhaseIndex, "Searchlight alarm must not skip the mine planting phase.");
+            Assert.GreaterOrEqual(encounter.Detection01, 0.2f, "The focused beam must start filling the suspicion meter.");
+            Assert.IsFalse(encounter.IsAlarmed, "A short beam touch must warn instead of alarming instantly.");
+
+            float t1 = Time.time, d1 = encounter.Detection01;
+            yield return new WaitForSeconds(0.35f);
+            float t2 = Time.time, d2 = encounter.Detection01;
+            float fillRate = (d2 - d1) / Mathf.Max(0.01f, t2 - t1);
+            Assert.That(fillRate, Is.InRange(0.5f, 0.95f),
+                "Sustained exposure must fill the single meter at about 1/1.4 per second. rate=" + fillRate.ToString("F2"));
+            Assert.IsFalse(encounter.IsAlarmed);
+
+            // Step behind the shelter: the meter decays at 0.45/s and the alarm never opens.
+            PlaceOnGround(player, CoverX, CoverZ);
+            yield return null;
+            float dBefore = encounter.Detection01;
+            float tBefore = Time.time;
+            yield return new WaitForSeconds(0.5f);
+            float dAfter = encounter.Detection01;
+            float elapsed = Time.time - tBefore;
+            float decayRate = (dBefore - dAfter) / Mathf.Max(0.01f, elapsed);
+            Assert.That(decayRate, Is.InRange(0.30f, 0.60f),
+                "Cover must decay the suspicion meter at about 0.45/s. rate=" + decayRate.ToString("F2"));
+            Assert.IsFalse(encounter.IsAlarmed);
+            waited = 0f;
+            while (encounter.Detection01 > 0.01f && waited < 3f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+            Assert.Less(encounter.Detection01, 0.01f, "The meter must drain completely behind cover.");
+            Assert.IsFalse(encounter.IsAlarmed);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_TowerSearchlight_OccludedBehindWall_DoesNotLeakOrDetect()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            TowerSearchlight towerB = FindTower("KillZone_Watchtower");
+            Assert.IsNotNull(player);
+            Assert.IsNotNull(encounter);
+            Assert.IsNotNull(towerB);
+            IsolateSearchlightTest();
+
+            // South of the counterattack spawn screen, 27.7 m from tower B: well inside
+            // its range, but the 4 m wall blocks every body sample.
+            PlaceOnGround(player, 72f, -13f);
+            yield return null;
+            towerB.FocusOnLastSeen(player.transform.position, 8f);
+            yield return new WaitForSeconds(1.2f);
+            Vector3 toPlayer = (player.transform.position + Vector3.up * 0.9f - towerB.SpotLight.transform.position).normalized;
+            Assert.Less(Vector3.Angle(towerB.BeamDirection, toPlayer), 3f,
+                "The beam must actually point at the player behind the wall for this occlusion test.");
+            yield return new WaitForSeconds(1.4f);
+            Assert.Less(encounter.Detection01, 0.01f,
+                "A wall between the beam source and the player must block detection.");
+            Assert.IsFalse(encounter.IsAlarmed);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_TowerAlarm_FocusesOnlySeeingTower_ForAboutFourSeconds()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            TowerSearchlight towerA = FindTower("Observation_RelayTower");
+            TowerSearchlight towerB = FindTower("KillZone_Watchtower");
+            Assert.IsNotNull(towerA);
+            Assert.IsNotNull(towerB);
+            yield return AdvanceToPlanting(seq, player, camCtrl, h1);
+            Assert.AreEqual(3, seq.PhaseIndex);
+
+            // Site 1 is only inside tower A's 90 m pan; tower B is 70 m away.
+            PlaceOnGround(player, MineSiteX[0], 16.5f);
+            float waited = 0f;
+            while (!encounter.IsAlarmed && waited < 26f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+            Assert.IsTrue(encounter.IsAlarmed);
+            float alarmAt = Time.time;
+            Vector3 lastSeen = player.transform.position;
+            Assert.IsTrue(towerA.IsFocusing, "The seeing tower locks the last seen point.");
+            Assert.IsFalse(towerB.IsFocusing, "The non-seeing tower keeps its fixed sweep.");
+
+            // Move behind cover: the beam must stay on the last seen point, not follow.
+            PlaceOnGround(player, CoverX, CoverZ);
+            yield return null;
+            Vector3 expected = (lastSeen + Vector3.up * 0.9f - towerA.SpotLight.transform.position).normalized;
+            Vector3 toNewPlayer = (player.transform.position + Vector3.up * 0.9f - towerA.SpotLight.transform.position).normalized;
+            yield return new WaitForSeconds(0.6f);
+            Assert.Less(Vector3.Angle(towerA.BeamDirection, expected), 2.5f,
+                "The focused beam must hold the last seen point.");
+            Assert.Greater(Vector3.Angle(towerA.BeamDirection, toNewPlayer), 8f,
+                "After the alarm the beam must not follow the player through cover.");
+            Assert.IsTrue(towerA.IsFocusing);
+
+            waited = 0f;
+            while (towerA.IsFocusing && waited < 6f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+            float focusDuration = Time.time - alarmAt;
+            Assert.That(focusDuration, Is.InRange(3.4f, 4.8f),
+                "The last-seen focus should last about four seconds. duration=" + focusDuration.ToString("F2"));
+            Vector3 heldDirection = towerA.BeamDirection;
+            yield return new WaitForSeconds(1.2f);
+            Assert.Greater(Vector3.Angle(heldDirection, towerA.BeamDirection), 0.8f,
+                "After the focus expires the tower resumes its fixed schedule.");
         }
 
         [UnityTest]
@@ -527,29 +714,37 @@ namespace MobileTacticalFPS.Tests
             for (int i = 0; i < soldiers.Length; i++)
             {
                 Assert.IsNotNull(soldiers[i]);
-                Assert.IsTrue(soldiers[i].enabled, soldiers[i].name + " must be active to walk its patrol.");
-                Assert.IsTrue(soldiers[i].IsPassivePatrol, soldiers[i].name + " must be passive before alarm/phase.");
+                Assert.IsTrue(soldiers[i].enabled, soldiers[i].name + " must be active from the start with real perception.");
                 Assert.AreEqual(2, soldiers[i].PatrolWaypointCount);
                 before[i] = soldiers[i].transform.position;
             }
 
-            // Enough time for the NavMesh agents to leave their start point and walk the route.
+            // Track the furthest point each agent reaches during a 4 s window: the short
+            // counterattack_2 loop can legitimately be back on its start point at the
+            // sampling instant even though it walked the whole route.
+            float[] furthest = new float[soldiers.Length];
             float waited = 0f;
-            while (waited < 3.2f)
+            while (waited < 4f)
             {
                 waited += Time.deltaTime;
                 yield return null;
+                for (int i = 0; i < soldiers.Length; i++)
+                {
+                    float d = Vector3.Distance(before[i], soldiers[i].transform.position);
+                    if (d > furthest[i]) furthest[i] = d;
+                }
             }
 
             for (int i = 0; i < soldiers.Length; i++)
             {
-                Assert.Greater(Vector3.Distance(before[i], soldiers[i].transform.position), 0.6f,
+                Assert.Greater(furthest[i], 0.6f,
                     soldiers[i].name + " must actually walk its patrol during the mine phase. from=" + before[i] +
-                    " to=" + soldiers[i].transform.position + " enabled=" + soldiers[i].enabled +
-                    " passive=" + soldiers[i].IsPassivePatrol);
-                Assert.IsFalse(soldiers[i].IsAlerted, soldiers[i].name + " must stay passive while patrolling.");
+                    " furthest=" + furthest[i].ToString("F2") + " to=" + soldiers[i].transform.position +
+                    " enabled=" + soldiers[i].enabled);
+                Assert.IsFalse(soldiers[i].IsAlerted,
+                    soldiers[i].name + " must not be alerted while the player stays out of its real sight.");
             }
-            Assert.IsFalse(encounter.IsAlarmed, "Passive patrol alone must not raise the common alarm.");
+            Assert.IsFalse(encounter.IsAlarmed, "Distant patrols alone must not raise the common alarm.");
             Assert.Less(encounter.Detection01, 0.01f);
         }
 
@@ -572,12 +767,15 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(3, seq.PhaseIndex);
             Assert.IsFalse(encounter.IsAlarmed);
 
-            // The convoy is still far north and the tower beam sweeps the mine lane.
-            // Standing south of the east bunker can only be noticed by a resident soldier.
-            PlaceOnGround(player, 48f, -6f);
+            // The convoy is still far north behind the ridge and both tower ranges end
+            // before this open patch south-west of the counterattack pair. At (54,-20)
+            // both counterattack guards pass within 27-35 m with a clear line of sight
+            // (30.6 m to the nearest point): real perception must see the player at 30 m,
+            // not blind-patrol.
+            PlaceOnGround(player, 54f, -20f);
             yield return null;
             float waited = 0f;
-            while (!encounter.IsAlarmed && waited < 12f)
+            while (!encounter.IsAlarmed && waited < 14f)
             {
                 waited += Time.deltaTime;
                 yield return null;
@@ -585,20 +783,102 @@ namespace MobileTacticalFPS.Tests
 
             EnemySoldierAI counter1 = GameObject.Find("Counterattack_1")?.GetComponent<EnemySoldierAI>();
             EnemySoldierAI counter2 = GameObject.Find("Counterattack_2")?.GetComponent<EnemySoldierAI>();
+            EnemySoldierAI extraction1 = GameObject.Find("ExtractionGuard_1")?.GetComponent<EnemySoldierAI>();
             Assert.IsNotNull(counter1);
             Assert.IsNotNull(counter2);
+            Assert.IsNotNull(extraction1);
+            float nearestFlat = Mathf.Min(
+                MissionSequenceController.FlatDistance(player.transform.position, counter1.transform.position),
+                MissionSequenceController.FlatDistance(player.transform.position, counter2.transform.position));
             string diag = " player=" + player.transform.position + " c1=" + counter1.transform.position +
-                " c1passive=" + counter1.IsPassivePatrol + " c1alert=" + counter1.IsAlerted +
-                " c1los=" + counter1.HasLineOfSight + " c2=" + counter2.transform.position +
-                " c2passive=" + counter2.IsPassivePatrol + " c2alert=" + counter2.IsAlerted +
+                " c1alert=" + counter1.IsAlerted + " c1los=" + counter1.HasLineOfSight +
+                " c2=" + counter2.transform.position + " c2alert=" + counter2.IsAlerted +
+                " c2los=" + counter2.HasLineOfSight + " nearest=" + nearestFlat.ToString("F1") +
                 " det=" + encounter.Detection01 + " phase=" + seq.PhaseIndex + " waited=" + waited.ToString("F1");
             Assert.IsTrue(encounter.IsAlarmed,
-                "A resident soldier seeing the player must open the shared alarm." + diag);
+                "A resident soldier seeing the player at about 30 m must open the shared alarm." + diag);
+            Assert.That(nearestFlat, Is.InRange(26f, 36f), diag);
             Assert.AreEqual(3, seq.PhaseIndex, "Soldier sight alarm must not skip the mine planting phase.");
             Assert.Greater(h1.AlarmSpeedMultiplier, 1.2f, "Shared alarm must also speed up the convoy.");
             Assert.IsTrue(encounter.HasAlarmedSoldiers);
-            Assert.IsTrue(counter1.IsAlerted && !counter1.IsPassivePatrol, diag);
-            Assert.IsTrue(counter2.IsAlerted && !counter2.IsPassivePatrol, diag);
+            Assert.IsTrue(counter1.IsAlerted, diag);
+            Assert.IsTrue(counter2.IsAlerted, diag);
+            Assert.IsFalse(extraction1.IsAlerted,
+                "The alarm command must not propagate locally from the counterattack group to the extraction sentries.");
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_TowerSchedules_RealInputThreeMines_NoAlarm_AndMeasuredWindow()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            MinePlantingController mineCtrl = Object.FindAnyObjectByType<MinePlantingController>();
+            WeaponSwitcher switcher = Object.FindAnyObjectByType<WeaponSwitcher>();
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            TowerSearchlight towerA = FindTower("Observation_RelayTower");
+            TowerSearchlight towerB = FindTower("KillZone_Watchtower");
+            Assert.IsNotNull(seq);
+            Assert.IsNotNull(player);
+            Assert.IsNotNull(encounter);
+            Assert.IsNotNull(mineCtrl);
+            Assert.IsNotNull(switcher);
+            Assert.IsNotNull(towerA);
+            Assert.IsNotNull(towerB);
+            Assert.AreEqual(0, Mathf.FloorToInt(towerA.StartPhaseSeconds * 10f + 0.5f));
+
+            yield return AdvanceToPlanting(seq, player, camCtrl, h1);
+            Assert.AreEqual(3, seq.PhaseIndex);
+            Assert.IsFalse(encounter.IsAlarmed);
+            Assert.Less(Mathf.Abs(towerA.MotionTime - (towerB.MotionTime - towerB.StartPhaseSeconds)), 0.2f,
+                "Both towers share the scene clock; B's motion time includes its 8.7 s pre-roll.");
+
+            // Zero-light departure windows measured by the geometric simulator for the
+            // z=14.5 mine route (plant stops at 1.5 m reach, pause 0.15 s):
+            // 9.00-10.60, 31.20-32.80, 86.60-88.20, 108.80-110.40 seconds. Wait at the
+            // lookout (never lit) for the middle of the first upcoming window, then walk
+            // with real input; the midpoint leaves margin for frame timing and real
+            // acceleration/deceleration against the simulated pause.
+            float[] safeStarts = { 9.9f, 32.0f, 87.4f, 109.6f };
+            float current = towerA.MotionTime;
+            float targetDeparture = -1f;
+            foreach (float candidate in safeStarts)
+                if (candidate > current + 0.4f) { targetDeparture = candidate; break; }
+            Assert.Greater(targetDeparture, 0f, "No upcoming safe window in the measured schedule.");
+            float waitStarted = Time.realtimeSinceStartup;
+            while (towerA.MotionTime < targetDeparture && Time.realtimeSinceStartup - waitStarted < 60f)
+                yield return null;
+            Assert.GreaterOrEqual(towerA.MotionTime, targetDeparture, "Waiting at the lookout for the safe window timed out.");
+
+            RouteMeasure measure = new RouteMeasure();
+            yield return WalkMineRouteMeasured(player, camCtrl, mineCtrl, switcher,
+                MineRoute14, MineReaches, 30f, encounter, measure);
+
+            Debug.Log("[Level01Measure] depart=" + measure.DepartedAt.ToString("F2") + " alarm=" +
+                measure.AlarmElapsed.ToString("F2") + " firstDetect=" + measure.FirstDetectElapsed.ToString("F2") +
+                " dur=" + measure.Duration.ToString("F2") + " maxDet=" + measure.MaxDetection.ToString("F3") +
+                " reason=" + measure.AlarmReason + " events=" + string.Join(" | ", measure.Events.ToArray()));
+            Assert.IsFalse(measure.TimedOut, "The real-input mine route timed out.");
+            Assert.AreEqual(0, mineCtrl.RemainingMines, "Real fire input must plant all three mines.");
+            Assert.AreEqual(3, mineCtrl.PlantedMineCount);
+            Assert.IsFalse(encounter.IsAlarmed, "The timed zero-light window must complete without any alarm.");
+            Assert.Less(measure.MaxDetection, 0.05f,
+                "A zero-light window must keep the suspicion meter at zero. max=" + measure.MaxDetection.ToString("F3") +
+                " departedAt=" + measure.DepartedAt.ToString("F2") + " finishedAt=" + measure.FinishedAt.ToString("F2"));
+            Assert.That(measure.Duration, Is.InRange(15f, 21f),
+                "Measured real-input route duration must match the simulated ~17.8 s window budget. duration=" +
+                measure.Duration.ToString("F2"));
+            Assert.IsTrue(measure.FinishedAt - measure.DepartedAt < 20f,
+                "The route must finish well inside the single deterministic sweep pattern.");
+            yield return WaitForPhase(seq, 5, 2f);
+            Assert.AreEqual(5, seq.PhaseIndex, "Walking to the detonation cover must unlock the ambush without alarm.");
+            Debug.Log("[Level01Measure] Tower route: departedAt=" + measure.DepartedAt.ToString("F2") +
+                "s finishedAt=" + measure.FinishedAt.ToString("F2") + "s duration=" + measure.Duration.ToString("F2") +
+                "s maxDetection=" + measure.MaxDetection.ToString("F3") + " towers=" +
+                towerA.MotionTime.ToString("F2") + "/" + towerB.MotionTime.ToString("F2"));
         }
 
         private static IEnumerator WalkRealRoute(PlayerMotor player, CameraModeController cam,
@@ -726,6 +1006,82 @@ namespace MobileTacticalFPS.Tests
         private const float ExtractionX = 124f;
         private const float ExtractionZ = -46f;
         private static readonly float[] MineSiteX = { 0f, 20f, 40f };
+        private static readonly Vector3[] MineRoute14 =
+        {
+            new Vector3(-26f, 0f, 9f),
+            new Vector3(0f, 0f, 14.5f),
+            new Vector3(20f, 0f, 14.5f),
+            new Vector3(40f, 0f, 14.5f),
+            new Vector3(40f, 0f, 3.5f),
+            new Vector3(24f, 0f, -1.5f)
+        };
+        private static readonly float[] MineReaches = { 1.8f, 1.5f, 1.5f, 1.5f, 1.8f, 2.0f };
+
+        private sealed class RouteMeasure
+        {
+            public float DepartedAt;
+            public float FinishedAt;
+            public float Duration;
+            public float MaxDetection;
+            public float FirstDetectElapsed = -1f;
+            public float AlarmElapsed = -1f;
+            public string AlarmReason = string.Empty;
+            public bool TimedOut;
+            public readonly System.Collections.Generic.List<string> Events = new System.Collections.Generic.List<string>();
+        }
+
+        private static TowerSearchlight FindTower(string towerRootName)
+        {
+            foreach (TowerSearchlight tower in Object.FindObjectsByType<TowerSearchlight>(
+                         FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (tower && tower.transform.parent && tower.transform.parent.name == towerRootName)
+                    return tower;
+            }
+            return null;
+        }
+
+        // Tower-only geometry tests disable the living soldiers so only the beam can
+        // fill the meter. The scene is reloaded for every test.
+        private static void IsolateSearchlightTest()
+        {
+            foreach (EnemySoldierAI soldier in Object.FindObjectsByType<EnemySoldierAI>(
+                         FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                if (soldier) soldier.enabled = false;
+        }
+
+        private static IEnumerator EquipSlot(PlayerMotor player, int slot)
+        {
+            WeaponSwitcher switcher = player.GetComponent<WeaponSwitcher>();
+            Assert.IsNotNull(switcher);
+            if (!switcher.CurrentWeapon || switcher.CurrentWeapon.SlotNumber != slot)
+            {
+                Assert.IsTrue(switcher.EquipBySlot(slot), "Weapon slot " + slot + " must be selectable.");
+                float elapsed = 0f;
+                while ((switcher.IsSwitching || !switcher.CurrentWeapon || switcher.CurrentWeapon.SlotNumber != slot) &&
+                       elapsed < 2f)
+                {
+                    elapsed += Time.deltaTime;
+                    yield return null;
+                }
+            }
+            yield return null;
+        }
+
+        private static IEnumerator FireAimAtWorld(PlayerMotor player, CameraModeController cam, Vector3 point)
+        {
+            Camera active = cam.ActiveCamera;
+            Assert.IsNotNull(active);
+            Vector3 aim = point - active.transform.position;
+            float flat = new Vector2(aim.x, aim.z).magnitude;
+            cam.SetRotation(Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg,
+                -Mathf.Atan2(aim.y, Mathf.Max(0.001f, flat)) * Mathf.Rad2Deg);
+            yield return null;
+            WeaponController weapon = player.GetComponent<WeaponController>();
+            Assert.IsNotNull(weapon);
+            Assert.IsTrue(weapon.TryFirePublic(), "The real weapon input must fire.");
+            yield return null;
+        }
 
         private static IEnumerator LoadLevel01()
         {
@@ -777,9 +1133,12 @@ namespace MobileTacticalFPS.Tests
             while (seq.PhaseIndex == 2 && elapsed < 12f)
             {
                 Camera active = cam.ActiveCamera;
-                if (active && observed)
+                Transform focus = seq.CurrentPhase != null && seq.CurrentPhase.observationTarget
+                    ? seq.CurrentPhase.observationTarget
+                    : (observed ? observed.transform : null);
+                if (active && focus)
                 {
-                    Vector3 to = observed.transform.position + Vector3.up * 1.4f - active.transform.position;
+                    Vector3 to = focus.position + Vector3.up * 1.4f - active.transform.position;
                     float flat = new Vector2(to.x, to.z).magnitude;
                     cam.SetRotation(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg,
                         -Mathf.Atan2(to.y, Mathf.Max(0.001f, flat)) * Mathf.Rad2Deg);
@@ -794,27 +1153,29 @@ namespace MobileTacticalFPS.Tests
         private static IEnumerator WalkMineRouteUnderAlarm(PlayerMotor player, CameraModeController cam,
             MinePlantingController mines, WeaponSwitcher switcher)
         {
+            yield return WalkMineRouteMeasured(player, cam, mines, switcher,
+                MineRoute14, MineReaches, 55f, null, new RouteMeasure());
+        }
+
+        private static IEnumerator WalkMineRouteMeasured(PlayerMotor player, CameraModeController cam,
+            MinePlantingController mines, WeaponSwitcher switcher, Vector3[] route, float[] reaches,
+            float timeoutSeconds, ConvoyEncounterController encounter, RouteMeasure measure)
+        {
             if (switcher && !mines.IsMineEquipped) switcher.EquipBySlot(1);
             yield return null;
-            Vector3[] route =
-            {
-                new Vector3(-26f, 0f, 9f),
-                new Vector3(MineSiteX[0], 0f, 16.5f),
-                new Vector3(MineSiteX[1], 0f, 16.5f),
-                new Vector3(MineSiteX[2], 0f, 16.5f),
-                new Vector3(40f, 0f, 3.5f),
-                new Vector3(CoverX, 0f, CoverZ)
-            };
             int point = 0;
             float started = Time.realtimeSinceStartup;
+            measure.DepartedAt = Time.time;
+            measure.MaxDetection = 0f;
             DesktopInputSource.AutomationBypassFocus = true;
             try
             {
-                while (point < route.Length && Time.realtimeSinceStartup - started < 55f)
+                while (point < route.Length && Time.realtimeSinceStartup - started < timeoutSeconds)
                 {
                     Vector3 delta = route[point] - player.transform.position;
                     delta.y = 0f;
-                    if (delta.magnitude < 2.3f)
+                    float reach = reaches[Mathf.Min(point, reaches.Length - 1)];
+                    if (delta.magnitude < reach)
                     {
                         if (point >= 1 && point <= 3)
                         {
@@ -831,6 +1192,8 @@ namespace MobileTacticalFPS.Tests
                             }
                         }
                         point++;
+                        measure.Events.Add("wp" + point + "@" + (Time.realtimeSinceStartup - started).ToString("F2") +
+                            " pos=" + player.transform.position.ToString("F1"));
                         continue;
                     }
                     cam.SetRotation(Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg, 0f);
@@ -839,6 +1202,25 @@ namespace MobileTacticalFPS.Tests
                         enabled = true, move = new Vector2(0f, 1f), sprint = true
                     };
                     yield return null;
+                    if (encounter)
+                    {
+                        float d = encounter.Detection01;
+                        if (d > measure.MaxDetection) measure.MaxDetection = d;
+                        if (d > 0.01f && measure.FirstDetectElapsed < 0f)
+                        {
+                            measure.FirstDetectElapsed = Time.realtimeSinceStartup - started;
+                            measure.Events.Add("firstDetect@" + measure.FirstDetectElapsed.ToString("F2") +
+                                " wp=" + point + " pos=" + player.transform.position.ToString("F1"));
+                        }
+                        if (encounter.IsAlarmed && measure.AlarmElapsed < 0f)
+                        {
+                            measure.AlarmElapsed = Time.realtimeSinceStartup - started;
+                            measure.AlarmReason = encounter.LastAlarmReason;
+                            measure.Events.Add("ALARM@" + measure.AlarmElapsed.ToString("F2") +
+                                " wp=" + point + " pos=" + player.transform.position.ToString("F1") +
+                                " reason=" + measure.AlarmReason);
+                        }
+                    }
                 }
             }
             finally
@@ -846,6 +1228,9 @@ namespace MobileTacticalFPS.Tests
                 DesktopInputSource.Automation = default;
                 DesktopInputSource.AutomationBypassFocus = false;
             }
+            measure.TimedOut = point < route.Length;
+            measure.FinishedAt = Time.time;
+            measure.Duration = Time.realtimeSinceStartup - started;
         }
 
         private static IEnumerator PlantAllSites(PlayerMotor player, MinePlantingController mines, WeaponSwitcher switcher)

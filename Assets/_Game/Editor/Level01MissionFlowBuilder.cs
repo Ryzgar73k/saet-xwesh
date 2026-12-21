@@ -76,6 +76,18 @@ namespace MobileTacticalFPS.Editor
             if (vehicles.Length != 3)
                 throw new InvalidOperationException("Level 01 requires exactly three convoy vehicles.");
             ConvoyVehicle observedVehicle = Array.Find(vehicles, v => v.name == "Convoy_Hummer_01") ?? vehicles[0];
+            Transform relayTowerLight = null;
+            foreach (TowerSearchlight searchlight in UnityEngine.Object.FindObjectsByType<TowerSearchlight>(
+                         FindObjectsSortMode.None))
+            {
+                if (searchlight && searchlight.transform.parent &&
+                    searchlight.transform.parent.name == "Observation_RelayTower")
+                {
+                    relayTowerLight = searchlight.transform;
+                    break;
+                }
+            }
+            if (!relayTowerLight) relayTowerLight = observedVehicle.transform;
 
             Material markerMaterial = AssetDatabase.LoadAssetAtPath<Material>(MarkerMaterialPath);
             if (!markerMaterial)
@@ -205,11 +217,11 @@ namespace MobileTacticalFPS.Editor
                     radioSubtitle = "Komuta: Gözlem siperine ulaştın. Konvoyu gözle ve mayın hattını hazırla."
                 },
                 new MissionPhase {
-                    kind = MissionPhaseKind.Observe, objective = "KONVOYU GÖZLE VE GÜZERGÂHINI ÖĞREN",
-                    location = lookout, observationTarget = observedVehicle.transform,
+                    kind = MissionPhaseKind.Observe, objective = "KULELERİN TARAMA DÜZENİNİ GÖZLE",
+                    location = lookout, observationTarget = relayTowerLight,
                     radius = 3f, cameraFocusSeconds = 2.2f, holdSeconds = 2.5f,
                     radioClip = Voice("level01_observe.wav"),
-                    radioSubtitle = "Komuta: Konvoyu gözle. Batı virajını ve düz mayın hattını izle. Üç aracı tek vuruşta durduracağız."
+                    radioSubtitle = "Komuta: İki kule mayın hattını sırayla tarıyor. Batı kulesi yavaş, doğu kulesi hızlı; ışıkların boşluklarını izle ve üç mayını ona göre yerleştir."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.PlantMines, objective = "ÜÇ AYRI NOKTAYA MAYIN YERLEŞTİR",

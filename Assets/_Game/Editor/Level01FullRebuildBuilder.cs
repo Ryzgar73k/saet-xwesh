@@ -313,9 +313,23 @@ namespace MobileTacticalFPS.Editor
             const string nature = "Assets/Polytope Studio/Lowpoly_Environments/Prefabs/";
             Place(parent, "Insertion_FieldTent", military + "Buildings/Tent_002.prefab", -161f, -82f, -30f, true);
             Place(parent, "Insertion_SupplyCrate", military + "Decorations/Box_003.prefab", -156f, -77f, 12f, true);
-            GameObject tower = Place(parent, "Observation_RelayTower",
+            // Tower A: west mine lane and the staging approach from the relay tower.
+            GameObject towerA = Place(parent, "Observation_RelayTower",
                 military + "Buildings/Tower_003.prefab", -57f, -2f, 25f, true);
-            BuildTowerSearchlight(tower.transform);
+            BuildTowerSearchlight(towerA.transform, parent, "A", 90f, 12f, 5f, 95f,
+                4.5f, 2.0f, 0f, new[]
+                {
+                    new Vector2(-38f, 18f), new Vector2(0f, 18f), new Vector2(20f, 18f)
+                });
+            // Tower B: east mine site and the cover entry; its short range keeps the
+            // rest of the lane, cover and extraction outside its pan.
+            GameObject towerB = Place(parent, "KillZone_Watchtower",
+                military + "Buildings/Tower_003.prefab", 70f, 10f, -30f, true);
+            BuildTowerSearchlight(towerB.transform, parent, "B", 40f, 11f, 4.5f, 70f,
+                8f, 2.4f, 8.7f, new[]
+                {
+                    new Vector2(40f, 18f), new Vector2(40f, 3.5f)
+                });
             Place(parent, "Extraction_FieldTent", military + "Buildings/Tent_010.prefab", 109f, -57f, -20f, true);
             Place(parent, "Extraction_RadioStation", military + "Buildings/Radiostation_001.prefab", 135f, -54f, -20f, true);
             Place(parent, "East_Generator", military + "Vehicles/Generator_004.prefab", 82f, -8f, 45f, true);
@@ -417,28 +431,166 @@ namespace MobileTacticalFPS.Editor
             RenderSettings.ambientLight = new Color(0.22f, 0.27f, 0.38f);
         }
 
-        private static void BuildTowerSearchlight(Transform tower)
+        private static void BuildTowerSearchlight(Transform tower, Transform parent, string key,
+            float range, float spotAngle, float innerAngle, float intensity,
+            float traverseSpeed, float endDwell, float startPhase, Vector2[] scanXZ)
         {
-            GameObject pivot = new GameObject("Tower_SearchlightPivot");
+            GameObject pivot = new GameObject("Tower_SearchlightPivot_" + key);
             pivot.transform.SetParent(tower, false);
             pivot.transform.position = tower.position + Vector3.up * 12.4f;
-            GameObject lightObject = new GameObject("Tower_Searchlight", typeof(Light));
+            pivot.transform.rotation = Quaternion.identity;
+
+            GameObject lightObject = new GameObject("Tower_Searchlight_" + key, typeof(Light));
             lightObject.transform.SetParent(pivot.transform, false);
+            lightObject.transform.localPosition = Vector3.zero;
+            lightObject.transform.localRotation = Quaternion.identity;
             Light spot = lightObject.GetComponent<Light>();
             spot.type = LightType.Spot;
-            spot.range = 110f;
-            spot.spotAngle = 11f;
-            spot.innerSpotAngle = 6f;
-            spot.intensity = 70f;
+            spot.range = range;
+            spot.spotAngle = spotAngle;
+            spot.innerSpotAngle = innerAngle;
+            spot.intensity = intensity;
             spot.color = new Color(1f, 0.92f, 0.74f);
-            spot.shadows = LightShadows.None;
+            spot.shadows = LightShadows.Hard;
             spot.renderMode = LightRenderMode.Auto;
+            spot.shadowStrength = 0.92f;
+            spot.shadowBias = 0.06f;
+            spot.shadowNormalBias = 0.35f;
+            spot.shadowNearPlane = 0.6f;
+
+            // Scan targets live in the scene so designers can move them in the Inspector.
+            GameObject targetRoot = new GameObject("SearchlightScanTargets_" + key);
+            targetRoot.transform.SetParent(parent, false);
+            Transform[] targets = new Transform[scanXZ.Length];
+            for (int i = 0; i < scanXZ.Length; i++)
+            {
+                GameObject target = new GameObject("Scan_" + key + "_" + (i + 1));
+                target.transform.SetParent(targetRoot.transform, false);
+                target.transform.position = OnGround(new Vector3(scanXZ[i].x, 0f, scanXZ[i].y), 0.1f);
+                targets[i] = target.transform;
+            }
+
+            // Visible haze cone: same origin, forward, angle and range as the real spot.
+            Material beamMaterial = SearchlightBeamMaterial();
+            GameObject beam = new GameObject("Tower_SearchlightBeam_" + key, typeof(MeshFilter), typeof(MeshRenderer));
+            beam.transform.SetParent(spot.transform, false);
+            beam.transform.localPosition = Vector3.zero;
+            beam.transform.localRotation = Quaternion.identity;
+            beam.transform.localScale = Vector3.one;
+            beam.GetComponent<MeshFilter>().sharedMesh = BuildSearchlightBeamMesh(key, range, spotAngle);
+            MeshRenderer beamRenderer = beam.GetComponent<MeshRenderer>();
+            beamRenderer.sharedMaterial = beamMaterial;
+            beamRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            beamRenderer.receiveShadows = false;
+            beamRenderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            beamRenderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+
+            // Readable emitter at the tower top.
+            GameObject lens = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            UnityEngine.Object.DestroyImmediate(lens.GetComponent<Collider>());
+            lens.name = "Tower_SearchlightLens_" + key;
+            lens.transform.SetParent(spot.transform, false);
+            lens.transform.localPosition = new Vector3(0f, 0f, 0.45f);
+            lens.transform.localScale = Vector3.one * 0.72f;
+            MeshRenderer lensRenderer = lens.GetComponent<MeshRenderer>();
+            lensRenderer.sharedMaterial = SearchlightLensMaterial();
+            lensRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lensRenderer.receiveShadows = false;
+
             TowerSearchlight sweep = pivot.AddComponent<TowerSearchlight>();
-            // Slow sweep over the mine lane between the shelter and the road. The
-            // lookout, the shelter and the extraction side stay outside the pan.
-            sweep.Configure(spot, 70f, 16f, 32f, 11f);
+            sweep.Configure(spot, targets, traverseSpeed, endDwell, startPhase, beamRenderer);
             EditorUtility.SetDirty(pivot);
             EditorUtility.SetDirty(lightObject);
+            EditorUtility.SetDirty(beam);
+            EditorUtility.SetDirty(targetRoot);
+        }
+
+        private static Material SearchlightBeamMaterial()
+        {
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            string path = MaterialFolder + "/L01_SearchlightBeam.mat";
+            Shader shader = Shader.Find("MobileTacticalFPS/SearchlightBeam");
+            if (!shader) throw new InvalidOperationException("SearchlightBeam shader is missing.");
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material)
+            {
+                material = new Material(shader) { name = "L01_SearchlightBeam" };
+                AssetDatabase.CreateAsset(material, path);
+            }
+            else if (material.shader != shader)
+            {
+                material.shader = shader;
+            }
+            material.SetColor("_Color", new Color(1f, 0.90f, 0.68f, 0.33f));
+            material.SetFloat("_Intensity", 1.25f);
+            material.SetFloat("_EdgeSoftness", 1.6f);
+            material.SetFloat("_DepthFade", 0.9f);
+            material.SetFloat("_NearFade", 0.03f);
+            material.SetFloat("_FarFade", 0.22f);
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        private static Material SearchlightLensMaterial()
+        {
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            string path = MaterialFolder + "/L01_SearchlightLens.mat";
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (!shader) throw new InvalidOperationException("URP/Unlit shader is missing.");
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material)
+            {
+                material = new Material(shader) { name = "L01_SearchlightLens" };
+                AssetDatabase.CreateAsset(material, path);
+            }
+            material.SetColor("_BaseColor", new Color(1f, 0.88f, 0.62f, 1f));
+            EditorUtility.SetDirty(material);
+            return material;
+        }
+
+        private static Mesh BuildSearchlightBeamMesh(string key, float range, float spotAngle)
+        {
+            const int sides = 24;
+            const int rings = 8;
+            float startZ = 0.35f;
+            float startRadius = Mathf.Tan(spotAngle * 0.5f * Mathf.Deg2Rad) * startZ;
+            Mesh mesh = new Mesh { name = "L01_SearchlightBeam_" + key };
+            Vector3[] vertices = new Vector3[(rings + 1) * (sides + 1)];
+            Vector2[] uvs = new Vector2[vertices.Length];
+            int[] triangles = new int[rings * sides * 6];
+            int vi = 0;
+            for (int ring = 0; ring <= rings; ring++)
+            {
+                float t = ring / (float)rings;
+                float z = Mathf.Lerp(startZ, range, t);
+                float radius = Mathf.Lerp(startRadius, Mathf.Tan(spotAngle * 0.5f * Mathf.Deg2Rad) * range, t);
+                for (int side = 0; side <= sides; side++)
+                {
+                    float a = side / (float)sides * Mathf.PI * 2f;
+                    vertices[vi] = new Vector3(Mathf.Cos(a) * radius, Mathf.Sin(a) * radius, z);
+                    uvs[vi] = new Vector2(side / (float)sides, t);
+                    vi++;
+                }
+            }
+            int ti = 0;
+            for (int ring = 0; ring < rings; ring++)
+                for (int side = 0; side < sides; side++)
+                {
+                    int a = ring * (sides + 1) + side;
+                    int b = a + 1;
+                    int c = a + sides + 1;
+                    int d = c + 1;
+                    triangles[ti++] = a; triangles[ti++] = c; triangles[ti++] = b;
+                    triangles[ti++] = b; triangles[ti++] = c; triangles[ti++] = d;
+                }
+            mesh.vertices = vertices;
+            mesh.uv = uvs;
+            mesh.triangles = triangles;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return SaveMesh(mesh, mesh.name);
         }
 
         private static Transform Waypoint(Transform parent, string name, float x, float z)
@@ -629,13 +781,14 @@ namespace MobileTacticalFPS.Editor
             if (!prefab) throw new InvalidOperationException("Enemy soldier prefab missing.");
             GameObject root = new GameObject("L01_Infantry");
             SceneManager.MoveGameObjectToScene(root, scene);
-            // They emerge from behind the eastern bunker, giving the player time to read
-            // the new threat and change weapons before either soldier has a clear shot.
-            Vector3[] positions = { new Vector3(68f, 0f, -5f), new Vector3(78f, 0f, -10f) };
+            // They guard the eastern exit from the start with real perception. Both loops
+            // stay outside tower B, the convoy and the phase 0-5 route; they only overlook
+            // the extraction footpath once the player pushes east.
+            Vector3[] positions = { new Vector3(84f, 0f, -14f), new Vector3(80f, 0f, -18f) };
             Vector2[][] patrols =
             {
-                new[] { new Vector2(63f, -8f), new Vector2(66f, -11f) },
-                new[] { new Vector2(80f, -13f), new Vector2(83f, -9f) }
+                new[] { new Vector2(84f, -14f), new Vector2(87f, -10f) },
+                new[] { new Vector2(80f, -18f), new Vector2(80f, -15f) }
             };
             for (int i = 0; i < positions.Length; i++)
             {
@@ -673,7 +826,8 @@ namespace MobileTacticalFPS.Editor
                     Waypoint(root.transform, soldier.name + "_PatrolB", patrols[i][1].x, patrols[i][1].y));
             }
             DormantEnemyGroup extractionGroup = root.AddComponent<DormantEnemyGroup>();
-            // Extraction sentries stay at their post; only their own phase or trespass wakes them.
+            // Extraction sentries keep their own posts and never join the shared alarm;
+            // they always use real perception but are only mission targets in their phase.
             extractionGroup.ConfigureAlarmResponse(false);
             return root;
         }

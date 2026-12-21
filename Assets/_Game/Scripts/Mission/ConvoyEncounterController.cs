@@ -43,6 +43,7 @@ namespace MobileTacticalFPS.Mission
         private PlayerHudController _hud;
         private TowerSearchlight[] _searchlights;
         private readonly List<LineRenderer> _arcs = new List<LineRenderer>();
+        private readonly List<TowerSearchlight> _seeingTowers = new List<TowerSearchlight>();
         private Material _arcMaterial;
         private float _exposure;
         private float _nextShotAt;
@@ -53,12 +54,11 @@ namespace MobileTacticalFPS.Mission
         private bool _alarmed;
         private bool _soldiersAlarmed;
         private float _detection;
-        private float _searchlightExposure;
 
         public bool IsAlarmed => _alarmed;
+        public string LastAlarmReason { get; private set; } = string.Empty;
         public float Detection01 => _detection;
-        public float SearchlightExposure01 => searchlightSecondsToAlarm > 0f
-            ? Mathf.Clamp01(_searchlightExposure / searchlightSecondsToAlarm) : 0f;
+        public float SearchlightExposure01 => _detection;
         public bool HasAlarmedSoldiers => _soldiersAlarmed;
         public float SuspicionSeconds => suspicionSeconds;
         public float SearchlightSecondsToAlarm => searchlightSecondsToAlarm;
@@ -138,12 +138,12 @@ namespace MobileTacticalFPS.Mission
 
         private void OnSoldierSpotted(EnemySoldierAI soldier, Vector3 playerPosition)
         {
-            if (!soldier || soldier.IsDefeated || soldier.IsPassivePatrol) return;
+            if (!soldier || soldier.IsDefeated) return;
             if (!_mission || _mission.State != MissionState.InProgress || !_sequence.IsRunning) return;
             if (_player && _health && _health.IsDead) return;
             // Any resident soldier seeing the player opens the same shared alarm as the
             // convoy or the tower searchlight (convoy speed, guards, HUD and radio).
-            if (!_alarmed) RaiseAlarm(false);
+            if (!_alarmed) RaiseAlarm(false, "soldier:" + soldier.name);
         }
 
         private void OnPhaseEntered(MissionPhase phase, int index)
@@ -196,20 +196,12 @@ namespace MobileTacticalFPS.Mission
                     }
             }
 
-            Vector3 targetPoint = _player.transform.position + Vector3.up * 1.2f;
-            bool towerSpotted = false;
+            _seeingTowers.Clear();
             if (_searchlights != null)
                 foreach (TowerSearchlight searchlight in _searchlights)
-                    if (searchlight && searchlight.TryDetect(targetPoint, out _))
-                    {
-                        towerSpotted = true;
-                        break;
-                    }
-            if (towerSpotted)
-                _searchlightExposure = Mathf.Min(searchlightSecondsToAlarm,
-                    _searchlightExposure + Time.deltaTime);
-            else
-                _searchlightExposure = Mathf.Max(0f, _searchlightExposure - Time.deltaTime * 1.5f);
+                    if (searchlight && searchlight.TryDetect(_player, out _))
+                        _seeingTowers.Add(searchlight);
+            bool towerSpotted = _seeingTowers.Count > 0;
 
             bool hostile = _alarmed || combat;
             float sightRange = hostile ? combatSightRange : stagingSightRange;
@@ -239,8 +231,11 @@ namespace MobileTacticalFPS.Mission
                 else
                     _detection = Mathf.Max(0f, _detection - suspicionDecayPerSecond * Time.deltaTime);
 
-                if (earlyAttack) RaiseAlarm(true);
-                else if (_detection >= 1f) RaiseAlarm(false);
+                if (earlyAttack)
+                    RaiseAlarm(true, damagedEarly ? "early:vehicleDamaged" : "early:roadBreach");
+                else if (_detection >= 1f)
+                    RaiseAlarm(false, "meter:observer=" + (observer ? observer.name : "-") +
+                        ",towers=" + _seeingTowers.Count + ",player=" + _player.transform.position.ToString("F1"));
             }
             else
             {
@@ -289,11 +284,21 @@ namespace MobileTacticalFPS.Mission
             UpdateStealthHud(hostile);
         }
 
-        private void RaiseAlarm(bool early)
+        private void RaiseAlarm(bool early, string reason = "")
         {
             if (_alarmed) return;
             _alarmed = true;
+            LastAlarmReason = reason ?? string.Empty;
             _detection = 1f;
+            // Only towers that actually see the player at the alarm moment lock onto the
+            // last seen point for a short search; they never track through cover.
+            if (!early && _player)
+            {
+                Vector3 lastSeen = _player.transform.position;
+                if (_seeingTowers != null)
+                    foreach (TowerSearchlight searchlight in _seeingTowers)
+                        if (searchlight) searchlight.FocusOnLastSeen(lastSeen, 4f);
+            }
             foreach (ConvoyVehicle vehicle in vehicles)
             {
                 if (!vehicle || vehicle.IsDefeated) continue;
