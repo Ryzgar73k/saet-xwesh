@@ -242,30 +242,34 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(2, counter2.PatrolWaypointCount);
             EnemySoldierAI guard1 = GameObject.Find("ExtractionGuard_1")?.GetComponent<EnemySoldierAI>();
             Assert.IsNotNull(guard1);
-            Assert.IsFalse(guard1.enabled || guard1.IsAlerted,
-                "Extraction sentries stay at their post until their own phase or trespass.");
+            Assert.IsTrue(guard1.enabled && guard1.IsPassivePatrol && !guard1.IsAlerted,
+                "Extraction sentries keep patrolling passively until their own phase or trespass.");
             Assert.AreEqual(4, Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length,
                 "Alarm must not spawn new soldiers.");
 
             Vector3 before = h1.transform.position;
+            Vector3 counterBefore = counter1.transform.position;
             yield return new WaitForSeconds(0.3f);
             float moved = Vector3.Distance(before, h1.transform.position);
             Assert.Greater(moved, baseSpeed * 1.2f * 0.2f, "Alarmed vehicles must actually move faster.");
+            Assert.Greater(Vector3.Distance(counterBefore, counter1.transform.position), 0.15f,
+                "Alarmed counterattack soldiers must visibly leave their patrol point and react.");
 
-            // The three mines can still be planted under alarm.
-            yield return PlantAllSites(player, mineCtrl, switcher);
-            Assert.AreEqual(0, mineCtrl.RemainingMines);
+            // The three mines must still be plantable by real movement and fire input under alarm.
+            yield return WalkMineRouteUnderAlarm(player, camCtrl, mineCtrl, switcher);
+            Assert.AreEqual(0, mineCtrl.RemainingMines, "Real fire input must plant all three mines under alarm.");
             Assert.AreEqual(3, mineCtrl.PlantedMineCount);
-            yield return WaitForPhase(seq, 4, 1f);
-            Assert.AreEqual(4, seq.PhaseIndex, "Third mine must advance to the cover phase even under alarm.");
+            Assert.AreNotEqual(MissionState.Failed, mission.State, "The player must survive the armed mine run.");
+            Assert.IsTrue(Vector3.Distance(player.transform.position, new Vector3(CoverX, player.transform.position.y, CoverZ)) < 4f,
+                "The player must really have walked to the detonation cover, not been teleported.");
+            yield return WaitForPhase(seq, 5, 3f);
+            Assert.AreEqual(5, seq.PhaseIndex, "Walking to the detonation cover by real input must unlock the ambush.");
 
-            PlaceOnGround(player, CoverX, CoverZ);
-            yield return WaitForPhase(seq, 5, 2f);
-            Assert.AreEqual(5, seq.PhaseIndex);
+            // The alarmed counterattack pair is charging across the objective. The player
+            // defends with the real AK-74 input path instead of being given a free kill.
+            yield return DefeatSoldiersWithRealWeapon(player, camCtrl, "Counterattack_", 30f);
 
-            // Neutralise the alerted counterattack pair, then let the convoy enter the kill zone.
-            DefeatGuards("Counterattack_");
-            PlaceOnGround(player, -145f, -70f);
+            // Let the convoy enter the kill zone while the player stays behind the cover.
             bool aligned = false;
             float waited = 0f;
             Time.timeScale = 6f;
@@ -284,19 +288,48 @@ namespace MobileTacticalFPS.Tests
             }
             Assert.IsTrue(aligned, "Alarmed convoy never lined up on the mine sites.");
 
-            Assert.IsTrue(mineCtrl.DetonateAll());
+            // Detonate through the real input path.
+            DesktopInputSource.AutomationBypassFocus = true;
+            for (int i = 0; i < 6 && !h1.IsHitByBlast; i++)
+            {
+                DesktopInputSource.Automation = new DesktopInputSource.AutomationState
+                {
+                    enabled = true, detonate = true
+                };
+                yield return null;
+            }
+            DesktopInputSource.Automation = default;
+            DesktopInputSource.AutomationBypassFocus = false;
             yield return new WaitForFixedUpdate();
             yield return null;
             Assert.IsTrue(h1.IsHitByBlast && h2.IsHitByBlast && h3.IsHitByBlast,
                 "The ambush must still defeat all three vehicles after an early alarm.");
-            yield return WaitForPhase(seq, 7, 2f);
-            Assert.AreEqual(7, seq.PhaseIndex, "Counterattack targets were already defeated.");
+            yield return WaitForPhase(seq, 7, 3f);
+            Assert.GreaterOrEqual(seq.PhaseIndex, 7,
+                "Cleared counterattack must follow the destroyed convoy.");
+            Assert.AreEqual(MissionState.InProgress, mission.State,
+                "The player must still be alive after the armed mine run under alarm.");
 
-            DefeatGuards("ExtractionGuard_");
+            // Walk the eastern approach by real input, then clear the awakened sentries.
+            yield return WalkRealRoute(player, camCtrl, new[]
+            {
+                new Vector3(52f, 0f, -8f),
+                new Vector3(52f, 0f, -14f),
+                new Vector3(61f, 0f, -13f),
+                new Vector3(64f, 0f, -20f),
+                new Vector3(82f, 0f, -19f),
+                new Vector3(85f, 0f, -34f),
+                new Vector3(101f, 0f, -34f)
+            }, 8f, 45f);
+            yield return DefeatSoldiersWithRealWeapon(player, camCtrl, "ExtractionGuard_", 35f);
             yield return WaitForPhase(seq, 8, 2f);
-            Assert.AreEqual(8, seq.PhaseIndex);
+            Assert.AreEqual(8, seq.PhaseIndex, "Real AK-74 fire must clear the extraction sentries.");
+            Assert.AreEqual(MissionState.InProgress, mission.State);
 
-            PlaceOnGround(player, ExtractionX, ExtractionZ);
+            yield return WalkRealRoute(player, camCtrl, new[]
+            {
+                new Vector3(ExtractionX, 0f, ExtractionZ)
+            }, 3f, 30f);
             float elapsed = 0f;
             while (mission.State == MissionState.InProgress && elapsed < 3f)
             {
@@ -469,6 +502,221 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(3, seq.PhaseIndex, "Searchlight alarm must not skip the mine planting phase.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_ResidentSoldiers_PatrolVisibleDuringMinePhase_WithoutRaisingAlarm()
+        {
+            yield return LoadLevel01();
+
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            Assert.IsNotNull(seq);
+            Assert.IsNotNull(player);
+            Assert.IsNotNull(encounter);
+            Assert.IsNotNull(h1);
+
+            yield return AdvanceToPlanting(seq, player, camCtrl, h1);
+            Assert.AreEqual(3, seq.PhaseIndex);
+
+            EnemySoldierAI[] soldiers = Object.FindObjectsByType<EnemySoldierAI>(
+                FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            Assert.AreEqual(4, soldiers.Length);
+            Vector3[] before = new Vector3[soldiers.Length];
+            for (int i = 0; i < soldiers.Length; i++)
+            {
+                Assert.IsNotNull(soldiers[i]);
+                Assert.IsTrue(soldiers[i].enabled, soldiers[i].name + " must be active to walk its patrol.");
+                Assert.IsTrue(soldiers[i].IsPassivePatrol, soldiers[i].name + " must be passive before alarm/phase.");
+                Assert.AreEqual(2, soldiers[i].PatrolWaypointCount);
+                before[i] = soldiers[i].transform.position;
+            }
+
+            // Enough time for the NavMesh agents to leave their start point and walk the route.
+            float waited = 0f;
+            while (waited < 3.2f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+
+            for (int i = 0; i < soldiers.Length; i++)
+            {
+                Assert.Greater(Vector3.Distance(before[i], soldiers[i].transform.position), 0.6f,
+                    soldiers[i].name + " must actually walk its patrol during the mine phase. from=" + before[i] +
+                    " to=" + soldiers[i].transform.position + " enabled=" + soldiers[i].enabled +
+                    " passive=" + soldiers[i].IsPassivePatrol);
+                Assert.IsFalse(soldiers[i].IsAlerted, soldiers[i].name + " must stay passive while patrolling.");
+            }
+            Assert.IsFalse(encounter.IsAlarmed, "Passive patrol alone must not raise the common alarm.");
+            Assert.Less(encounter.Detection01, 0.01f);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_SoldierSight_RaisesSharedAlarm_AndKeepsMinePhase()
+        {
+            yield return LoadLevel01();
+
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            Assert.IsNotNull(seq);
+            Assert.IsNotNull(player);
+            Assert.IsNotNull(encounter);
+            Assert.IsNotNull(h1);
+
+            yield return AdvanceToPlanting(seq, player, camCtrl, h1);
+            Assert.AreEqual(3, seq.PhaseIndex);
+            Assert.IsFalse(encounter.IsAlarmed);
+
+            // The convoy is still far north and the tower beam sweeps the mine lane.
+            // Standing south of the east bunker can only be noticed by a resident soldier.
+            PlaceOnGround(player, 48f, -6f);
+            yield return null;
+            float waited = 0f;
+            while (!encounter.IsAlarmed && waited < 12f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+
+            EnemySoldierAI counter1 = GameObject.Find("Counterattack_1")?.GetComponent<EnemySoldierAI>();
+            EnemySoldierAI counter2 = GameObject.Find("Counterattack_2")?.GetComponent<EnemySoldierAI>();
+            Assert.IsNotNull(counter1);
+            Assert.IsNotNull(counter2);
+            string diag = " player=" + player.transform.position + " c1=" + counter1.transform.position +
+                " c1passive=" + counter1.IsPassivePatrol + " c1alert=" + counter1.IsAlerted +
+                " c1los=" + counter1.HasLineOfSight + " c2=" + counter2.transform.position +
+                " c2passive=" + counter2.IsPassivePatrol + " c2alert=" + counter2.IsAlerted +
+                " det=" + encounter.Detection01 + " phase=" + seq.PhaseIndex + " waited=" + waited.ToString("F1");
+            Assert.IsTrue(encounter.IsAlarmed,
+                "A resident soldier seeing the player must open the shared alarm." + diag);
+            Assert.AreEqual(3, seq.PhaseIndex, "Soldier sight alarm must not skip the mine planting phase.");
+            Assert.Greater(h1.AlarmSpeedMultiplier, 1.2f, "Shared alarm must also speed up the convoy.");
+            Assert.IsTrue(encounter.HasAlarmedSoldiers);
+            Assert.IsTrue(counter1.IsAlerted && !counter1.IsPassivePatrol, diag);
+            Assert.IsTrue(counter2.IsAlerted && !counter2.IsPassivePatrol, diag);
+        }
+
+        private static IEnumerator WalkRealRoute(PlayerMotor player, CameraModeController cam,
+            Vector3[] route, float reach, float timeoutSeconds)
+        {
+            int point = 0;
+            float started = Time.realtimeSinceStartup;
+            DesktopInputSource.AutomationBypassFocus = true;
+            try
+            {
+                while (point < route.Length && Time.realtimeSinceStartup - started < timeoutSeconds)
+                {
+                    Vector3 delta = route[point] - player.transform.position;
+                    delta.y = 0f;
+                    if (delta.magnitude < reach)
+                    {
+                        point++;
+                        continue;
+                    }
+                    cam.SetRotation(Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg, 0f);
+                    DesktopInputSource.Automation = new DesktopInputSource.AutomationState
+                    {
+                        enabled = true, move = new Vector2(0f, 1f), sprint = true
+                    };
+                    yield return null;
+                }
+            }
+            finally
+            {
+                DesktopInputSource.Automation = default;
+                DesktopInputSource.AutomationBypassFocus = false;
+            }
+        }
+
+        private static IEnumerator DefeatSoldiersWithRealWeapon(PlayerMotor player, CameraModeController cam,
+            string namePrefix, float timeoutSeconds)
+        {
+            WeaponSwitcher switcher = player.GetComponent<WeaponSwitcher>();
+            WeaponController weapon = player.GetComponent<WeaponController>();
+            Assert.IsNotNull(switcher);
+            Assert.IsNotNull(weapon);
+            if (!switcher.CurrentWeapon || switcher.CurrentWeapon.SlotNumber != 3)
+            {
+                Assert.IsTrue(switcher.EquipBySlot(3), "AK-74 must be selectable through slot 3.");
+                yield return null;
+            }
+            float started = Time.realtimeSinceStartup;
+            DesktopInputSource.AutomationBypassFocus = true;
+            try
+            {
+                while (Time.realtimeSinceStartup - started < timeoutSeconds)
+                {
+                    EnemySoldierAI target = null;
+                    float best = float.PositiveInfinity;
+                    foreach (EnemySoldierAI soldier in Object.FindObjectsByType<EnemySoldierAI>(
+                                 FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    {
+                        if (!soldier || soldier.IsDefeated || !soldier.name.StartsWith(namePrefix)) continue;
+                        float d = Vector3.Distance(player.transform.position, soldier.transform.position);
+                        if (d < best) { best = d; target = soldier; }
+                    }
+                    if (!target) break;
+                    Camera active = cam.ActiveCamera;
+                    if (!active) { yield return null; continue; }
+                    Vector3 aimPoint = target.transform.position + Vector3.up * 1.15f;
+                    Vector3 cameraPos = active.transform.position;
+                    bool clearShot = HasClearShotTo(cameraPos, aimPoint, target, player);
+                    Vector3 delta = target.transform.position - player.transform.position;
+                    delta.y = 0f;
+                    if (!clearShot || best > 24f)
+                    {
+                        // Close in with real movement until the soldier is visible in weapon range.
+                        if (delta.sqrMagnitude > 0.04f)
+                            cam.SetRotation(Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg, 0f);
+                        DesktopInputSource.Automation = new DesktopInputSource.AutomationState
+                        {
+                            enabled = true, move = new Vector2(0f, 1f), sprint = true
+                        };
+                        yield return null;
+                        continue;
+                    }
+                    Vector3 aim = aimPoint - cameraPos;
+                    float flat = new Vector2(aim.x, aim.z).magnitude;
+                    cam.SetRotation(Mathf.Atan2(aim.x, aim.z) * Mathf.Rad2Deg,
+                        -Mathf.Atan2(aim.y, Mathf.Max(0.001f, flat)) * Mathf.Rad2Deg);
+                    DesktopInputSource.Automation = new DesktopInputSource.AutomationState
+                    {
+                        enabled = true, move = Vector2.zero
+                    };
+                    weapon.TryFirePublic();
+                    yield return null;
+                }
+            }
+            finally
+            {
+                DesktopInputSource.Automation = default;
+                DesktopInputSource.AutomationBypassFocus = false;
+            }
+        }
+
+        private static bool HasClearShotTo(Vector3 origin, Vector3 aimPoint, EnemySoldierAI target, PlayerMotor player)
+        {
+            Vector3 ray = aimPoint - origin;
+            float distance = ray.magnitude;
+            if (distance < 0.01f) return false;
+            float nearest = float.PositiveInfinity;
+            Collider first = null;
+            foreach (RaycastHit hit in Physics.RaycastAll(origin, ray / distance, distance,
+                         ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (!hit.collider || hit.distance >= nearest) continue;
+                if (hit.collider.transform.IsChildOf(player.transform)) continue;
+                nearest = hit.distance;
+                first = hit.collider;
+            }
+            return first && first.GetComponentInParent<EnemySoldierAI>() == target;
+        }
+
         private const float ApproachX = -95f;
         private const float ApproachZ = -42f;
         private const float LookoutX = -47f;
@@ -541,6 +789,63 @@ namespace MobileTacticalFPS.Tests
             }
             yield return null;
             Assert.AreEqual(3, seq.PhaseIndex, "Observing the convoy from the lookout must enter the mine planting phase.");
+        }
+
+        private static IEnumerator WalkMineRouteUnderAlarm(PlayerMotor player, CameraModeController cam,
+            MinePlantingController mines, WeaponSwitcher switcher)
+        {
+            if (switcher && !mines.IsMineEquipped) switcher.EquipBySlot(1);
+            yield return null;
+            Vector3[] route =
+            {
+                new Vector3(-26f, 0f, 9f),
+                new Vector3(MineSiteX[0], 0f, 16.5f),
+                new Vector3(MineSiteX[1], 0f, 16.5f),
+                new Vector3(MineSiteX[2], 0f, 16.5f),
+                new Vector3(40f, 0f, 3.5f),
+                new Vector3(CoverX, 0f, CoverZ)
+            };
+            int point = 0;
+            float started = Time.realtimeSinceStartup;
+            DesktopInputSource.AutomationBypassFocus = true;
+            try
+            {
+                while (point < route.Length && Time.realtimeSinceStartup - started < 55f)
+                {
+                    Vector3 delta = route[point] - player.transform.position;
+                    delta.y = 0f;
+                    if (delta.magnitude < 2.3f)
+                    {
+                        if (point >= 1 && point <= 3)
+                        {
+                            int siteIndex = point - 1;
+                            if (mines.PlantedMineCount <= siteIndex)
+                            {
+                                // Pulse the real fire input once per frame until the site takes the mine.
+                                DesktopInputSource.Automation = new DesktopInputSource.AutomationState
+                                {
+                                    enabled = true, firePressed = true
+                                };
+                                yield return null;
+                                continue;
+                            }
+                        }
+                        point++;
+                        continue;
+                    }
+                    cam.SetRotation(Mathf.Atan2(delta.x, delta.z) * Mathf.Rad2Deg, 0f);
+                    DesktopInputSource.Automation = new DesktopInputSource.AutomationState
+                    {
+                        enabled = true, move = new Vector2(0f, 1f), sprint = true
+                    };
+                    yield return null;
+                }
+            }
+            finally
+            {
+                DesktopInputSource.Automation = default;
+                DesktopInputSource.AutomationBypassFocus = false;
+            }
         }
 
         private static IEnumerator PlantAllSites(PlayerMotor player, MinePlantingController mines, WeaponSwitcher switcher)

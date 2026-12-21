@@ -29,7 +29,10 @@ namespace MobileTacticalFPS.Mission
             foreach (EnemySoldierAI soldier in _soldiers)
             {
                 if (!soldier) continue;
-                soldier.enabled = false;
+                // The soldiers stay visibly present and walk their patrol route from the
+                // start, but stay passive (no perception/combat) until woken below.
+                soldier.enabled = true;
+                soldier.SetPassivePatrol(true);
                 soldier.Damaged += OnSoldierDamaged;
             }
         }
@@ -65,24 +68,27 @@ namespace MobileTacticalFPS.Mission
             _awake = true;
             if (_soldiers == null) return;
             foreach (EnemySoldierAI soldier in _soldiers)
-                if (soldier && !soldier.IsDefeated) soldier.enabled = true;
+                if (soldier && !soldier.IsDefeated)
+                {
+                    soldier.enabled = true;
+                    soldier.SetPassivePatrol(false);
+                }
         }
 
         /// <summary>Wakes the group and visibly puts its existing soldiers on alert.
         /// No new soldiers are spawned; alarm propagation stays local to the group.</summary>
         public void RaiseAlarm(Vector3 threatPosition)
         {
-            if (!_awake)
-            {
-                if (_soldiers == null) _soldiers = GetComponentsInChildren<EnemySoldierAI>(true);
-                foreach (EnemySoldierAI soldier in _soldiers)
-                    if (soldier && !soldier.IsDefeated) soldier.enabled = true;
-                _awake = true;
-            }
-            if (_soldiers == null) return;
+            if (_soldiers == null) _soldiers = GetComponentsInChildren<EnemySoldierAI>(true);
+            _awake = true;
             foreach (EnemySoldierAI soldier in _soldiers)
-                if (soldier && !soldier.IsDefeated && !soldier.IsAlerted)
-                    soldier.TriggerLocalizedAlarm(threatPosition);
+                if (soldier && !soldier.IsDefeated)
+                {
+                    soldier.enabled = true;
+                    soldier.SetPassivePatrol(false);
+                    if (!soldier.IsAlerted)
+                        soldier.TriggerLocalizedAlarm(threatPosition);
+                }
         }
     }
 }

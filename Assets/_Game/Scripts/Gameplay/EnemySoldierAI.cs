@@ -127,7 +127,15 @@ namespace MobileTacticalFPS.Gameplay
         private float _pendingAllyAlarmUntil = -1f;
         private Vector3 _pendingAllyAlarmPos;
         private bool _hasPendingAllyAlarm;
+        private bool _passivePatrol;
+        private bool _wasSeeingPlayer;
+        private float _baseAgentSpeed = -1f;
 
+        /// <summary>Raised the first frame a non-passive soldier sees the player.
+        /// Scene alarm coordinators subscribe to this to open the shared alarm.</summary>
+        public static event Action<EnemySoldierAI, Vector3> OnPlayerSpotted;
+
+        public bool IsPassivePatrol => _passivePatrol;
         public string TargetDisplayName => targetDisplayName;
         public EnemySoldierState CurrentState { get; private set; } = EnemySoldierState.PatrolGuard;
         public float CurrentHealth => _currentHealth;
@@ -162,9 +170,37 @@ namespace MobileTacticalFPS.Gameplay
         private void Start()
         {
             ResolvePlayer();
+            if (_agent) _baseAgentSpeed = _agent.speed;
             if (patrolWaypoints != null && patrolWaypoints.Length > 0 && _agent && _agent.enabled && _agent.isOnNavMesh)
             {
                 _agent.SetDestination(patrolWaypoints[0].position);
+            }
+        }
+
+        /// <summary>Dormant patrol mode: the soldier walks the patrol route visibly but does
+        /// not perceive or engage the player until awakened by trespass, damage, phase or alarm.</summary>
+        public void SetPassivePatrol(bool passive)
+        {
+            if (IsDefeated) return;
+            _passivePatrol = passive;
+            _hasLineOfSight = false;
+            _wasSeeingPlayer = false;
+            _stealthDetection = 0f;
+            _hasPendingAllyAlarm = false;
+            _burstShotsRemaining = 0;
+            _isRepositioning = false;
+            _coverMoveInProgress = false;
+            if (!passive) return;
+            _alerted = false;
+            if (CurrentState != EnemySoldierState.PatrolGuard)
+                SetState(EnemySoldierState.PatrolGuard);
+            _patrolIndex = 0;
+            _patrolWaitTimer = 0f;
+            if (_agent && _agent.enabled && _agent.isOnNavMesh)
+            {
+                _agent.isStopped = false;
+                if (patrolWaypoints != null && patrolWaypoints.Length > 0 && patrolWaypoints[0])
+                    _agent.SetDestination(patrolWaypoints[0].position);
             }
         }
 
@@ -179,6 +215,13 @@ namespace MobileTacticalFPS.Gameplay
             if (CurrentState == EnemySoldierState.Dead)
             {
                 UpdateDeathCollapse(Time.deltaTime);
+                return;
+            }
+
+            if (_passivePatrol)
+            {
+                UpdatePatrol(Time.deltaTime);
+                UpdateProceduralLimbs(Time.deltaTime, aiming: false);
                 return;
             }
 
@@ -251,6 +294,11 @@ namespace MobileTacticalFPS.Gameplay
         {
             if (!_hasPendingAllyAlarm || IsDefeated)
                 return;
+            if (_passivePatrol)
+            {
+                _hasPendingAllyAlarm = false;
+                return;
+            }
             if (Time.time < _pendingAllyAlarmUntil)
                 return;
 
@@ -286,6 +334,7 @@ namespace MobileTacticalFPS.Gameplay
             if (IsDefeated)
                 return;
 
+            _passivePatrol = false;
             stealthModeEnabled = false;
             useCombatSlotBudget = true;
             _hasPendingAllyAlarm = false;
@@ -299,6 +348,7 @@ namespace MobileTacticalFPS.Gameplay
             if (IsDefeated)
                 return;
 
+            _passivePatrol = false;
             _alerted = true;
             _lastKnownPlayerPos = threatPosition;
             if (CurrentState == EnemySoldierState.PatrolGuard)
@@ -310,6 +360,7 @@ namespace MobileTacticalFPS.Gameplay
             if (IsDefeated)
                 return;
 
+            _passivePatrol = false;
             _alerted = true;
             _lastKnownPlayerPos = threatPosition;
 
@@ -321,7 +372,8 @@ namespace MobileTacticalFPS.Gameplay
             EnemySoldierAI[] nearbyGuards = GetGuardCache();
             foreach (EnemySoldierAI guard in nearbyGuards)
             {
-                if (guard == null || guard == this || guard.IsDefeated || guard.IsAlerted)
+                if (guard == null || guard == this || guard.IsDefeated || guard.IsAlerted ||
+                    guard._passivePatrol)
                     continue;
 
                 float dist = Vector3.Distance(transform.position, guard.transform.position);
@@ -343,7 +395,7 @@ namespace MobileTacticalFPS.Gameplay
 
         public void ScheduleAllyAlarm(Vector3 threatPosition, float delay)
         {
-            if (IsDefeated || _alerted)
+            if (IsDefeated || _alerted || _passivePatrol)
                 return;
 
             _hasPendingAllyAlarm = true;
@@ -356,6 +408,7 @@ namespace MobileTacticalFPS.Gameplay
             if (IsDefeated || info.Amount <= 0f)
                 return;
 
+            _passivePatrol = false;
             float mult = 1f;
             if (info.Type == DamageType.Bullet)
             {
@@ -450,6 +503,7 @@ namespace MobileTacticalFPS.Gameplay
             if (dist > detectionRange)
             {
                 _hasLineOfSight = false;
+                _wasSeeingPlayer = false;
                 return;
             }
 
@@ -462,12 +516,16 @@ namespace MobileTacticalFPS.Gameplay
             if (!withinConeOrAlert)
             {
                 _hasLineOfSight = false;
+                _wasSeeingPlayer = false;
                 return;
             }
 
             _hasLineOfSight = HasClearRayToPlayer(origin, toPlayer.normalized, dist);
             if (_hasLineOfSight)
             {
+                if (!_wasSeeingPlayer)
+                    OnPlayerSpotted?.Invoke(this, _playerTransform.position);
+                _wasSeeingPlayer = true;
                 _alerted = true;
                 _lastKnownPlayerPos = _playerTransform.position;
 
@@ -476,9 +534,11 @@ namespace MobileTacticalFPS.Gameplay
                 else
                     SetState(EnemySoldierState.AlertAdvance);
             }
-            else if (_alerted && CurrentState == EnemySoldierState.Attack)
+            else
             {
-                SetState(EnemySoldierState.AlertAdvance);
+                _wasSeeingPlayer = false;
+                if (_alerted && CurrentState == EnemySoldierState.Attack)
+                    SetState(EnemySoldierState.AlertAdvance);
             }
         }
 
@@ -537,6 +597,7 @@ namespace MobileTacticalFPS.Gameplay
 
                 if (_stealthDetection >= 1f)
                 {
+                    OnPlayerSpotted?.Invoke(this, _playerTransform.position);
                     TriggerLocalizedAlarm(_playerTransform.position);
                 }
             }
@@ -968,7 +1029,7 @@ namespace MobileTacticalFPS.Gameplay
             EnemySoldierAI[] guards = GetGuardCache();
             foreach (EnemySoldierAI guard in guards)
             {
-                if (guard == null || guard.IsDefeated)
+                if (guard == null || guard.IsDefeated || guard._passivePatrol)
                     continue;
 
                 float effectiveRadius = guard.gunshotHearingRadius > 0f

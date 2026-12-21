@@ -9,6 +9,7 @@ Bu liste, Editör otomasyonunun ölçemediği oyuncu deneyimini doğrulamak içi
 - **Karşı saldırı**: doğu sığınağı askerleri (68,-5) ve (78,-10); siperin arkasından çıkar, iki noktalı devriye atar.
 - **Tahliye**: nöbetçiler (102,-22) ve (114,-33), siperin arkasından çıkar, iki noktalı devriye atar; **tahliye bölgesi** doğu kapısı (124,-46). Zorunlu ara geçiş yoktur; nöbetçiler hayattayken varış görevi tamamlamaz, nöbetçiler temizlendikten sonra kuzeydoğudan, güneyden ya da batı patikasından gelmen yeterlidir.
 - **Kule projektörü** (-57,-2) mayın hattını yavaşça tarar; gözlem noktası, patlatma siperi ve tahliye tarafı tarama dışındadır.
+- **Görev başından devriye**: dört mevcut asker de sahnede baştan aktiftir ve iki noktalı rotasında yürür. Karşı saldırı ekibi pasif devriyededir: alarm, yakın mesafe ihlali, hasar veya kendi aşaması gelene kadar oyuncuyu algılamaz ve ateş etmez; uyandığında yürüdüğü rota görünür kalır.
 
 ## Telsiz ses eşleştirmesi
 
@@ -34,8 +35,9 @@ Yanlış eşleşen eski `level01_attack.wav`, `level01_extract.wav` ve `level01_
 - **Durumlar**: GİZLİ → ŞÜPHELİ → ALARM. Şüphe dolumu okunur bir uyarı verir (`KONVOY SENİ GÖRDÜ` / `KONVOY ATEŞ AÇIYOR`, metre dolar); görüş kesilince saniyede 0.45 azalır.
 - **Konvoy görüşü**: hazırlıkta 26 m, alarm/çatışmada 32 m, 120° görüş konisi, 3.5 m yakın fark etme. Görüş hattı fiziksel engellerle (siper, sığınak, sırt) kesilir; duvar arkasından görülme olmaz.
 - **Kule projektörü**: 11° dar spot, 110 m menzil, mayın hattı üzerinde yavaş salınım (yaw 70° ± 8°). Işık altında 1.4 s kalan oyuncu alarmı tetikler; gözlem, siper ve kapı bölgesi koni dışındadır.
+- **Asker görüşü**: uyanık bir asker (karşı saldırı veya tahliye nöbetçisi) oyuncuyu ilk kez gördüğünde `EnemySoldierAI.OnPlayerSpotted` olayı yayılır; `ConvoyEncounterController` bunu aynı ortak alarm olarak işler (konvoy 1.45× hızlanır, mevcut karşı saldırı askerleri uyanır, telsiz/HUD `ALARMDA` olur). Pasif devriyedeki askerler algılamadığı için mayın kurarken görülmenin kaynağı konvoy veya projektördür; uyanmış bir askerin görüşü de aynı alarmı açar ve `PlantMines` aşamasını atlamaz.
 - **Erken saldırı**: konvoya ateş etmek ya da hazırlık öncesi açık yola çıkmak alarmı anında açar. Konvoyun seyir hızı **1.45×** olur, vitesi beklemeden kalkar; görüş hattındaki araç 1.5 s maruz kalınca 22 hasar / 0.85 s aralıkla karşı ateş eder. Araç kaynaklı ölümde sonuç nedeni `KONVOY TARAFINDAN VURULDUN` olur.
-- **Görünür asker uyarımı**: alarm anında mevcut karşı saldırı askerleri (2) uyanır ve `ALARMDA` durumuna geçer; yeni asker doğmaz. Tahliye nöbetçileri alarmdan etkilenmez; kendi aşamaları veya yakınlık ihlaliyle uyanır.
+- **Görünür asker uyarımı**: alarm anında mevcut karşı saldırı askerleri (2) pasif devriyeden çıkar, `ALARMDA` durumuna geçer ve oyuncuya doğru ilerler; yeni asker doğmaz. Tahliye nöbetçileri alarmdan etkilenmez; pasif devriyeye devam eder, kendi aşamaları veya yakınlık ihlaliyle uyanır. Devriye ajanlarının durma mesafesi 0.6 m'ye çekildiği için 3-6 m'lik kısa rotalar gerçekten yürünür.
 - **Mayın aşaması atlanmaz**: erken alarm, mayın kurulmadan pusuya geçirmez. `PlantMines` içinde alarm çalınsa da üç mayın kurulabilir, siper fazı ve pusu normal akar; alarm altında pusu kazanılabilir.
 - **Zamanlama / kaçış**: üç mayın kurulmadan öncü araç pusu çıkış işaretini (x=51) geçerse görev `Öncü araç mayın hattını geçti!` ile biter. Patlatılan araçlar yok edilemezse spline sonuna ulaşan araç için `… kaçış noktasına ulaştı!` sonucu gelir. Eski "pusu açığa çıktı, 5 saniye içinde sipere dön" zaman aşımı kaldırılmıştır.
 - **Aynı karede sonuç önceliği** (`MissionManager.LateUpdate`): ölüm → hedef kaçışı → bekleyen görev hatası → görev tamamlanması (+75 altın). Aynı karede ölüm ve tamamlanma olursa ölüm kazanır.
@@ -76,13 +78,15 @@ Yanlış eşleşen eski `level01_attack.wav`, `level01_extract.wav` ve `level01_
 Editör test sürücüsü yaklaşma, mayın hattı, karşı saldırı ve tahliyede gerçek hareket girdisi kullanır; `TryFirePublic()` ile piyade nişanı/ateşi doğrudan yönetilir. 21 Aralık 2026 Play Mode testleri (NUnit, `Phase2PlayModeTests`):
 
 - `Level01_ConvoyMovesOnSpline_MinePlantAndDetonate_CompletesMission` — açılışta konvoyun beklemesi, gözlem sonrası spline hareketi, gerçek ateş girdisiyle üç mayın, patlatma kilidi, hizalanınca tek patlatma, karşı saldırı/tahliye ve tamamlanma: **geçti**.
-- `Level01_EarlyAlarm_DoesNotSkipMinePhase_AndAmbushStillWins` — erken ateş; faz 3'te kalma, 1.45× hız, mevcut 2 askerin uyanıp alarma geçmesi, yeni asker doğmaması, tahliye nöbetçilerinin uyanmaması, gizlilik HUD'ının `ConvoyEncounterController` tarafından gösterilmesi, alarm altında üç mayın + pusu + tamamlanma: **geçti**.
+- `Level01_EarlyAlarm_DoesNotSkipMinePhase_AndAmbushStillWins` — erken hasarla alarm; faz 3'te kalma, 1.45× hız, mevcut 2 askerin uyanıp alarma geçmesi, yeni asker doğmaması, tahliye nöbetçilerinin pasif devriyede kalması, gizlilik HUD'ının `ConvoyEncounterController` tarafından gösterilmesi; ardından **gerçek hareket girdisiyle** gözlemden mayın hattına yürüme, üç mayını gerçek ateş girdisiyle kurma, sipere yürüme, uyanan karşı saldırı askerlerini gerçek AK-74 ateşiyle durdurma, hizalanınca gerçek patlatma girdisi, doğu yaklaşımını yürüme, nöbetçileri gerçek silahla temizleme ve serbest rotayla kapıya varıp tamamlanma: **geçti**.
 - `Level01_BehindCover_ConvoyCannotSpotPlayer_ThenOpenSightRaisesAlarm` — siper arkasında 1.8 s boyunca algı 0; açık görüşte önce şüphe uyarısı (alarm değil), sonra alarm: **geçti**.
 - `Level01_FreeExtraction_NeedsLivingGuards_AnyReasonableRouteCompletes` — `ExitLane_SouthOfBunker` yok; nöbetçiler yaşıyorken kapıya varış tamamlamıyor; nöbetçiler temizlenince kuzeydoğu rotasından varış `Completed`: **geçti**.
 - `Level01_ExhaustingMines_WithSurvivingVehicles_FailsAfterDelay` — erken boşa patlatma sonrası gecikmeli kaynak tükenmesi hatası: **geçti**.
 - `Level01_TowerSearchlight_SweepsMineLane_AndRaisesAlarmOnlyInTheBeam` — projektörün salınımı, siperin koni dışında kalması, mayın hattında ışık altında alarm ve mayın fazının korunması: **geçti**.
+- `Level01_ResidentSoldiers_PatrolVisibleDuringMinePhase_WithoutRaisingAlarm` — mayın fazında dört askerin de pasif devriyede gerçekten konum değiştirdiği (3.2 s'de > 0.6 m), rota sayısı, pasif/uyarılmamış kalma ve alarm çalmaması: **geçti**.
+- `Level01_SoldierSight_RaisesSharedAlarm_AndKeepsMinePhase` — konvoy ve projektör menzili dışında, yalnızca uyanan askerin gördüğü oyuncunun ortak alarmı açması, konvoyun hızlanması, iki karşı saldırı askerinin alarma geçmesi ve mayın fazının korunması: **geçti**.
 
-Bu testler teleport/doğrudan hasar kısayolları kullanır; serbest insan oynayışı, dokunmatik kontroller, hedef süre ve Android cihazda 30 FPS hâlâ gerçek oyuncu/cihaz testini gerektirir.
+Normal tam koşu, örtü, kaynak tükenmesi, serbest tahliye ve projektör testleri yaklaşma/gözlem aşamasında konum taşıma ve hasar kısayolu kullanır; erken alarm testi ise faz 3'ten itibaren tamamen gerçek hareket/ateş/patlatma girdisiyle yürür (yalnızca erken saldırı tetikleyicisi hasar çağrısıdır). Serbest insan oynayışı, dokunmatik kontroller, hedef süre ve Android cihazda 30 FPS hâlâ gerçek oyuncu/cihaz testini gerektirir.
 
 ## Kapsam dışı görsel cila
 

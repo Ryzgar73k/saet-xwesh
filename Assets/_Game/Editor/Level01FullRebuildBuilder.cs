@@ -459,6 +459,17 @@ namespace MobileTacticalFPS.Editor
             for (int i = 0; i < waypoints.Length; i++)
                 list.GetArrayElementAtIndex(i).objectReferenceValue = waypoints[i];
             so.ApplyModifiedPropertiesWithoutUndo();
+            // The shared soldier prefab stops 12 m short of a destination, which would
+            // freeze every short patrol loop. Level 01 waypoints are 3-6 m apart.
+            NavMeshAgent agent = soldier.GetComponent<NavMeshAgent>();
+            if (agent)
+            {
+                SerializedObject agentSo = new SerializedObject(agent);
+                SerializedProperty stop = agentSo.FindProperty("m_StoppingDistance");
+                if (stop != null) stop.floatValue = 0.6f;
+                agentSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(agent);
+            }
             EditorUtility.SetDirty(soldier);
         }
 
@@ -624,7 +635,7 @@ namespace MobileTacticalFPS.Editor
             Vector2[][] patrols =
             {
                 new[] { new Vector2(63f, -8f), new Vector2(66f, -11f) },
-                new[] { new Vector2(75f, -14f), new Vector2(81f, -12f) }
+                new[] { new Vector2(80f, -13f), new Vector2(83f, -9f) }
             };
             for (int i = 0; i < positions.Length; i++)
             {

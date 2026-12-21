@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using FpsGame.Gameplay;
 using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
+using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
 using UnityEngine;
@@ -108,6 +109,7 @@ namespace MobileTacticalFPS.Mission
             _hud = FindAnyObjectByType<PlayerHudController>();
             _searchlights = FindObjectsByType<TowerSearchlight>(FindObjectsSortMode.None);
             _sequence.PhaseEntered += OnPhaseEntered;
+            EnemySoldierAI.OnPlayerSpotted += OnSoldierSpotted;
             if (vehicles != null)
                 foreach (ConvoyVehicle vehicle in vehicles)
                     if (vehicle)
@@ -122,6 +124,7 @@ namespace MobileTacticalFPS.Mission
         private void OnDestroy()
         {
             if (_sequence) _sequence.PhaseEntered -= OnPhaseEntered;
+            EnemySoldierAI.OnPlayerSpotted -= OnSoldierSpotted;
             if (vehicles != null)
                 foreach (ConvoyVehicle vehicle in vehicles)
                     if (vehicle) vehicle.OnAttacked -= OnVehicleAttacked;
@@ -131,6 +134,16 @@ namespace MobileTacticalFPS.Mission
         private void OnVehicleAttacked(ConvoyVehicle vehicle, DamageInfo info)
         {
             if (_sequence && !_sequence.IsTargetPhase) _attackedEarly = true;
+        }
+
+        private void OnSoldierSpotted(EnemySoldierAI soldier, Vector3 playerPosition)
+        {
+            if (!soldier || soldier.IsDefeated || soldier.IsPassivePatrol) return;
+            if (!_mission || _mission.State != MissionState.InProgress || !_sequence.IsRunning) return;
+            if (_player && _health && _health.IsDead) return;
+            // Any resident soldier seeing the player opens the same shared alarm as the
+            // convoy or the tower searchlight (convoy speed, guards, HUD and radio).
+            if (!_alarmed) RaiseAlarm(false);
         }
 
         private void OnPhaseEntered(MissionPhase phase, int index)
