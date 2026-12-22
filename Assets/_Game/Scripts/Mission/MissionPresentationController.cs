@@ -281,7 +281,7 @@ namespace MobileTacticalFPS.Mission
             if (phase.kind == MissionPhaseKind.Observe && distance <= phase.radius + 1f)
             {
                 if (routeArrowText) routeArrowText.gameObject.SetActive(false);
-                routeText.text = IsCameraFocusActive ? "KONVOYU İNCELE" : "KONVOYA BAKIŞINI TUT";
+                routeText.text = IsCameraFocusActive ? "KULE IŞIKLARINI İZLE" : "KULEYE BAK · GÖZLEMİ TAMAMLA";
                 return;
             }
             if (phase.kind == MissionPhaseKind.PlantMines && distance <= phase.mineSiteRadius)
@@ -301,7 +301,9 @@ namespace MobileTacticalFPS.Mission
             }
             string direction = UpdateArrow(destination.position);
             bool wrongWay = Time.time - _enteredAt > 4f && distance > _bestDistance + 8f;
-            routeText.text = wrongWay
+            routeText.text = phase.kind == MissionPhaseKind.Observe
+                ? $"GÖZLEM TAMAMLANMADI · GÖZLEM NOKTASI {direction} · {distance:0} m"
+                : wrongWay
                 ? $"ROTADAN UZAKLAŞTIN · {direction} · {distance:0} m"
                 : phase.kind == MissionPhaseKind.DefeatTargets
                     ? $"DÜŞMAN MEVZİSİ · {direction} · {distance:0} m"

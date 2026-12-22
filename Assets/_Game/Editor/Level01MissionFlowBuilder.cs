@@ -224,7 +224,7 @@ namespace MobileTacticalFPS.Editor
                     radius = 3f, cameraFocusSeconds = observationFocusSeconds,
                     holdSeconds = observeVoice ? Mathf.Max(2.5f, observeVoice.length - observationFocusSeconds + 0.5f) : 2.5f,
                     radioClip = observeVoice,
-                    radioSubtitle = "Komuta: İki kule mayın hattını sırayla tarıyor. Batı kulesi yavaş, doğu kulesi hızlı; ışıkların boşluklarını izle ve üç mayını ona göre yerleştir."
+                    radioSubtitle = "Komuta: Kule ışıklarını izle. Boşlukta üç mayını kur."
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.PlantMines, objective = "ÜÇ AYRI NOKTAYA MAYIN YERLEŞTİR",

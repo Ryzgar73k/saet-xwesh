@@ -17,6 +17,53 @@ namespace MobileTacticalFPS.Tests
     public class Phase2PlayModeTests
     {
         [UnityTest]
+        public IEnumerator Level01_LeavingLookoutEarly_DoesNotCountAsAttack_AndObservationCanResume()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController cam = Object.FindAnyObjectByType<CameraModeController>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            MinePlantingController mines = Object.FindAnyObjectByType<MinePlantingController>();
+            Assert.IsNotNull(seq);
+            Assert.IsNotNull(encounter);
+            PlaceOnGround(player, ApproachX, ApproachZ);
+            yield return null;
+            PlaceOnGround(player, LookoutX, LookoutZ);
+            yield return null;
+            Assert.AreEqual(2, seq.PhaseIndex);
+
+            float focusWait = 0f;
+            while (cam.IsMissionFocusActive && focusWait < 4f)
+            {
+                focusWait += Time.deltaTime;
+                yield return null;
+            }
+            Assert.IsFalse(cam.IsMissionFocusActive);
+            PlaceOnGround(player, -47f, 18f);
+            yield return null;
+            Assert.AreEqual(2, seq.PhaseIndex);
+            Assert.IsFalse(encounter.IsAlarmed, "Road entry alone must not be reported as an attack.");
+            Assert.IsFalse(mines.PlantingEnabled, "Observation still gates mine placement.");
+
+            PlaceOnGround(player, LookoutX, LookoutZ);
+            float elapsed = 0f;
+            while (seq.PhaseIndex == 2 && elapsed < 8f)
+            {
+                Transform focus = seq.CurrentPhase.observationTarget;
+                Vector3 to = focus.position + Vector3.up * 1.4f - cam.ActiveCamera.transform.position;
+                float flat = new Vector2(to.x, to.z).magnitude;
+                cam.SetRotation(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg,
+                    -Mathf.Atan2(to.y, Mathf.Max(0.001f, flat)) * Mathf.Rad2Deg);
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
+            Assert.AreEqual(3, seq.PhaseIndex, "Returning to the lookout must unlock the mines.");
+            Assert.IsTrue(mines.PlantingEnabled);
+        }
+
+        [UnityTest]
         public IEnumerator Level01_ConvoyMovesOnSpline_MinePlantAndDetonate_CompletesMission()
         {
             yield return LoadLevel01();

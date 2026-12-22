@@ -220,7 +220,11 @@ namespace MobileTacticalFPS.Mission
                     observer = vehicle;
             }
 
-            bool earlyAttack = !combat && (damagedEarly || roadBreach);
+            // Crossing the road is a routing mistake, not proof that the convoy
+            // saw a shot. Visibility and the searchlights handle detection below.
+            if (roadBreach)
+                _presentation?.ShowThreat(0f, "GÖZLEM TAMAMLANMADI · SİPERE DÖN", 0.3f);
+            bool earlyAttack = !combat && damagedEarly;
             if (!_alarmed)
             {
                 float vehicleRate = observer ? 1f / suspicionSeconds : 0f;
@@ -232,7 +236,7 @@ namespace MobileTacticalFPS.Mission
                     _detection = Mathf.Max(0f, _detection - suspicionDecayPerSecond * Time.deltaTime);
 
                 if (earlyAttack)
-                    RaiseAlarm(true, damagedEarly ? "early:vehicleDamaged" : "early:roadBreach");
+                    RaiseAlarm(true, "early:vehicleDamaged");
                 else if (_detection >= 1f)
                     RaiseAlarm(false, "meter:observer=" + (observer ? observer.name : "-") +
                         ",towers=" + _seeingTowers.Count + ",player=" + _player.transform.position.ToString("F1"));
