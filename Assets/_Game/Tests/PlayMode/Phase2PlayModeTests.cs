@@ -1675,6 +1675,24 @@ namespace MobileTacticalFPS.Tests
             Assert.IsFalse(h1.IsEngineAudioPlaying, "Destroyed convoy vehicle must stop its diesel loop.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_StealthAudioAndMissionSummary_WorkCleanly()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetStealthTickClip());
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetAlarmStingerClip());
+
+            MissionManager mgr = Object.FindAnyObjectByType<MissionManager>();
+            Assert.IsNotNull(mgr);
+            mgr.CompleteSequence();
+            yield return null;
+            yield return null;
+            Assert.AreEqual(MissionState.Completed, mgr.State);
+            StringAssert.Contains("Süre", mgr.FailureReason);
+            StringAssert.Contains("Altın", mgr.FailureReason);
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

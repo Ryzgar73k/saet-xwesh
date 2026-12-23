@@ -67,6 +67,9 @@ namespace MobileTacticalFPS.Mission
         private bool _pendingSequenceCompletion;
         private string _pendingSequenceFailure;
         private string _pendingPlayerDeathReason;
+        private float _missionStartedAt;
+        private int _headshotCount;
+        private int _hitsLanded;
 
         public LevelConfig Config => levelConfig;
         public MissionState State { get; private set; } = MissionState.InProgress;
@@ -110,6 +113,11 @@ namespace MobileTacticalFPS.Mission
                 playerHealth.OnDamaged += HandlePlayerDamaged;
                 playerHealth.OnDied += HandlePlayerDied;
             }
+            if (weaponController)
+            {
+                weaponController.TargetHitConfirmed -= HandleWeaponHit;
+                weaponController.TargetHitConfirmed += HandleWeaponHit;
+            }
         }
 
         private void OnDisable()
@@ -120,10 +128,22 @@ namespace MobileTacticalFPS.Mission
                 playerHealth.OnDamaged -= HandlePlayerDamaged;
                 playerHealth.OnDied -= HandlePlayerDied;
             }
+            if (weaponController)
+            {
+                weaponController.TargetHitConfirmed -= HandleWeaponHit;
+            }
+        }
+
+        private void HandleWeaponHit(DamageInfo info)
+        {
+            _hitsLanded++;
+            if (info.IsHeadshot)
+                _headshotCount++;
         }
 
         private void Start()
         {
+            _missionStartedAt = Time.time;
             // Re-discover once everything has run Awake/OnEnable: targets enabled during
             // Start (or spawned slightly later) must be tracked, otherwise the level can
             // never complete. Subscribe keeps existing handlers (we unsubscribe first).
@@ -167,8 +187,17 @@ namespace MobileTacticalFPS.Mission
             }
             if (_pendingSequenceCompletion)
             {
-                SetState(MissionState.Completed, "Görev tamamlandı.");
-                PlayerProgress.AddGold(75);
+                ConvoyEncounterController encounter = FindAnyObjectByType<ConvoyEncounterController>();
+                bool cleanStealth = encounter && !encounter.IsAlarmed;
+                int gold = cleanStealth ? 100 : 75;
+                float elapsed = Mathf.Max(0f, Time.time - _missionStartedAt);
+                int mm = Mathf.FloorToInt(elapsed / 60f);
+                int ss = Mathf.FloorToInt(elapsed % 60f);
+                string summary = encounter
+                    ? $"Görev tamamlandı · Süre {mm:00}:{ss:00} · {(cleanStealth ? "Temiz Gizlilik (+25 Altın)" : "Alarm Verildi")} · Kafadan Vuruş: {_headshotCount} · +{gold} Altın"
+                    : $"Görev tamamlandı · Süre {mm:00}:{ss:00} · Kafadan Vuruş: {_headshotCount} · +{gold} Altın";
+                SetState(MissionState.Completed, summary);
+                PlayerProgress.AddGold(gold);
             }
         }
 

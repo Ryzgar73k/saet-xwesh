@@ -69,7 +69,13 @@ namespace MobileTacticalFPS.Audio
 
         private bool IsStandingOnAsphalt()
         {
-            Vector3 origin = transform.position + Vector3.up * 0.35f;
+            Vector3 p = transform.position;
+            // Fast corridor match for Level 01 asphalt ribbon (no extra MeshCollider needed)
+            if ((Mathf.Abs(p.z - 18f) <= 5.2f && p.x >= -46f && p.x <= 112f)
+                || (Mathf.Abs(p.x + 42f) <= 5.2f && p.z >= 14f && p.z <= 192f))
+                return true;
+
+            Vector3 origin = p + Vector3.up * 0.35f;
             if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 0.9f, ~0, QueryTriggerInteraction.Ignore))
             {
                 string n = hit.collider ? hit.collider.name : string.Empty;

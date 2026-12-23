@@ -158,6 +158,7 @@ namespace MobileTacticalFPS.Mission
                 foreach (ConvoyVehicle vehicle in vehicles)
                     if (vehicle) vehicle.OnAttacked -= OnVehicleAttacked;
             if (_arcMaterial) Destroy(_arcMaterial);
+            if (_convoyTracerMat) { Destroy(_convoyTracerMat); _convoyTracerMat = null; }
         }
 
         private void OnVehicleAttacked(ConvoyVehicle vehicle, DamageInfo info)
@@ -288,9 +289,18 @@ namespace MobileTacticalFPS.Mission
                 float towerRate = towerSpotted ? 1f / searchlightSecondsToAlarm : 0f;
                 float fillRate = Mathf.Max(vehicleRate, towerRate);
                 if (fillRate > 0f)
+                {
                     _detection = Mathf.Min(1f, _detection + fillRate * Time.deltaTime);
+                    if (Time.time >= _nextStealthTickAt)
+                    {
+                        ProceduralCombatAudio.PlayStealthTick(_detection);
+                        _nextStealthTickAt = Time.time + Mathf.Lerp(0.42f, 0.14f, _detection);
+                    }
+                }
                 else
+                {
                     _detection = Mathf.Max(0f, _detection - suspicionDecayPerSecond * Time.deltaTime);
+                }
 
                 if (earlyAttack)
                     RaiseAlarm(true, "early:vehicleDamaged");
@@ -315,17 +325,20 @@ namespace MobileTacticalFPS.Mission
                 if (_exposure >= exposedSecondsToFire && Time.time >= _nextShotAt)
                 {
                     _nextShotAt = Time.time + guardShotInterval;
+                    Vector3 shotOrigin = observer.transform.position + Vector3.up * 2f;
+                    Vector3 shotTarget = _player.transform.position + Vector3.up * 1.0f;
                     if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
                         AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip,
-                            observer.transform.position + Vector3.up * 2f, 1f, 0.04f);
+                            shotOrigin, 1f, 0.04f);
+                    StartCoroutine(SpawnConvoyTracer(shotOrigin, shotTarget));
                     _health.TakeDamage(new DamageInfo
                     {
                         Amount = guardShotDamage,
                         Type = DamageType.Bullet,
                         Source = observer.gameObject,
                         Victim = _player.gameObject,
-                        HitPoint = _player.transform.position + Vector3.up,
-                        Direction = (_player.transform.position - observer.transform.position).normalized
+                        HitPoint = shotTarget,
+                        Direction = (shotTarget - shotOrigin).normalized
                     });
                 }
             }
@@ -349,6 +362,7 @@ namespace MobileTacticalFPS.Mission
             if (_alarmed) return;
             if (AllVehiclesDefeated() || (_sequence != null && _sequence.PhaseIndex >= 6)) return;
             _alarmed = true;
+            ProceduralCombatAudio.PlayAlarmStinger();
             LastAlarmReason = reason ?? string.Empty;
             _detection = 1f;
             _alertLockUntil = Time.time + 2.5f;
@@ -414,6 +428,34 @@ namespace MobileTacticalFPS.Mission
                 }
             }
             return count;
+        }
+
+        private float _nextStealthTickAt;
+        private Material _convoyTracerMat;
+
+        private System.Collections.IEnumerator SpawnConvoyTracer(Vector3 start, Vector3 end)
+        {
+            if (!_convoyTracerMat)
+            {
+                Shader shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                if (shader)
+                    _convoyTracerMat = new Material(shader) { color = new Color(1f, 0.68f, 0.22f, 0.9f) };
+            }
+            GameObject go = new GameObject("ConvoyTracer");
+            LineRenderer lr = go.AddComponent<LineRenderer>();
+            lr.positionCount = 2;
+            lr.SetPosition(0, start);
+            lr.SetPosition(1, end);
+            lr.startWidth = 0.06f;
+            lr.endWidth = 0.025f;
+            lr.useWorldSpace = true;
+            lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            lr.receiveShadows = false;
+            lr.startColor = new Color(1f, 0.85f, 0.35f, 0.95f);
+            lr.endColor = new Color(1f, 0.45f, 0.12f, 0.55f);
+            if (_convoyTracerMat) lr.sharedMaterial = _convoyTracerMat;
+            yield return new WaitForSeconds(0.09f);
+            if (go) Destroy(go);
         }
 
         private void AlertExistingSoldiers()

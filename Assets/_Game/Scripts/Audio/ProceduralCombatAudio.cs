@@ -23,6 +23,8 @@ namespace MobileTacticalFPS.Audio
         private static AudioClip s_detonatorClick;
         private static AudioClip s_ricochet;
         private static AudioClip s_dieselEngine;
+        private static AudioClip s_stealthTick;
+        private static AudioClip s_alarmStinger;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetCache()
@@ -39,6 +41,8 @@ namespace MobileTacticalFPS.Audio
             DestroyClip(ref s_detonatorClick);
             DestroyClip(ref s_ricochet);
             DestroyClip(ref s_dieselEngine);
+            DestroyClip(ref s_stealthTick);
+            DestroyClip(ref s_alarmStinger);
         }
 
         private static void DestroyClip(ref AudioClip clip)
@@ -91,6 +95,18 @@ namespace MobileTacticalFPS.Audio
         {
             if (!AudioManager.Instance) return;
             AudioManager.Instance.PlayAt(GetMetalRicochetClip(), pos, 0.48f, 0.12f, 0.78f);
+        }
+
+        public static void PlayStealthTick(float detection01)
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetStealthTickClip(), Mathf.Lerp(0.16f, 0.38f, Mathf.Clamp01(detection01)));
+        }
+
+        public static void PlayAlarmStinger()
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetAlarmStingerClip(), 0.55f);
         }
 
         // ── Public cached clip getters ──────────────────────────────────────────
@@ -275,6 +291,39 @@ namespace MobileTacticalFPS.Audio
             }
             s_dieselEngine = MakeClip("Proc_DieselLoop", data, false);
             return s_dieselEngine;
+        }
+
+        public static AudioClip GetStealthTickClip()
+        {
+            if (s_stealthTick) return s_stealthTick;
+            int n = (int)(SampleRate * 0.085f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Sin(Mathf.Clamp01(t / 0.008f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * 36f);
+                float freq = Mathf.Lerp(420f, 560f, t / 0.085f);
+                data[i] = Mathf.Clamp(Mathf.Sin(2f * Mathf.PI * freq * t) * env * 0.75f, -1f, 1f);
+            }
+            s_stealthTick = MakeClip("Proc_StealthTick", data, false);
+            return s_stealthTick;
+        }
+
+        public static AudioClip GetAlarmStingerClip()
+        {
+            if (s_alarmStinger) return s_alarmStinger;
+            int n = (int)(SampleRate * 0.34f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float pulse1 = t < 0.14f ? Mathf.Exp(-t * 14f) * Mathf.Sin(2f * Mathf.PI * 820f * t) : 0f;
+                float t2 = t - 0.16f;
+                float pulse2 = t2 >= 0f ? Mathf.Exp(-t2 * 12f) * Mathf.Sin(2f * Mathf.PI * 640f * t2) : 0f;
+                data[i] = Mathf.Clamp((pulse1 + pulse2) * 0.7f, -1f, 1f);
+            }
+            s_alarmStinger = MakeClip("Proc_AlarmStinger", data, false);
+            return s_alarmStinger;
         }
 
         // ── Helpers ─────────────────────────────────────────────────────────────

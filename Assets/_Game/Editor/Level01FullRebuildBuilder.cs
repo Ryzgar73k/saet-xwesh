@@ -646,8 +646,9 @@ namespace MobileTacticalFPS.Editor
             string mortar = military + "Decorations/Mortar_001.prefab";
             string hedgehog = military + "Decorations/Hedgehog_001.prefab";
 
-            // Observation point dressing
+            // Observation point dressing (keep top below parapet height)
             Place(parent, "Lookout_Barrier", b06, -45.5f, -1.8f, 0f, false);
+            Place(parent, "Lookout_ParapetCrate", box03, -49f, 9.2f, 6f, false, 0.72f);
             Place(parent, "Lookout_Crate", box05, -51.5f, -1.8f, 14f, false);
             Place(parent, "Lookout_Tires", tires, -43.5f, 0.5f, 25f, false);
 
@@ -656,6 +657,8 @@ namespace MobileTacticalFPS.Editor
             Place(parent, "Ambush_WallBarrier_A", b08, -9f, 5.7f, 0f, false);
             Place(parent, "Ambush_WallBarrier_B", b08, -2f, 5.7f, 0f, false);
             Place(parent, "Ambush_WallBarrier_C", b08, 6f, 5.7f, 0f, false);
+            Place(parent, "Ambush_NorthTrim_A", b08, -8f, 8.15f, 180f, false, 0.9f);
+            Place(parent, "Ambush_NorthTrim_B", b08, 3f, 8.15f, 180f, false, 0.9f);
             // Soften west end-cap of Ambush_SouthShelter seen from Lookout
             Place(parent, "Ambush_WestEnd_Barrier", b08, -14.8f, 6.2f, 90f, false);
             Place(parent, "Ambush_WestEnd_Tires", tires, -15.2f, 4.8f, 25f, false);
@@ -748,7 +751,7 @@ namespace MobileTacticalFPS.Editor
             GameObject obj = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
             obj.name = name;
             obj.transform.localScale = Vector3.Scale(obj.transform.localScale, nonUniformScale);
-            obj.transform.SetPositionAndRotation(OnGround(new Vector3(x, 0f, z), -0.65f),
+            obj.transform.SetPositionAndRotation(OnGround(new Vector3(x, 0f, z), -0.38f),
                 Quaternion.Euler(tiltDeg, yaw, tiltDeg * 0.6f));
             foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
                 UnityEngine.Object.DestroyImmediate(collider);
