@@ -117,7 +117,8 @@ namespace MobileTacticalFPS.VFX
             if (!decal) return null;
 
             float diameter = Mathf.Max(0.8f, radius * 2f);
-            decal.transform.position = groundPos + groundNormal * 0.045f;
+            // Lift above road ribbon (+0.045m) so craters visibly char asphalt without z-fighting.
+            decal.transform.position = groundPos + groundNormal * 0.085f;
             // Align quad (+Z normal in Unity primitive) with -groundNormal so front face points up.
             decal.transform.rotation = Quaternion.LookRotation(-groundNormal, Vector3.forward);
             decal.transform.localScale = new Vector3(diameter, diameter, 1f);

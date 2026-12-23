@@ -365,6 +365,11 @@ namespace MobileTacticalFPS.Weapons
                     FireOnce(current, data);
                 else if (CanReload(data))
                     StartReload(current);
+                else if (_inputSource != null && _inputSource.FirePressed)
+                {
+                    _nextFireTime = Time.time + 0.25f;
+                    ProceduralCombatAudio.PlayDryFireClick();
+                }
             }
 
             // ── Aim Assist (throttled, zero per-frame GC) ─────────────────────────

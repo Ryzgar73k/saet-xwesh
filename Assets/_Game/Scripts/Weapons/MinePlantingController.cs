@@ -388,6 +388,7 @@ namespace MobileTacticalFPS.Weapons
             }
 
             _plantedMines.Add(instance);
+            AttachArmedBeacon(instance);
             RemainingMines = Mathf.Max(0, RemainingMines - 1);
 
             if (AudioManager.Instance && AudioManager.Instance.MinePlantClip)
@@ -398,6 +399,63 @@ namespace MobileTacticalFPS.Weapons
             SyncTouchDetonateButton();
             MineStateChanged?.Invoke();
             return true;
+        }
+
+        private static Mesh s_beaconSphereMesh;
+
+        private static void AttachArmedBeacon(GameObject mine)
+        {
+            if (!mine || mine.transform.Find("ArmedBeacon")) return;
+            if (!s_beaconSphereMesh)
+            {
+                GameObject tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                s_beaconSphereMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
+                DestroyImmediate(tmp);
+            }
+            GameObject beacon = new GameObject("ArmedBeacon", typeof(MeshFilter), typeof(MeshRenderer));
+            beacon.transform.SetParent(mine.transform, false);
+            beacon.transform.localPosition = Vector3.up * 0.14f;
+            beacon.transform.localScale = Vector3.one * 0.065f;
+            beacon.GetComponent<MeshFilter>().sharedMesh = s_beaconSphereMesh;
+            MeshRenderer mr = beacon.GetComponent<MeshRenderer>();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            beacon.AddComponent<PlantedMineBeaconPulse>();
+        }
+
+        private sealed class PlantedMineBeaconPulse : MonoBehaviour
+        {
+            private MeshRenderer _renderer;
+            private Material _material;
+            private float _phase;
+            private static readonly Color BrightRed = new Color(2.6f, 0.18f, 0.12f, 1f);
+            private static readonly Color DimRed = new Color(0.35f, 0.04f, 0.04f, 1f);
+
+            private void Awake()
+            {
+                _renderer = GetComponent<MeshRenderer>();
+                Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                if (shader)
+                {
+                    _material = new Material(shader) { name = "Proc_MineBeacon" };
+                    _renderer.sharedMaterial = _material;
+                }
+                _phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            }
+
+            private void Update()
+            {
+                if (!_material) return;
+                float pulse = Mathf.Pow(0.5f + 0.5f * Mathf.Sin((Time.time * 1.8f * Mathf.PI * 2f) + _phase), 3f);
+                Color col = Color.Lerp(DimRed, BrightRed, pulse);
+                if (_material.HasProperty("_BaseColor")) _material.SetColor("_BaseColor", col);
+                else if (_material.HasProperty("_Color")) _material.color = col;
+            }
+
+            private void OnDestroy()
+            {
+                if (_material) Destroy(_material);
+            }
         }
 
         public bool DetonateAll()

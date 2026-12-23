@@ -25,6 +25,7 @@ namespace MobileTacticalFPS.Audio
         private static AudioClip s_dieselEngine;
         private static AudioClip s_stealthTick;
         private static AudioClip s_alarmStinger;
+        private static AudioClip s_dryFire;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetCache()
@@ -43,6 +44,7 @@ namespace MobileTacticalFPS.Audio
             DestroyClip(ref s_dieselEngine);
             DestroyClip(ref s_stealthTick);
             DestroyClip(ref s_alarmStinger);
+            DestroyClip(ref s_dryFire);
         }
 
         private static void DestroyClip(ref AudioClip clip)
@@ -107,6 +109,12 @@ namespace MobileTacticalFPS.Audio
         {
             if (!AudioManager.Instance) return;
             AudioManager.Instance.PlayUi(GetAlarmStingerClip(), 0.55f);
+        }
+
+        public static void PlayDryFireClick()
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetDryFireClickClip(), 0.42f);
         }
 
         // ── Public cached clip getters ──────────────────────────────────────────
@@ -324,6 +332,13 @@ namespace MobileTacticalFPS.Audio
             }
             s_alarmStinger = MakeClip("Proc_AlarmStinger", data, false);
             return s_alarmStinger;
+        }
+
+        public static AudioClip GetDryFireClickClip()
+        {
+            if (s_dryFire) return s_dryFire;
+            s_dryFire = BuildClickClip("Proc_DryFire", 1650f, 0.055f, 0.72f);
+            return s_dryFire;
         }
 
         // ── Helpers ─────────────────────────────────────────────────────────────

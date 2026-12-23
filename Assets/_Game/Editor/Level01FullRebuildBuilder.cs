@@ -425,9 +425,7 @@ namespace MobileTacticalFPS.Editor
         {
             const string military = "Assets/ThirdParty/Military_Free/Prefabs/";
             const string nature = "Assets/Polytope Studio/Lowpoly_Environments/Prefabs/";
-            const string menhir = nature + "Rocks/PT_Menhir_Rock_02.prefab";
             const string genericRock = nature + "Rocks/PT_Generic_Rock_01.prefab";
-            const string oreRock = nature + "Rocks/PT_Ore_Rock_01.prefab";
             const string riverPile = nature + "Rocks/PT_River_Rock_Pile_02.prefab";
             const string deadShrub = nature + "Shrubs/PT_Generic_Shrub_01_dead.prefab";
             const string grass03 = military + "Decorations/Grass_003.prefab";
@@ -579,8 +577,6 @@ namespace MobileTacticalFPS.Editor
             PlaceRock(parent, "Roadblock_Rock_A", rockA, 111f, 24.5f, 20f, 6f, new Vector3(2.8f, 1.4f, 2.4f), true);
             PlaceRock(parent, "Roadblock_Rock_B", rockB, 113f, 20f, -45f, -5f, new Vector3(2.5f, 1.3f, 2.2f), true);
             PlaceRock(parent, "Roadblock_Rock_C", rockA, 115f, 28f, 100f, 7f, new Vector3(3.0f, 1.6f, 2.5f), true);
-            // Hide menhir unused warning cleanly
-            _ = menhir;
 
             // 9. Dead pines (only grounded PT_Pine_Tree_03_dead, NEVER dead_cut whose pivot floats!)
             Vector2[] treeSpots =
@@ -634,7 +630,6 @@ namespace MobileTacticalFPS.Editor
 
         private static void DressCoverProps(Transform parent, string military)
         {
-            string b04 = military + "Decorations/Barrier_004.prefab";
             string b06 = military + "Decorations/Barrier_006.prefab";
             string b07 = military + "Decorations/Barrier_007.prefab";
             string b08 = military + "Decorations/Barrier_008.prefab";
@@ -713,7 +708,7 @@ namespace MobileTacticalFPS.Editor
             plinth.transform.localScale = new Vector3(size, height, size);
             Material mat = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_Cover.mat");
             if (mat) plinth.GetComponent<MeshRenderer>().sharedMaterial = mat;
-            GameObjectUtility.SetStaticEditorFlags(plinth, StaticEditorFlags.NavigationStatic | StaticEditorFlags.BatchingStatic);
+            GameObjectUtility.SetStaticEditorFlags(plinth, StaticEditorFlags.BatchingStatic);
 
             // Narrow leg-core collider lets bullets pass between open lattice struts above base.
             BoxCollider core = tower.gameObject.AddComponent<BoxCollider>();
@@ -737,9 +732,7 @@ namespace MobileTacticalFPS.Editor
             foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
                 UnityEngine.Object.DestroyImmediate(collider);
             if (solid) FitBoxCollider(obj);
-            var flags = StaticEditorFlags.BatchingStatic;
-            if (solid) flags |= StaticEditorFlags.NavigationStatic;
-            GameObjectUtility.SetStaticEditorFlags(obj, flags);
+            GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
             return obj;
         }
 
@@ -756,8 +749,7 @@ namespace MobileTacticalFPS.Editor
             foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
                 UnityEngine.Object.DestroyImmediate(collider);
             if (solid) FitBoxCollider(obj);
-            var flags = StaticEditorFlags.BatchingStatic | (solid ? StaticEditorFlags.NavigationStatic : 0);
-            GameObjectUtility.SetStaticEditorFlags(obj, flags);
+            GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
             return obj;
         }
 
@@ -800,6 +792,10 @@ namespace MobileTacticalFPS.Editor
             source.volume = 0.18f;
             var binder = go.AddComponent<MobileTacticalFPS.Audio.AudioVolumeBinder>();
             binder.Configure(0.18f, false);
+
+            GameObject dust = new GameObject("PreDawn_DustMotes");
+            dust.transform.SetParent(parent, false);
+            dust.AddComponent<MobileTacticalFPS.VFX.PreDawnDustMotes>();
         }
 
         private static void ConfigureLighting(Transform parent)
@@ -1200,7 +1196,7 @@ namespace MobileTacticalFPS.Editor
             go.transform.SetPositionAndRotation(worldCenter, rot);
             go.transform.localScale = new Vector3(scale.x, actualHeight, scale.z);
             go.GetComponent<MeshRenderer>().sharedMaterial = material;
-            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.NavigationStatic | StaticEditorFlags.BatchingStatic);
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
         }
 
         private static void BuildLandmarks(Transform parent, Material cover, Material ground)

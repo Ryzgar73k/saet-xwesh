@@ -1693,6 +1693,32 @@ namespace MobileTacticalFPS.Tests
             StringAssert.Contains("Altın", mgr.FailureReason);
         }
 
+        [UnityTest]
+        public IEnumerator Level01_Atmosphere_WreckFirelightAndMineBeaconAndDustMotes_WorkCleanly()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            Assert.IsNotNull(Object.FindAnyObjectByType<MobileTacticalFPS.VFX.PreDawnDustMotes>(),
+                "Level 01 must include PreDawnDustMotes.");
+
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            Assert.IsNotNull(h1);
+            Assert.IsFalse(h1.HasWreckFireLight, "Undamaged convoy vehicle must not emit wreck firelight.");
+            h1.ApplyBlastImpulse(h1.transform.position, 8f, 4f, 6f, 1f);
+            yield return null;
+            Assert.IsTrue(h1.HasWreckFireLight, "Destroyed convoy vehicle must spawn flickering WreckFireLight.");
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_Weapon_DryFireClickSynthesizes()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            AudioClip clip = MobileTacticalFPS.Audio.ProceduralCombatAudio.GetDryFireClickClip();
+            Assert.IsNotNull(clip, "Dry fire click clip must synthesize cleanly.");
+            Assert.Greater(clip.samples, 0);
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

@@ -90,6 +90,9 @@ namespace FpsGame.Gameplay
         private Collider[] _ownColliders;
         private GameObject _headlightsRoot;
         private AudioSource _engineAudio;
+        private Light _wreckFireLight;
+        private float _wreckFireBaseIntensity;
+        private float _wreckFirePhase;
         private float _currentHealth;
         private float _splineT;
         private int _waypointIndex;
@@ -112,6 +115,7 @@ namespace FpsGame.Gameplay
         public bool IsDefeated => IsHitByBlast;
         public bool HasEscaped { get; private set; }
         public bool IsEngineAudioPlaying => _engineAudio && _engineAudio.isPlaying;
+        public bool HasWreckFireLight => _wreckFireLight && _wreckFireLight.enabled;
         public bool RouteComplete => _routeComplete;
         public float SplineProgress => _splineT;
         public float LateralOffset => _lateralOffset;
@@ -262,6 +266,16 @@ namespace FpsGame.Gameplay
                 }
                 _rigidbody.isKinematic = true;
                 _wreckFrozen = true;
+            }
+        }
+
+        private void Update()
+        {
+            if (IsHitByBlast && _wreckFireLight)
+            {
+                float t = Time.time + _wreckFirePhase;
+                float flicker = Mathf.Sin(t * 11.3f) * 0.9f + Mathf.Sin(t * 19.7f) * 0.55f;
+                _wreckFireLight.intensity = Mathf.Max(2.5f, _wreckFireBaseIntensity + flicker);
             }
         }
 
@@ -769,13 +783,28 @@ namespace FpsGame.Gameplay
 
         private void SpawnWreckSmoke()
         {
-            if (_wreckSmokeSpawned || !wreckSmokePrefab)
-                return;
-
-            _wreckSmokeSpawned = true;
-            GameObject smoke = Instantiate(wreckSmokePrefab, transform);
-            smoke.transform.localPosition = wreckSmokeLocalOffset;
-            smoke.transform.localRotation = Quaternion.identity;
+            if (!_wreckSmokeSpawned && wreckSmokePrefab)
+            {
+                _wreckSmokeSpawned = true;
+                GameObject smoke = Instantiate(wreckSmokePrefab, transform);
+                smoke.transform.localPosition = wreckSmokeLocalOffset;
+                smoke.transform.localRotation = Quaternion.identity;
+            }
+            if (!_wreckFireLight)
+            {
+                GameObject fireGo = new GameObject("WreckFireLight");
+                fireGo.transform.SetParent(transform, false);
+                fireGo.transform.localPosition = wreckSmokeLocalOffset + Vector3.up * 0.35f;
+                _wreckFireLight = fireGo.AddComponent<Light>();
+                _wreckFireLight.type = LightType.Point;
+                _wreckFireLight.range = 14f;
+                _wreckFireLight.color = new Color(1f, 0.44f, 0.14f);
+                _wreckFireBaseIntensity = 6.2f;
+                _wreckFireLight.intensity = _wreckFireBaseIntensity;
+                _wreckFireLight.shadows = LightShadows.None;
+                _wreckFireLight.renderMode = LightRenderMode.Auto;
+                _wreckFirePhase = UnityEngine.Random.Range(0f, 10f);
+            }
         }
 
         private void DisableHeadlights()
