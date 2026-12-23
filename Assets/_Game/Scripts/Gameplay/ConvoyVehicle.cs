@@ -88,6 +88,7 @@ namespace FpsGame.Gameplay
 
         private Rigidbody _rigidbody;
         private Collider[] _ownColliders;
+        private GameObject _headlightsRoot;
         private float _currentHealth;
         private float _splineT;
         private int _waypointIndex;
@@ -128,6 +129,9 @@ namespace FpsGame.Gameplay
 
             if (_rigidbody && vehicleMass > 0f)
                 _rigidbody.mass = Mathf.Max(1f, vehicleMass);
+
+            Transform hl = transform.Find("Hummer_Headlights");
+            if (hl) _headlightsRoot = hl.gameObject;
 
             ConfigureKinematicBody();
         }
@@ -306,6 +310,7 @@ namespace FpsGame.Gameplay
             _currentHealth = 0f;
             IsHitByBlast = true;
             _routeComplete = true;
+            DisableHeadlights();
 
             if (_rigidbody)
             {
@@ -723,6 +728,17 @@ namespace FpsGame.Gameplay
             GameObject smoke = Instantiate(wreckSmokePrefab, transform);
             smoke.transform.localPosition = wreckSmokeLocalOffset;
             smoke.transform.localRotation = Quaternion.identity;
+        }
+
+        private void DisableHeadlights()
+        {
+            if (!_headlightsRoot)
+            {
+                Transform hl = transform.Find("Hummer_Headlights");
+                if (hl) _headlightsRoot = hl.gameObject;
+            }
+            if (_headlightsRoot)
+                _headlightsRoot.SetActive(false);
         }
 
         private void SnapToGround()

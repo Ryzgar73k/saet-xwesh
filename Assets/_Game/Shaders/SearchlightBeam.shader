@@ -101,8 +101,8 @@ Shader "MobileTacticalFPS/SearchlightBeam"
 
                 half alpha = _Color.a * silhouette * depthFade * nearFade * farFade;
                 half3 color = _Color.rgb * _Intensity * sourceGlow;
-                // Attenuate additive haze in distance fog by fading toward black so it never burns through fog.
-                half fogAtten = saturate(1.0 - ComputeFogIntensity(input.fogFactor) * 0.85);
+                // Attenuate additive haze in distance fog while keeping beams readable in pre-dawn mist.
+                half fogAtten = saturate(1.0 - ComputeFogIntensity(input.fogFactor) * 0.52);
                 return half4(color * fogAtten, saturate(alpha * fogAtten));
             }
             ENDHLSL

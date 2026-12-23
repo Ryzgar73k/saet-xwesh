@@ -98,6 +98,7 @@ namespace MobileTacticalFPS.Editor
             BuildDressing(root.transform);
             BuildAmbience(root.transform);
             ConfigureLighting(root.transform);
+            BuildCampLanterns(root.transform);
             ConfigureSpline(splineObject.GetComponent<SplineContainer>());
             ConfigureConvoy(convoy, splineObject.GetComponent<SplineContainer>());
             ConfigurePlayer(player);
@@ -379,7 +380,7 @@ namespace MobileTacticalFPS.Editor
             GameObject towerA = Place(parent, "Observation_RelayTower",
                 military + "Buildings/Tower_003.prefab", -57f, -2f, 25f, false);
             BuildTowerPlinth(towerA.transform, parent, -57f, -2f, 5.2f);
-            BuildTowerSearchlight(towerA.transform, parent, "A", 90f, 10.2f, 4.5f, 95f,
+            BuildTowerSearchlight(towerA.transform, parent, "A", 90f, 10.2f, 4.5f, 145f,
                 4.5f, 2.0f, 0f, new[]
                 {
                     new Vector2(-38f, 18f), new Vector2(0f, 18f), new Vector2(20f, 18f)
@@ -389,7 +390,7 @@ namespace MobileTacticalFPS.Editor
             GameObject towerB = Place(parent, "KillZone_Watchtower",
                 military + "Buildings/Tower_003.prefab", 70f, 10f, -30f, false);
             BuildTowerPlinth(towerB.transform, parent, 70f, 10f, 5.2f);
-            BuildTowerSearchlight(towerB.transform, parent, "B", 40f, 11f, 4.5f, 70f,
+            BuildTowerSearchlight(towerB.transform, parent, "B", 40f, 11f, 4.5f, 110f,
                 8f, 2.4f, 8.7f, new[]
                 {
                     new Vector2(40f, 18f), new Vector2(40f, 3.5f)
@@ -509,24 +510,24 @@ namespace MobileTacticalFPS.Editor
 
         private static void ConfigureLighting(Transform parent)
         {
-            // Crisp golden-blue early morning: readable terrain, strong warm/cool separation.
+            // Misty pre-dawn ambience: tense restricted visibility where searchlights, headlights and silhouettes pop.
             Light sun = GameObject.Find("Directional Light")?.GetComponent<Light>();
             if (sun)
             {
-                sun.transform.rotation = Quaternion.Euler(22f, 202f, 0f);
-                sun.color = new Color(1f, 0.85f, 0.67f);
-                sun.intensity = 1.75f;
+                sun.transform.rotation = Quaternion.Euler(11f, 206f, 0f);
+                sun.color = new Color(0.96f, 0.74f, 0.60f);
+                sun.intensity = 1.12f;
                 sun.shadows = LightShadows.Soft;
             }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.50f, 0.53f, 0.60f);
-            RenderSettings.fogStartDistance = 65f;
-            RenderSettings.fogEndDistance = 225f;
+            RenderSettings.fogColor = new Color(0.26f, 0.29f, 0.38f);
+            RenderSettings.fogStartDistance = 34f;
+            RenderSettings.fogEndDistance = 140f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.50f, 0.58f, 0.74f);
-            RenderSettings.ambientEquatorColor = new Color(0.54f, 0.50f, 0.46f);
-            RenderSettings.ambientGroundColor = new Color(0.36f, 0.33f, 0.29f);
+            RenderSettings.ambientSkyColor = new Color(0.30f, 0.36f, 0.50f);
+            RenderSettings.ambientEquatorColor = new Color(0.38f, 0.34f, 0.36f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.20f, 0.22f);
 
             Shader skyShader = Shader.Find("MobileTacticalFPS/DesertSkybox");
             if (skyShader)
@@ -538,26 +539,26 @@ namespace MobileTacticalFPS.Editor
                     skyMat = new Material(skyShader) { name = "L01_DawnSkybox" };
                     AssetDatabase.CreateAsset(skyMat, skyPath);
                 }
-                skyMat.SetColor("_ZenithColor", new Color(0.18f, 0.30f, 0.52f, 1f));
-                skyMat.SetColor("_HorizonColor", new Color(0.74f, 0.62f, 0.56f, 1f));
-                skyMat.SetColor("_GroundColor", new Color(0.38f, 0.38f, 0.42f, 1f));
-                skyMat.SetColor("_SunColor", new Color(1f, 0.84f, 0.62f, 1f));
-                skyMat.SetColor("_CloudColor", new Color(0.92f, 0.80f, 0.72f, 1f));
+                skyMat.SetColor("_ZenithColor", new Color(0.06f, 0.10f, 0.22f, 1f));
+                skyMat.SetColor("_HorizonColor", new Color(0.44f, 0.35f, 0.40f, 1f));
+                skyMat.SetColor("_GroundColor", new Color(0.20f, 0.22f, 0.29f, 1f));
+                skyMat.SetColor("_SunColor", new Color(1f, 0.74f, 0.52f, 1f));
+                skyMat.SetColor("_CloudColor", new Color(0.56f, 0.45f, 0.48f, 1f));
                 if (sun)
                 {
                     Vector3 sunDir = -sun.transform.forward;
                     skyMat.SetVector("_SunDirection", new Vector4(sunDir.x, sunDir.y, sunDir.z, 0f));
                 }
-                skyMat.SetFloat("_SunSize", 0.008f);
-                skyMat.SetFloat("_Exposure", 0.95f);
-                skyMat.SetFloat("_SunGlow", 0.65f);
-                skyMat.SetFloat("_CloudCover", 0.48f);
-                skyMat.SetFloat("_CloudOpacity", 0.48f);
+                skyMat.SetFloat("_SunSize", 0.0012f);
+                skyMat.SetFloat("_SunGlow", 0.72f);
+                skyMat.SetFloat("_Exposure", 0.80f);
+                skyMat.SetFloat("_CloudCover", 0.44f);
+                skyMat.SetFloat("_CloudOpacity", 0.55f);
                 EditorUtility.SetDirty(skyMat);
                 RenderSettings.skybox = skyMat;
             }
 
-            // Global Post-Processing Volume for ACES tonemapping + crisp dawn contrast.
+            // Global Post-Processing Volume for ACES tonemapping + moody pre-dawn bloom & contrast.
             string profilePath = MaterialFolder + "/L01_PostProcessProfile.asset";
             var profile = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.VolumeProfile>(profilePath);
             if (!profile)
@@ -571,11 +572,17 @@ namespace MobileTacticalFPS.Editor
             tonemapping.mode.value = UnityEngine.Rendering.Universal.TonemappingMode.ACES;
             if (!profile.TryGet(out UnityEngine.Rendering.Universal.Bloom bloom))
                 bloom = profile.Add<UnityEngine.Rendering.Universal.Bloom>(true);
-            bloom.intensity.overrideState = true; bloom.intensity.value = 0.28f;
-            bloom.threshold.overrideState = true; bloom.threshold.value = 1.05f;
+            bloom.intensity.overrideState = true; bloom.intensity.value = 0.42f;
+            bloom.threshold.overrideState = true; bloom.threshold.value = 0.95f;
             if (!profile.TryGet(out UnityEngine.Rendering.Universal.Vignette vignette))
                 vignette = profile.Add<UnityEngine.Rendering.Universal.Vignette>(true);
-            vignette.intensity.overrideState = true; vignette.intensity.value = 0.22f;
+            vignette.intensity.overrideState = true; vignette.intensity.value = 0.26f;
+            vignette.smoothness.overrideState = true; vignette.smoothness.value = 0.38f;
+            if (!profile.TryGet(out UnityEngine.Rendering.Universal.ColorAdjustments colorAdj))
+                colorAdj = profile.Add<UnityEngine.Rendering.Universal.ColorAdjustments>(true);
+            colorAdj.postExposure.overrideState = true; colorAdj.postExposure.value = 0.18f;
+            colorAdj.contrast.overrideState = true; colorAdj.contrast.value = 10f;
+            colorAdj.saturation.overrideState = true; colorAdj.saturation.value = -5f;
             EditorUtility.SetDirty(profile);
 
             GameObject volGo = new GameObject("Level01_PostProcessVolume", typeof(UnityEngine.Rendering.Volume));
@@ -584,6 +591,66 @@ namespace MobileTacticalFPS.Editor
             volume.isGlobal = true;
             volume.priority = 10f;
             volume.sharedProfile = profile;
+        }
+
+        private static void BuildCampLanterns(Transform parent)
+        {
+            GameObject group = new GameObject("Camp_Lanterns");
+            group.transform.SetParent(parent, false);
+            Material bulbMat = UnlitColorMaterial("LanternBulb", new Color(2.5f, 1.6f, 0.7f, 1f));
+            var warmAmber = new Color(1f, 0.72f, 0.38f);
+            AddCampLantern(group.transform, "Lantern_Insertion", -158f, -79f, 2.2f, 11f, 3.6f, warmAmber, bulbMat);
+            AddCampLantern(group.transform, "Lantern_TowerA", -54f, -0.5f, 2.6f, 10f, 2.8f, warmAmber, bulbMat);
+            AddCampLantern(group.transform, "Lantern_EastGen", 80f, -9f, 2.3f, 12f, 3.8f, warmAmber, bulbMat);
+            AddCampLantern(group.transform, "Lantern_Extraction", 131f, -51f, 2.8f, 14f, 4.6f, new Color(0.95f, 0.85f, 0.55f), bulbMat);
+        }
+
+        private static void AddCampLantern(Transform parent, string name, float x, float z, float heightOffset,
+            float range, float intensity, Color color, Material bulbMat)
+        {
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = OnGround(new Vector3(x, 0f, z), heightOffset);
+
+            Light light = go.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.range = range;
+            light.intensity = intensity;
+            light.color = color;
+            light.shadows = LightShadows.None;
+            light.renderMode = LightRenderMode.Auto;
+
+            GameObject bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            UnityEngine.Object.DestroyImmediate(bulb.GetComponent<Collider>());
+            bulb.name = name + "_Bulb";
+            bulb.transform.SetParent(go.transform, false);
+            bulb.transform.localScale = Vector3.one * 0.22f;
+            MeshRenderer mr = bulb.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = bulbMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+        }
+
+        private static Material UnlitColorMaterial(string name, Color baseColor)
+        {
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            string path = MaterialFolder + "/L01_" + name + ".mat";
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (!shader) throw new InvalidOperationException("URP/Unlit shader is missing.");
+            Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!material)
+            {
+                material = new Material(shader) { name = "L01_" + name };
+                AssetDatabase.CreateAsset(material, path);
+            }
+            else if (material.shader != shader)
+            {
+                material.shader = shader;
+            }
+            material.SetColor("_BaseColor", baseColor);
+            EditorUtility.SetDirty(material);
+            return material;
         }
 
         private static void BuildTowerSearchlight(Transform tower, Transform parent, string key,
@@ -606,7 +673,7 @@ namespace MobileTacticalFPS.Editor
             spot.spotAngle = spotAngle;
             spot.innerSpotAngle = innerAngle;
             spot.intensity = intensity;
-            spot.color = new Color(1f, 0.92f, 0.74f);
+            spot.color = new Color(1f, 0.94f, 0.80f);
             spot.shadows = LightShadows.Hard;
             spot.renderMode = LightRenderMode.Auto;
             spot.shadowStrength = 0.92f;
@@ -697,9 +764,9 @@ namespace MobileTacticalFPS.Editor
             {
                 material.shader = shader;
             }
-            material.SetColor("_Color", new Color(1f, 0.90f, 0.68f, 0.33f));
-            material.SetFloat("_Intensity", 1.25f);
-            material.SetFloat("_EdgeSoftness", 1.6f);
+            material.SetColor("_Color", new Color(0.98f, 0.93f, 0.78f, 0.40f));
+            material.SetFloat("_Intensity", 1.65f);
+            material.SetFloat("_EdgeSoftness", 1.45f);
             material.SetFloat("_DepthFade", 0.9f);
             material.SetFloat("_NearFade", 0.03f);
             material.SetFloat("_FarFade", 0.22f);
@@ -709,18 +776,32 @@ namespace MobileTacticalFPS.Editor
 
         private static Material SearchlightLensMaterial()
         {
+            return UnlitColorMaterial("SearchlightLens", new Color(2.4f, 2.1f, 1.5f, 1f));
+        }
+
+        private static Material HeadlightBeamMaterial()
+        {
             if (!AssetDatabase.IsValidFolder(MaterialFolder))
                 AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
-            string path = MaterialFolder + "/L01_SearchlightLens.mat";
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (!shader) throw new InvalidOperationException("URP/Unlit shader is missing.");
+            string path = MaterialFolder + "/L01_HeadlightBeam.mat";
+            Shader shader = Shader.Find("MobileTacticalFPS/SearchlightBeam");
+            if (!shader) throw new InvalidOperationException("SearchlightBeam shader is missing.");
             Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (!material)
             {
-                material = new Material(shader) { name = "L01_SearchlightLens" };
+                material = new Material(shader) { name = "L01_HeadlightBeam" };
                 AssetDatabase.CreateAsset(material, path);
             }
-            material.SetColor("_BaseColor", new Color(1f, 0.88f, 0.62f, 1f));
+            else if (material.shader != shader)
+            {
+                material.shader = shader;
+            }
+            material.SetColor("_Color", new Color(1f, 0.93f, 0.78f, 0.22f));
+            material.SetFloat("_Intensity", 1.08f);
+            material.SetFloat("_EdgeSoftness", 1.5f);
+            material.SetFloat("_DepthFade", 0.7f);
+            material.SetFloat("_NearFade", 0.04f);
+            material.SetFloat("_FarFade", 0.30f);
             EditorUtility.SetDirty(material);
             return material;
         }
@@ -907,7 +988,100 @@ namespace MobileTacticalFPS.Editor
                         forward.sqrMagnitude > 0.01f ? Quaternion.LookRotation(forward) : Quaternion.identity);
                     EditorUtility.SetDirty(vehicles[i].transform);
                 }
+                BuildVehicleHeadlights(vehicles[i]);
             }
+        }
+
+        private static void BuildVehicleHeadlights(ConvoyVehicle vehicle)
+        {
+            if (!vehicle) return;
+            Transform existing = vehicle.transform.Find("Hummer_Headlights");
+            if (existing) UnityEngine.Object.DestroyImmediate(existing.gameObject);
+
+            Bounds localBounds = default;
+            bool hasBounds = false;
+            foreach (MeshFilter mf in vehicle.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (!mf || !mf.sharedMesh) continue;
+                Bounds mb = mf.sharedMesh.bounds;
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sy = -1; sy <= 1; sy += 2)
+                        for (int sz = -1; sz <= 1; sz += 2)
+                        {
+                            Vector3 corner = mb.center + Vector3.Scale(mb.extents, new Vector3(sx, sy, sz));
+                            Vector3 localPt = vehicle.transform.InverseTransformPoint(mf.transform.TransformPoint(corner));
+                            if (!hasBounds) { localBounds = new Bounds(localPt, Vector3.zero); hasBounds = true; }
+                            else localBounds.Encapsulate(localPt);
+                        }
+            }
+            if (!hasBounds)
+                localBounds = new Bounds(new Vector3(0f, 0.95f, 0f), new Vector3(2.1f, 1.9f, 4.5f));
+
+            GameObject root = new GameObject("Hummer_Headlights");
+            root.transform.SetParent(vehicle.transform, false);
+
+            Material lensMat = UnlitColorMaterial("HeadlightLens", new Color(2.8f, 2.5f, 1.9f, 1f));
+            Material tailMat = UnlitColorMaterial("TaillightLens", new Color(2.1f, 0.18f, 0.12f, 1f));
+            Material beamMat = HeadlightBeamMaterial();
+            Mesh beamMesh = BuildSearchlightBeamMesh("Headlight", 24f, 26f);
+
+            float halfX = Mathf.Clamp(localBounds.extents.x * 0.64f, 0.55f, 0.95f);
+            float lampY = localBounds.min.y + localBounds.size.y * 0.46f;
+            float frontZ = localBounds.max.z - 0.06f;
+            float rearZ = localBounds.min.z + 0.05f;
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string label = side < 0 ? "L" : "R";
+                GameObject lens = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                UnityEngine.Object.DestroyImmediate(lens.GetComponent<Collider>());
+                lens.name = "Headlight_Lens_" + label;
+                lens.transform.SetParent(root.transform, false);
+                lens.transform.localPosition = new Vector3(side * halfX, lampY, frontZ);
+                lens.transform.localScale = new Vector3(0.22f, 0.16f, 0.10f);
+                MeshRenderer lr = lens.GetComponent<MeshRenderer>();
+                lr.sharedMaterial = lensMat;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+
+                GameObject beam = new GameObject("Headlight_Beam_" + label, typeof(MeshFilter), typeof(MeshRenderer));
+                beam.transform.SetParent(root.transform, false);
+                beam.transform.localPosition = new Vector3(side * halfX, lampY, frontZ);
+                beam.transform.localRotation = Quaternion.Euler(7f, 0f, 0f);
+                beam.GetComponent<MeshFilter>().sharedMesh = beamMesh;
+                MeshRenderer br = beam.GetComponent<MeshRenderer>();
+                br.sharedMaterial = beamMat;
+                br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                br.receiveShadows = false;
+                br.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+                br.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+
+                GameObject tail = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                UnityEngine.Object.DestroyImmediate(tail.GetComponent<Collider>());
+                tail.name = "Taillight_Lens_" + label;
+                tail.transform.SetParent(root.transform, false);
+                tail.transform.localPosition = new Vector3(side * halfX, lampY, rearZ);
+                tail.transform.localScale = new Vector3(0.18f, 0.12f, 0.08f);
+                MeshRenderer tr = tail.GetComponent<MeshRenderer>();
+                tr.sharedMaterial = tailMat;
+                tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                tr.receiveShadows = false;
+            }
+
+            GameObject spotGo = new GameObject("Hummer_HeadlightSpot", typeof(Light));
+            spotGo.transform.SetParent(root.transform, false);
+            spotGo.transform.localPosition = new Vector3(0f, lampY + 0.08f, frontZ + 0.05f);
+            spotGo.transform.localRotation = Quaternion.Euler(8f, 0f, 0f);
+            Light spot = spotGo.GetComponent<Light>();
+            spot.type = LightType.Spot;
+            spot.range = 38f;
+            spot.spotAngle = 54f;
+            spot.innerSpotAngle = 22f;
+            spot.intensity = 44f;
+            spot.color = new Color(1f, 0.92f, 0.76f);
+            spot.shadows = LightShadows.None;
+            spot.renderMode = LightRenderMode.Auto;
+            EditorUtility.SetDirty(vehicle.gameObject);
         }
 
         private static void ConfigurePlayer(GameObject player)
