@@ -432,6 +432,10 @@ namespace MobileTacticalFPS.Gameplay
                 if (localHit.y >= headshotLocalY)
                     mult = headshotMultiplier;
             }
+            else if (info.Type == DamageType.Melee && !_alerted)
+            {
+                mult = 2.2f; // Unaware stealth melee takedown (50 * 2.2 = 110 >= 90 HP)
+            }
 
             float previousHealth = _currentHealth;
             _currentHealth = Mathf.Max(0f, _currentHealth - info.Amount * mult);
@@ -439,12 +443,10 @@ namespace MobileTacticalFPS.Gameplay
                 _flinchTimer = 0.14f;
             Damaged?.Invoke(info);
 
-            // Stealth takedown: a lethal melee blow on an unaware guard in stealth mode is silent.
-            // Everything else (non-lethal melee, any gunfire, non-stealth kills) alerts the area.
+            // Stealth takedown: a lethal melee blow on an unaware guard is always silent.
             bool silentStealthKill = _currentHealth <= 0f
                                      && info.Type == DamageType.Melee
-                                     && !_alerted
-                                     && stealthModeEnabled;
+                                     && !_alerted;
             if (silentStealthKill)
             {
                 Die();

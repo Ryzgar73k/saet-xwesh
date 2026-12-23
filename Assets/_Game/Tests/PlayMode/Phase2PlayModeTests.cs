@@ -1765,6 +1765,30 @@ namespace MobileTacticalFPS.Tests
             Assert.IsFalse(wc.IsMuzzleLightActive, "Dynamic muzzle light should extinguish quickly.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_Melee_UnalertedCrowbarStrike_IsOneHitTakedown()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            EnemySoldierAI guard = GameObject.Find("Counterattack_1")?.GetComponent<EnemySoldierAI>();
+            Assert.IsNotNull(encounter);
+            Assert.IsNotNull(guard);
+            Assert.IsFalse(guard.IsAlerted);
+
+            guard.TakeDamage(new MobileTacticalFPS.Combat.DamageInfo
+            {
+                Amount = 50f,
+                HitPoint = guard.transform.position + Vector3.up,
+                HitNormal = Vector3.back,
+                Direction = Vector3.forward,
+                Type = MobileTacticalFPS.Combat.DamageType.Melee
+            });
+            yield return null;
+            Assert.IsTrue(guard.IsDefeated, "Unalerted crowbar strike (50 * 2.2) must defeat guard in 1 hit.");
+            Assert.IsFalse(encounter.IsAlarmed, "Silent stealth takedown must not raise the shared alarm.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

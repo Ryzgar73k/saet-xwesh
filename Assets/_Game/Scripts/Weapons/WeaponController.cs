@@ -1004,13 +1004,21 @@ namespace MobileTacticalFPS.Weapons
                         Type      = DamageType.Melee,
                         Victim    = hit.collider.gameObject
                     };
+                    var soldier = hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>();
+                    bool wasUnalerted = soldier && !soldier.IsAlerted;
                     bool wasDead = IsHealthDead(hit.collider.gameObject);
                     dmg.VictimWasDead = wasDead;
                     damageable.TakeDamage(dmg);
                     TargetHitConfirmed?.Invoke(dmg);
-                    TryShowKillConfirm(hit.collider.gameObject, wasDead);
-
-                    cameraController?.AddWeaponKickShake(0.045f, 0.12f);
+                    if (!wasDead && IsHealthDead(hit.collider.gameObject))
+                    {
+                        cameraController?.AddTrauma(0.32f);
+                        GetHud()?.ShowKillConfirm(wasUnalerted ? "SESSİZ İMHA" : "YAKIN DÖVÜŞ İMHA");
+                    }
+                    else
+                    {
+                        cameraController?.AddWeaponKickShake(0.045f, 0.12f);
+                    }
                     GetHud()?.PulseCrosshairSpread(18f);
 
                     if (audio && audio.PlayerHitClip)
