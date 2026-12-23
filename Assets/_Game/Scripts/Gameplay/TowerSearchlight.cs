@@ -33,6 +33,12 @@ namespace FpsGame.Gameplay
         private float _motionTime;
         private float _focusRemaining;
         private Vector3 _focusDirection;
+        private Color _baseSpotColor = new Color(1f, 0.94f, 0.80f);
+        private bool _baseColorCaptured;
+        private MaterialPropertyBlock _beamMpb;
+        private float _alertLevel;
+
+        public float CurrentAlertLevel => _alertLevel;
 
         public Light SpotLight => spotLight;
         public Renderer BeamRenderer => beamRenderer;
@@ -73,6 +79,40 @@ namespace FpsGame.Gameplay
             ApplyLegacyRotation();
         }
 
+        private void Awake()
+        {
+            CaptureBaseColor();
+        }
+
+        private void CaptureBaseColor()
+        {
+            if (!_baseColorCaptured && spotLight)
+            {
+                _baseSpotColor = spotLight.color;
+                _baseColorCaptured = true;
+            }
+        }
+
+        /// <summary>Tints the searchlight and its haze cone from warm dawn white to amber warning or red alarm.</summary>
+        public void SetAlertLevel(float detection01, bool alarmed)
+        {
+            CaptureBaseColor();
+            _alertLevel = Mathf.Clamp01(alarmed ? 1f : detection01);
+            Color warnColor = new Color(1f, 0.62f, 0.22f);
+            Color alarmColor = new Color(1f, 0.22f, 0.16f);
+            Color target = alarmed ? alarmColor : Color.Lerp(_baseSpotColor, warnColor, _alertLevel);
+            if (spotLight)
+                spotLight.color = target;
+            if (beamRenderer)
+            {
+                if (_beamMpb == null) _beamMpb = new MaterialPropertyBlock();
+                beamRenderer.GetPropertyBlock(_beamMpb);
+                float alpha = alarmed ? 0.50f : Mathf.Lerp(0.40f, 0.46f, _alertLevel);
+                _beamMpb.SetColor("_Color", new Color(target.r, target.g, target.b, alpha));
+                beamRenderer.SetPropertyBlock(_beamMpb);
+            }
+        }
+
         private void OnEnable()
         {
             ResetSchedule();
@@ -83,6 +123,7 @@ namespace FpsGame.Gameplay
             _focusRemaining = 0f;
             _dwellRemaining = 0f;
             _motionTime = 0f;
+            SetAlertLevel(0f, false);
 
             if (HasScanTargets())
             {

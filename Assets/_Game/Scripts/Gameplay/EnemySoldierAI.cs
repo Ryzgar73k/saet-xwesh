@@ -117,6 +117,10 @@ namespace MobileTacticalFPS.Gameplay
         private float _deathAnimProgress = 1f;
         private bool _isCollapsing;
         private float _flinchTimer;
+        private Light _muzzleLight;
+        private float _muzzleLightTimer;
+        private TMPro.TextMeshPro _alertIcon;
+        private float _alertIconHideAt;
 
         public float HeadshotLocalY => headshotLocalY;
 
@@ -188,15 +192,45 @@ namespace MobileTacticalFPS.Gameplay
         {
             if (_tracerMat)
                 Destroy(_tracerMat);
+            if (_muzzleLight)
+            {
+                Destroy(_muzzleLight.gameObject);
+                _muzzleLight = null;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (_muzzleLight) _muzzleLight.enabled = false;
+            _muzzleLightTimer = 0f;
+            if (_alertIcon) _alertIcon.gameObject.SetActive(false);
         }
 
         private void Update()
         {
+            if (_muzzleLightTimer > 0f && _muzzleLight)
+            {
+                _muzzleLightTimer -= Time.unscaledDeltaTime;
+                if (_muzzleLightTimer <= 0f)
+                {
+                    _muzzleLightTimer = 0f;
+                    _muzzleLight.enabled = false;
+                }
+                else
+                {
+                    _muzzleLight.intensity = 5.5f * (_muzzleLightTimer / 0.055f);
+                }
+            }
+
             if (CurrentState == EnemySoldierState.Dead)
             {
+                if (_alertIcon && _alertIcon.gameObject.activeSelf)
+                    _alertIcon.gameObject.SetActive(false);
                 UpdateDeathCollapse(Time.deltaTime);
                 return;
             }
+
+            UpdateAlertIcon();
 
             if (visualRoot)
             {
@@ -330,6 +364,7 @@ namespace MobileTacticalFPS.Gameplay
 
             _alerted = true;
             _lastKnownPlayerPos = threatPosition;
+            _alertIconHideAt = Time.time + 1.6f;
             if (CurrentState == EnemySoldierState.PatrolGuard)
                 SetState(EnemySoldierState.AlertAdvance);
         }
@@ -341,6 +376,7 @@ namespace MobileTacticalFPS.Gameplay
 
             _alerted = true;
             _lastKnownPlayerPos = threatPosition;
+            _alertIconHideAt = Time.time + 1.6f;
 
             // Subtle alert cue (never a full rifle shot: that reads as phantom gunfire through walls).
             if (AudioManager.Instance && AudioManager.Instance.PlayerHitClip)
@@ -482,6 +518,9 @@ namespace MobileTacticalFPS.Gameplay
 
             _isCollapsing = true;
             _deathAnimProgress = 0f;
+            if (_muzzleLight) _muzzleLight.enabled = false;
+            _muzzleLightTimer = 0f;
+            if (_alertIcon) _alertIcon.gameObject.SetActive(false);
 
             TargetDefeated?.Invoke(this);
         }
@@ -783,6 +822,64 @@ namespace MobileTacticalFPS.Gameplay
             _nextCoverMoveUntil = Time.time + coverMoveDuration + UnityEngine.Random.Range(0f, 0.8f);
         }
 
+        private void TriggerEnemyMuzzleLight(Vector3 worldPos)
+        {
+            if (!_muzzleLight)
+            {
+                GameObject go = new GameObject("EnemyMuzzleLight");
+                _muzzleLight = go.AddComponent<Light>();
+                _muzzleLight.type = LightType.Point;
+                _muzzleLight.range = 7.5f;
+                _muzzleLight.color = new Color(1f, 0.65f, 0.25f);
+                _muzzleLight.shadows = LightShadows.None;
+                _muzzleLight.renderMode = LightRenderMode.Auto;
+            }
+            _muzzleLight.transform.position = worldPos;
+            _muzzleLight.intensity = 5.5f;
+            _muzzleLight.enabled = true;
+            _muzzleLightTimer = 0.055f;
+        }
+
+        private void EnsureAlertIcon()
+        {
+            if (_alertIcon) return;
+            GameObject go = new GameObject("OverheadAlertIcon");
+            go.transform.SetParent(transform, false);
+            float height = eyePoint ? (eyePoint.localPosition.y + 0.48f) : 2.02f;
+            go.transform.localPosition = new Vector3(0f, height, 0f);
+            _alertIcon = go.AddComponent<TMPro.TextMeshPro>();
+            _alertIcon.fontSize = 3.2f;
+            _alertIcon.alignment = TMPro.TextAlignmentOptions.Center;
+            _alertIcon.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            _alertIcon.rectTransform.sizeDelta = new Vector2(1.2f, 1.2f);
+            _alertIcon.fontStyle = TMPro.FontStyles.Bold;
+            go.SetActive(false);
+        }
+
+        private void UpdateAlertIcon()
+        {
+            bool showAlarm = _alerted && Time.time < _alertIconHideAt;
+            bool showSuspicion = !_alerted && _stealthDetection > 0.12f;
+            if (!showAlarm && !showSuspicion)
+            {
+                if (_alertIcon && _alertIcon.gameObject.activeSelf)
+                    _alertIcon.gameObject.SetActive(false);
+                return;
+            }
+            EnsureAlertIcon();
+            if (!_alertIcon) return;
+            if (!_alertIcon.gameObject.activeSelf) _alertIcon.gameObject.SetActive(true);
+            _alertIcon.text = showAlarm ? "!" : "?";
+            _alertIcon.color = showAlarm ? new Color(1f, 0.22f, 0.16f, 1f) : new Color(1f, 0.78f, 0.18f, 1f);
+            Camera cam = Camera.main;
+            if (cam)
+            {
+                Vector3 toCam = _alertIcon.transform.position - cam.transform.position;
+                if (toCam.sqrMagnitude > 0.01f)
+                    _alertIcon.transform.rotation = Quaternion.LookRotation(toCam);
+            }
+        }
+
         private void StartTacticalReposition()
         {
             if (!_agent || !_agent.enabled || !_agent.isOnNavMesh)
@@ -892,11 +989,17 @@ namespace MobileTacticalFPS.Gameplay
                         });
                     }
                 }
+                else
+                {
+                    MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnImpact(
+                        hit.point, hit.normal, MobileTacticalFPS.VFX.ImpactSurface.Concrete);
+                }
                 break;
             }
 
             if (muzzleFlashPrefab && muzzlePoint)
                 Instantiate(muzzleFlashPrefab, origin, muzzlePoint.rotation);
+            TriggerEnemyMuzzleLight(origin);
 
             if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
                 AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip, origin, 0.34f, 0.08f, 0.88f);

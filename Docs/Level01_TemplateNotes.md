@@ -27,8 +27,9 @@ Tüm çekirdek sistemler modülerdir ve yeni sahneler tarafından otomatik miras
 - **`ImpactVfxSpawner`:** Havuzlu `Dirt/Concrete/Metal/Flesh` isabet partikülleri ve collider'sız önbellekli Quad yanık izi (`SpawnBlastScorch`).
 - **Görsel Geri Bildirim:** `EnemySoldierAI` vurulma flinch'i, `ConvoyEncounterController` görünür konvoy mermi izi, `PlayerHudController` altın headshot / kırmızı kill hitmarker pop animasyonu, `MissionManager` görev sonu süre/gizlilik/headshot özeti ve temiz gizlilik `+25 Altın` bonusu.
 - **Atmosferik Canlılık (Aşama 5):** `ConvoyVehicle` titreyen enkaz alev ışığı (`WreckFireLight`), `MinePlantingController` kurulu mayın kırmızı nabız LED'i (`ArmedBeacon`), `PreDawnDustMotes` kamerayı takip eden şafak rüzgâr tozu ve `DryFireClick` boş şarjör sesi.
+- **Çatışma & Gizlilik Draması (Aşama 6):** `TowerSearchlight` alarmda kırmızıya dönen hüzme (`SetAlertLevel`), oyuncu & düşman dinamik namlu ışığı (gölgesiz `0.055s`), siper üstü düşman mermi kıvılcımları, baş üstü minimal `?`/`!` ikazı ve taktik koşu silah pozu (`SprintPoseBlend`).
 
 ## 4. PC + Mobil URP & Doğrulama Standardı
 - `Mobile_RPAsset` (`ShadowDistance: 80`, `AdditionalLightsShadowmapResolution: 1024`) ve `PC_RPAsset` (`ShadowDistance: 95`) her görsel değişiklikte GPU çekimleriyle birlikte doğrulanır.
 - Static dekorasyonlarda `BatchingStatic` (`NavMeshSurface` zaten `PhysicsColliders` toplar; `NavigationStatic` gereksiz uyarı üretmez).
-- Her aşama sonunda 0 derleme hatası + PlayMode test suite (`Level01_|Phase4_1ControlsFixTests`, hedef: **27/27 Passed**) ve temiz lokal commit.
+- Her aşama sonunda 0 derleme hatası + PlayMode test suite (`Level01_|Phase4_1ControlsFixTests`, hedef: **29/29 Passed**) ve temiz lokal commit.

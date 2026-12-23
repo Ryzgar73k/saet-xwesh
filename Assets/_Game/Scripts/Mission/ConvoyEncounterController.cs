@@ -355,6 +355,19 @@ namespace MobileTacticalFPS.Mission
             }
 
             UpdateStealthHud(hostile);
+            if (_searchlights != null)
+            {
+                foreach (TowerSearchlight tower in _searchlights)
+                {
+                    if (!tower) continue;
+                    if (_alarmed && tower.IsFocusing)
+                        tower.SetAlertLevel(1f, true);
+                    else if (_seeingTowers.Contains(tower))
+                        tower.SetAlertLevel(_detection, _alarmed);
+                    else
+                        tower.SetAlertLevel(_alarmed ? 0.45f : 0f, false);
+                }
+            }
         }
 
         private void RaiseAlarm(bool early, string reason = "")

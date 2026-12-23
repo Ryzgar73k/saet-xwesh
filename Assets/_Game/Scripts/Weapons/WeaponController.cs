@@ -77,7 +77,13 @@ namespace MobileTacticalFPS.Weapons
         private Vector3 _smoothedSwayBob;
 
         // Procedural reload animation progress (0..1).
-        private float _reloadProgress;
+        private float   _reloadProgress;
+        private float   _sprintBlend;
+        private Light   _muzzleLight;
+        private float   _muzzleLightTimer;
+
+        public bool IsMuzzleLightActive => _muzzleLight && _muzzleLight.enabled;
+        public float SprintPoseBlend    => _sprintBlend;
 
         // Viewmodel roll kick (COD-style).
         private float _viewmodelRollKick;
@@ -278,6 +284,26 @@ namespace MobileTacticalFPS.Weapons
                 weaponSwitcher.WeaponSwitchStarted -= HandleWeaponSwitchStarted;
                 weaponSwitcher.WeaponChanged       -= HandleWeaponChanged;
             }
+            if (_muzzleLight) _muzzleLight.enabled = false;
+            _muzzleLightTimer = 0f;
+        }
+
+        private void TriggerMuzzleLight(Vector3 worldPos)
+        {
+            if (!_muzzleLight)
+            {
+                GameObject go = new GameObject("PlayerMuzzleLight");
+                _muzzleLight = go.AddComponent<Light>();
+                _muzzleLight.type = LightType.Point;
+                _muzzleLight.range = 9f;
+                _muzzleLight.color = new Color(1f, 0.68f, 0.28f);
+                _muzzleLight.shadows = LightShadows.None;
+                _muzzleLight.renderMode = LightRenderMode.Auto;
+            }
+            _muzzleLight.transform.position = worldPos;
+            _muzzleLight.intensity = 7.5f;
+            _muzzleLight.enabled = true;
+            _muzzleLightTimer = 0.055f;
         }
 
         private void Start()
@@ -289,6 +315,20 @@ namespace MobileTacticalFPS.Weapons
 
         private void Update()
         {
+            if (_muzzleLightTimer > 0f && _muzzleLight)
+            {
+                _muzzleLightTimer -= Time.unscaledDeltaTime;
+                if (_muzzleLightTimer <= 0f)
+                {
+                    _muzzleLightTimer = 0f;
+                    _muzzleLight.enabled = false;
+                }
+                else
+                {
+                    _muzzleLight.intensity = 7.5f * (_muzzleLightTimer / 0.055f);
+                }
+            }
+
             if (IsExternallyLocked)
                 return;
 
@@ -626,6 +666,7 @@ namespace MobileTacticalFPS.Weapons
                 if (item && item.MuzzlePoint)
                     flash.transform.SetParent(item.MuzzlePoint, true);
             }
+            TriggerMuzzleLight(muzzlePos);
 
             PlayFireSfx(data, muzzlePos);
 
@@ -1269,10 +1310,18 @@ namespace MobileTacticalFPS.Weapons
                 _reloadProgress = 0f;
             }
 
+            // Tactical sprint cant (smoothly returns to center on ADS/fire/reload/melee)
+            bool tacticalSprint = playerMotor && playerMotor.IsSprinting && !IsAiming && !IsReloading
+                && !_isMeleeSwinging && Time.time > _nextFireTime + 0.14f;
+            _sprintBlend = Mathf.MoveTowards(_sprintBlend, tacticalSprint ? 1f : 0f, deltaTime * 8f);
+            Vector3 sprintOffset = Vector3.Lerp(Vector3.zero, new Vector3(-0.045f, -0.055f, -0.03f), _sprintBlend);
+            Quaternion sprintRot = Quaternion.Slerp(Quaternion.identity, Quaternion.Euler(10f, -24f, 14f), _sprintBlend);
+
             // Apply melee offsets for crowbar swing.
-            item.transform.localPosition = basePos + _smoothedSwayBob + _recoilPosOffset + reloadDrop + _meleePosOffset;
+            item.transform.localPosition = basePos + sprintOffset + _smoothedSwayBob + _recoilPosOffset + reloadDrop + _meleePosOffset;
             item.transform.localRotation = item.EquipLocalRotation
                 * Quaternion.Euler(_recoilPitchOffset, 0f, _viewmodelRollKick)
+                * sprintRot
                 * reloadTilt
                 * _meleeRotOffset;
         }
@@ -1509,6 +1558,7 @@ namespace MobileTacticalFPS.Weapons
         private void OnDestroy()
         {
             if (_tracerMaterial) Destroy(_tracerMaterial);
+            if (_muzzleLight) { Destroy(_muzzleLight.gameObject); _muzzleLight = null; }
         }
     }
 }

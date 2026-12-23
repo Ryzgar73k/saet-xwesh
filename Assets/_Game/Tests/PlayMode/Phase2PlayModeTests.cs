@@ -1719,6 +1719,52 @@ namespace MobileTacticalFPS.Tests
             Assert.Greater(clip.samples, 0);
         }
 
+        [UnityTest]
+        public IEnumerator Level01_Searchlight_AlertTintShiftsOnAlarmAndResetsCleanly()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            TowerSearchlight towerA = FindTower("Observation_RelayTower");
+            Assert.IsNotNull(towerA);
+            towerA.SetAlertLevel(0f, false);
+            Assert.AreEqual(0f, towerA.CurrentAlertLevel, 0.001f);
+            Color baseColor = towerA.SpotLight.color;
+
+            towerA.SetAlertLevel(1f, true);
+            Assert.AreEqual(1f, towerA.CurrentAlertLevel, 0.001f);
+            Assert.Greater(towerA.SpotLight.color.r, towerA.SpotLight.color.b * 2f,
+                "Alarmed searchlight must shift distinctly toward red.");
+
+            towerA.SetAlertLevel(0f, false);
+            Assert.AreEqual(0f, towerA.CurrentAlertLevel, 0.001f);
+            Assert.AreEqual(baseColor, towerA.SpotLight.color, "Cleared searchlight must restore its base dawn color.");
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_Combat_MuzzleLightAndSprintPoseWorkCleanly()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            WeaponSwitcher switcher = Object.FindAnyObjectByType<WeaponSwitcher>();
+            WeaponController wc = Object.FindAnyObjectByType<WeaponController>();
+            Assert.IsNotNull(switcher);
+            Assert.IsNotNull(wc);
+            wc.SetExternalLock(false);
+            if (!switcher.CurrentWeapon || switcher.CurrentWeapon.SlotNumber != 3)
+                Assert.IsTrue(switcher.EquipBySlot(3), "AK-74 must be selectable via slot 3.");
+            float wait = 0f;
+            while ((switcher.IsSwitching || !switcher.CurrentWeapon || switcher.CurrentWeapon.SlotNumber != 3) && wait < 2f)
+            {
+                wait += Time.deltaTime;
+                yield return null;
+            }
+
+            Assert.IsTrue(wc.TryFirePublic(), "AK-74 should fire cleanly.");
+            Assert.IsTrue(wc.IsMuzzleLightActive, "Dynamic muzzle light should flash on gunfire.");
+            yield return new WaitForSecondsRealtime(0.12f);
+            Assert.IsFalse(wc.IsMuzzleLightActive, "Dynamic muzzle light should extinguish quickly.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;
