@@ -28,8 +28,8 @@ Material:
     - _CloudCover: 0.44
     - _CloudOpacity: 0.55
     - _Exposure: 0.8
-    - _SunGlow: 0.72
-    - _SunSize: 0.0012
+    - _SunGlow: 0.55
+    - _SunSize: 0.00025
     m_Colors:
     - _CloudColor: {r: 0.56, g: 0.45, b: 0.48, a: 1}
     - _GroundColor: {r: 0.2, g: 0.22, b: 0.29, a: 1}
