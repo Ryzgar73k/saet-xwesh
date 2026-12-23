@@ -1,3 +1,4 @@
+using FpsGame.Weapons;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
 using MobileTacticalFPS.Weapons;
@@ -23,22 +24,24 @@ namespace MobileTacticalFPS.Mission
         private PlayerMotor _player;
         private CameraModeController _camera;
         private WeaponController _weapons;
+        private WeaponSwitcher _weaponSwitcher;
+        private ConvoyEncounterController _encounter;
         private float _subtitleUntil;
         private float _enteredAt;
+        private float _destinationEnteredAt;
         private float _bestDistance;
+        private Transform _lastDestination;
         private bool _routeViaReached;
         private bool _focusHeld;
-        private bool _movementWasLocked;
-        private bool _weaponsWereLocked;
         private bool _briefingHeld;
-        private bool _briefingMovementWasLocked;
-        private bool _briefingWeaponsWereLocked;
+        private bool _radioPausedByModal;
         private string _alert;
         private float _alertUntil;
         private float _exposure;
 
         public Camera ActiveCamera => _camera ? _camera.ActiveCamera : null;
         public bool IsCameraFocusActive => _focusHeld && _camera && _camera.IsMissionFocusActive;
+        public bool IsRadioPlaying => radioSource && radioSource.isPlaying;
 
         public void Configure(Transform marker, TMP_Text subtitle, TMP_Text route, AudioSource source,
             TMP_Text arrow = null)
@@ -54,12 +57,14 @@ namespace MobileTacticalFPS.Mission
         {
             _sequence = GetComponent<MissionSequenceController>();
             _mission = GetComponent<MissionManager>();
+            _encounter = GetComponent<ConvoyEncounterController>();
             _hud = FindAnyObjectByType<MissionHudController>();
             _player = FindAnyObjectByType<PlayerMotor>();
             if (_player)
             {
                 _camera = _player.GetComponent<CameraModeController>();
                 _weapons = _player.GetComponent<WeaponController>();
+                _weaponSwitcher = _player.GetComponent<WeaponSwitcher>();
             }
             if (!radioSource) radioSource = GetComponent<AudioSource>();
             _sequence.PhaseEntered += OnPhaseEntered;
@@ -87,12 +92,28 @@ namespace MobileTacticalFPS.Mission
             {
                 ReleaseFocus(false);
                 ReleaseBriefing(false);
+                if (radioSource && radioSource.isPlaying) radioSource.Stop();
                 if (waypointVisual) waypointVisual.gameObject.SetActive(false);
                 if (radioSubtitleText) radioSubtitleText.gameObject.SetActive(false);
                 if (routeText) routeText.gameObject.SetActive(false);
                 if (routeArrowText) routeArrowText.gameObject.SetActive(false);
                 return;
             }
+            bool paused = SettingsPanelController.AnyModalOpen || Time.timeScale <= 0.0001f;
+            if (radioSource)
+            {
+                if (paused && radioSource.isPlaying)
+                {
+                    radioSource.Pause();
+                    _radioPausedByModal = true;
+                }
+                else if (!paused && _radioPausedByModal)
+                {
+                    radioSource.UnPause();
+                    _radioPausedByModal = false;
+                }
+            }
+            if (paused) return;
             if (_briefingHeld)
             {
                 float duration = radioSource && radioSource.clip ? radioSource.clip.length :
@@ -106,6 +127,14 @@ namespace MobileTacticalFPS.Mission
             if (radioSubtitleText && radioSubtitleText.gameObject.activeSelf && Time.time >= _subtitleUntil)
                 radioSubtitleText.gameObject.SetActive(false);
             UpdateRoute(phase);
+            if (_briefingHeld && _alertUntil <= Time.time && routeText)
+            {
+                routeText.gameObject.SetActive(true);
+                routeText.text = "TELSİZ DİNLENİYOR...";
+                routeText.color = new Color(0.95f, 0.85f, 0.45f);
+                if (routeArrowText) routeArrowText.gameObject.SetActive(false);
+                return;
+            }
             if (_alertUntil > Time.time && routeText)
             {
                 routeText.text = _alert;
@@ -148,45 +177,65 @@ namespace MobileTacticalFPS.Mission
 
         private void OnPhaseEntered(MissionPhase phase, int index)
         {
-            ReleaseFocus(true);
-            ReleaseBriefing(true);
+            ReleaseFocus(false);
+            ReleaseBriefing(false);
             _enteredAt = Time.time;
+            _destinationEnteredAt = Time.time;
             _bestDistance = float.PositiveInfinity;
+            _lastDestination = null;
             _routeViaReached = false;
+            _radioPausedByModal = false;
+            bool suppressRadio = _sequence.ConsumeSuppressNextRadio();
+            bool deferAmbushRadio = phase.kind == MissionPhaseKind.DefeatTargets && phase.detonateAllMines &&
+                _encounter && !_encounter.IsLeadVehicleNearMineLine(-6f);
             if (phase.kind == MissionPhaseKind.Observe && phase.observationTarget && _camera && _player)
             {
-                _movementWasLocked = _player.IsMovementLocked;
-                _weaponsWereLocked = _weapons && _weapons.IsExternallyLocked;
-                _player.SetMovementLocked(true);
-                if (_weapons) _weapons.SetExternalLock(true);
                 _focusHeld = true;
                 _camera.SetMissionFocus(phase.observationTarget, phase.cameraFocusSeconds);
-                if (!_camera.IsMissionFocusActive) ReleaseFocus(true);
+                if (!_camera.IsMissionFocusActive) _focusHeld = false;
             }
-            if (radioSource)
+            if (!suppressRadio && !deferAmbushRadio)
             {
-                radioSource.Stop();
-                radioSource.clip = phase.radioClip;
-                if (phase.radioClip) radioSource.Play();
+                if (radioSource)
+                {
+                    radioSource.Stop();
+                    radioSource.clip = phase.radioClip;
+                    if (phase.radioClip) radioSource.Play();
+                }
+                if (radioSubtitleText) radioSubtitleText.gameObject.SetActive(false);
+                Announce(phase.radioSubtitle,
+                    Mathf.Max(phase.subtitleSeconds, phase.radioClip ? phase.radioClip.length : 0f));
             }
-            if (phase.lockUntilRadioEnds && _player)
+            if (phase.lockUntilRadioEnds && _player && !suppressRadio && !deferAmbushRadio)
             {
-                _briefingMovementWasLocked = _player.IsMovementLocked;
-                _briefingWeaponsWereLocked = _weapons && _weapons.IsExternallyLocked;
-                _player.SetMovementLocked(true);
-                if (_weapons) _weapons.SetExternalLock(true);
                 _briefingHeld = true;
             }
-            if (radioSubtitleText) radioSubtitleText.gameObject.SetActive(false);
-            Announce(phase.radioSubtitle,
-                Mathf.Max(phase.subtitleSeconds, phase.radioClip ? phase.radioClip.length : 0f));
+            ApplyCombinedInputLock();
+            // Auto-switch off an empty detonator when infantry combat begins (Phase 6+).
+            if (phase.kind == MissionPhaseKind.DefeatTargets && !phase.detonateAllMines &&
+                _sequence.Mines && _sequence.Mines.IsMineEquipped &&
+                _sequence.Mines.RemainingMines == 0 && _sequence.Mines.PlantedMineCount == 0 &&
+                _weaponSwitcher)
+            {
+                for (int w = 0; w < _weaponSwitcher.Weapons.Count; w++)
+                {
+                    WeaponItem item = _weaponSwitcher.Weapons[w];
+                    if (item && item.Data && item.Data.archetype == WeaponArchetype.Hitscan)
+                    {
+                        _weaponSwitcher.EquipByIndex(w);
+                        break;
+                    }
+                }
+            }
             UpdateWaypoint(phase);
             if (_hud) _hud.SetObjectivePhase(phase.objective, 0f);
         }
 
-        private void OnPhaseProgressed(MissionPhase phase, float progress)
+        private void ApplyCombinedInputLock()
         {
-            if (_hud) _hud.SetObjectivePhase(phase.objective, progress);
+            bool locked = _focusHeld || _briefingHeld;
+            if (_player) _player.SetMovementLocked(locked);
+            if (_weapons) _weapons.SetExternalLock(locked);
         }
 
         private void ReleaseFocus(bool restoreInput)
@@ -194,20 +243,14 @@ namespace MobileTacticalFPS.Mission
             if (!_focusHeld) return;
             _focusHeld = false;
             if (_camera) _camera.ClearMissionFocus();
-            if (restoreInput)
-            {
-                if (_player) _player.SetMovementLocked(_movementWasLocked);
-                if (_weapons) _weapons.SetExternalLock(_weaponsWereLocked);
-            }
+            if (restoreInput) ApplyCombinedInputLock();
         }
 
         private void ReleaseBriefing(bool restoreInput)
         {
             if (!_briefingHeld) return;
             _briefingHeld = false;
-            if (!restoreInput || !_mission || _mission.State != MissionState.InProgress) return;
-            if (_player) _player.SetMovementLocked(_briefingMovementWasLocked);
-            if (_weapons) _weapons.SetExternalLock(_briefingWeaponsWereLocked);
+            if (restoreInput) ApplyCombinedInputLock();
         }
 
         private void UpdateWaypoint(MissionPhase phase)
@@ -245,7 +288,25 @@ namespace MobileTacticalFPS.Mission
                 foreach (Transform site in phase.mineSites)
                     if (site && !_sequence.Mines.IsSiteFilled(site, phase.mineSiteRadius))
                         return site;
+            if (phase.kind == MissionPhaseKind.DefeatTargets && !phase.detonateAllMines &&
+                phase.targets != null && _player)
+            {
+                Transform nearest = null;
+                float best = float.PositiveInfinity;
+                foreach (MonoBehaviour b in phase.targets)
+                {
+                    if (!b || !(b is IMissionTarget t) || t.IsDefeated) continue;
+                    float d = MissionSequenceController.FlatDistance(_player.transform.position, b.transform.position);
+                    if (d < best) { best = d; nearest = b.transform; }
+                }
+                if (nearest) return nearest;
+            }
             return phase.location;
+        }
+
+        private void OnPhaseProgressed(MissionPhase phase, float progress)
+        {
+            if (_hud) _hud.SetObjectivePhase(phase.objective, progress);
         }
 
         private void UpdateRoute(MissionPhase phase)
@@ -262,16 +323,38 @@ namespace MobileTacticalFPS.Mission
                     _sequence.Mines && _sequence.Mines.PlantedMineCount > 0;
                 routeText.gameObject.SetActive(_alertUntil > Time.time || hasCombatHint);
                 if (hasCombatHint && _alertUntil <= Time.time)
-                    routeText.text = phase.detonateAllMines
-                        ? "ÜÇ ARAÇ HİZALANINCA PATLAT TUŞUNA BAS"
-                        : _sequence.Mines.SelectedMine
-                            ? "BAKTIĞIN MAYIN SEÇİLİ · PATLAT TUŞUNA BAS"
+                {
+                    if (phase.detonateAllMines)
+                    {
+                        Transform[] sites = GetPlantSites();
+                        int aligned = _encounter && sites != null
+                            ? _encounter.CountAlignedVehiclesOverSites(sites, 6f) : 0;
+                        int total = sites != null && sites.Length > 0 ? sites.Length : 3;
+                        bool near = _encounter && _encounter.IsLeadVehicleNearMineLine(-6f);
+                        routeText.text = !near
+                            ? "KONVOYU BEKLE · HİZALANINCA [F / SOL TIK] PATLAT"
+                            : aligned >= total
+                                ? $"3/{total} ARAÇ HİZALI · [F / SOL TIK] PATLAT!"
+                                : $"ARAÇ HİZALAMA {aligned}/{total} · [F / SOL TIK] PATLAT";
+                    }
+                    else
+                    {
+                        routeText.text = _sequence.Mines.SelectedMine
+                            ? "BAKTIĞIN MAYIN SEÇİLİ · [F / SAĞ TIK] PATLAT"
                             : "PATLATMAK İÇİN KURULU BİR MAYINA BAK";
+                    }
+                }
                 return;
             }
             routeText.gameObject.SetActive(true);
             UpdateWaypoint(phase);
             float distance = MissionSequenceController.FlatDistance(_player.transform.position, destination.position);
+            if (destination != _lastDestination)
+            {
+                _lastDestination = destination;
+                _bestDistance = distance;
+                _destinationEnteredAt = Time.time;
+            }
             _bestDistance = Mathf.Min(_bestDistance, distance);
             if (_alertUntil > Time.time)
             {
@@ -281,14 +364,19 @@ namespace MobileTacticalFPS.Mission
             if (phase.kind == MissionPhaseKind.Observe && distance <= phase.radius + 1f)
             {
                 if (routeArrowText) routeArrowText.gameObject.SetActive(false);
-                routeText.text = IsCameraFocusActive ? "KULE IŞIKLARINI İZLE" : "KULEYE BAK · GÖZLEMİ TAMAMLA";
+                routeText.text = IsCameraFocusActive ? "KULE IŞIKLARINI İZLE" : "MAYIN HATTINA BAK · GÖZLEMİ TAMAMLA";
                 return;
             }
             if (phase.kind == MissionPhaseKind.PlantMines && distance <= phase.mineSiteRadius)
             {
                 if (routeArrowText) routeArrowText.gameObject.SetActive(false);
-                int nextSite = _sequence.Mines ? _sequence.Mines.PlantedMineCount + 1 : 1;
-                routeText.text = $"MAYIN {nextSite}/{phase.mineSites.Length} · İŞARETLİ NOKTAYA KUR";
+                int totalSites = phase.mineSites != null ? phase.mineSites.Length : Mathf.Max(1, phase.requiredMines);
+                int nextSite = _sequence.Mines ? Mathf.Min(_sequence.Mines.PlantedMineCount + 1, totalSites) : 1;
+                bool mineEquipped = _sequence.Mines && _sequence.Mines.IsMineEquipped;
+                string hint = !mineEquipped
+                    ? "[1] MAYIN SEÇ"
+                    : Application.isMobilePlatform ? "ATEŞ TUŞUYLA KUR" : "[SOL TIK / E] KUR";
+                routeText.text = $"MAYIN {nextSite}/{totalSites} · {hint}";
                 return;
             }
             if (distance <= Mathf.Max(phase.radius, 3f))
@@ -300,14 +388,23 @@ namespace MobileTacticalFPS.Mission
                 return;
             }
             string direction = UpdateArrow(destination.position);
-            bool wrongWay = Time.time - _enteredAt > 4f && distance > _bestDistance + 8f;
+            bool wrongWay = Time.time - _destinationEnteredAt > 4f && distance > _bestDistance + 8f;
             routeText.text = phase.kind == MissionPhaseKind.Observe
                 ? $"GÖZLEM TAMAMLANMADI · GÖZLEM NOKTASI {direction} · {distance:0} m"
                 : wrongWay
                 ? $"ROTADAN UZAKLAŞTIN · {direction} · {distance:0} m"
                 : phase.kind == MissionPhaseKind.DefeatTargets
-                    ? $"DÜŞMAN MEVZİSİ · {direction} · {distance:0} m"
+                    ? $"DÜŞMAN · {direction} · {distance:0} m"
                     : $"HEDEF · {direction} · {distance:0} m";
+        }
+
+        private Transform[] GetPlantSites()
+        {
+            if (!_sequence || _sequence.Phases == null) return null;
+            foreach (MissionPhase p in _sequence.Phases)
+                if (p.kind == MissionPhaseKind.PlantMines && p.mineSites != null && p.mineSites.Length > 0)
+                    return p.mineSites;
+            return null;
         }
 
         private string UpdateArrow(Vector3 destination)

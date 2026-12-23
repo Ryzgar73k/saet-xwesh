@@ -434,12 +434,17 @@ namespace MobileTacticalFPS.Mission
 
         public void RestartLevel()
         {
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
             Scene active = SceneManager.GetActiveScene();
-            SceneManager.LoadScene(active.buildIndex >= 0 ? active.buildIndex : 0);
+            if (active.buildIndex >= 0) SceneManager.LoadScene(active.buildIndex);
+            else SceneManager.LoadScene(active.name);
         }
 
         public void LoadNextLevel()
         {
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
             if (levelConfig && !string.IsNullOrEmpty(levelConfig.nextSceneName) &&
                 Application.CanStreamedLevelBeLoaded(levelConfig.nextSceneName))
             {
@@ -460,6 +465,8 @@ namespace MobileTacticalFPS.Mission
 
         public void LoadMainMenu()
         {
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
             if (inputSource)
                 inputSource.SetCursorLocked(false);
             else

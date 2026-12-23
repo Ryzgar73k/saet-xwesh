@@ -54,6 +54,9 @@ namespace MobileTacticalFPS.Mission
         private bool _alarmed;
         private bool _soldiersAlarmed;
         private float _detection;
+        private float _alertLockUntil;
+        private bool _ambushReadyAnnounced;
+        private AudioSource _ambushAlarmGuard;
 
         public bool IsAlarmed => _alarmed;
         public string LastAlarmReason { get; private set; } = string.Empty;
@@ -63,6 +66,32 @@ namespace MobileTacticalFPS.Mission
         public float SuspicionSeconds => suspicionSeconds;
         public float SearchlightSecondsToAlarm => searchlightSecondsToAlarm;
         public float AlarmSpeedMultiplierValue => alarmSpeedMultiplier;
+
+        public bool AllVehiclesDefeated()
+        {
+            if (vehicles == null || vehicles.Length == 0) return false;
+            foreach (ConvoyVehicle v in vehicles)
+                if (v && !v.IsDefeated) return false;
+            return true;
+        }
+
+        public void NotifyGunshot(Vector3 muzzlePosition, float hearRange = 22f)
+        {
+            if (!_mission || _mission.State != MissionState.InProgress || !_sequence.IsRunning) return;
+            if (AllVehiclesDefeated() || (_sequence != null && _sequence.PhaseIndex >= 6)) return;
+            if (_alarmed || vehicles == null) return;
+            foreach (ConvoyVehicle vehicle in vehicles)
+            {
+                if (!vehicle || vehicle.IsDefeated || vehicle.HasEscaped) continue;
+                if (Vector3.Distance(vehicle.transform.position, muzzlePosition) <= hearRange)
+                {
+                    _detection = Mathf.Min(1f, _detection + 0.55f);
+                    if (_detection >= 1f)
+                        RaiseAlarm(false, "gunshot:" + vehicle.name);
+                    break;
+                }
+            }
+        }
 
         public void ConfigureSight(float stagingRange, float battleRange)
         {
@@ -133,7 +162,9 @@ namespace MobileTacticalFPS.Mission
 
         private void OnVehicleAttacked(ConvoyVehicle vehicle, DamageInfo info)
         {
-            if (_sequence && !_sequence.IsTargetPhase) _attackedEarly = true;
+            if (!_sequence || _sequence.IsTargetPhase) return;
+            if (AllVehiclesDefeated() || _sequence.PhaseIndex >= 6) return;
+            _attackedEarly = true;
         }
 
         private void OnSoldierSpotted(EnemySoldierAI soldier, Vector3 playerPosition)
@@ -141,6 +172,9 @@ namespace MobileTacticalFPS.Mission
             if (!soldier || soldier.IsDefeated) return;
             if (!_mission || _mission.State != MissionState.InProgress || !_sequence.IsRunning) return;
             if (_player && _health && _health.IsDead) return;
+            // Once the convoy ambush is resolved, infantry alerts must not replay the
+            // "finish planting mines" convoy alarm.
+            if (AllVehiclesDefeated() || _sequence.PhaseIndex >= 6) return;
             // Any resident soldier seeing the player opens the same shared alarm as the
             // convoy or the tower searchlight (convoy speed, guards, HUD and radio).
             if (!_alarmed) RaiseAlarm(false, "soldier:" + soldier.name);
@@ -176,15 +210,38 @@ namespace MobileTacticalFPS.Mission
             }
             if (!_player || !_health || _health.IsDead || vehicles == null) return;
 
+            bool ambushResolved = AllVehiclesDefeated() || _sequence.PhaseIndex >= 6;
+            if (ambushResolved)
+            {
+                SetArcsActive(false);
+                if (_hud) _hud.SetStealthState(false, 0f, false);
+                return;
+            }
+
             if (_convoyReleased && !_approachWarned && _preparationStartedAt >= 0f &&
                 !_sequence.IsTargetPhase && IsConvoyNearBend())
             {
                 _approachWarned = true;
-                _presentation?.Announce("Komuta: Konvoy viraja yaklaştı. Mayınları tamamla ve güney sipere çekil!", 5f);
-                _presentation?.ShowThreat(0.35f, "KONVOY VİRAJDA · SİPERE ÇEKİL", 5f);
+                if (!_presentation || !_presentation.IsRadioPlaying)
+                    _presentation?.Announce("Komuta: Konvoy viraja yaklaştı. Mayınları tamamla ve güney sipere çekil!", 5f);
+                if (Time.time >= _alertLockUntil)
+                    _presentation?.ShowThreat(0.35f, "KONVOY VİRAJDA · SİPERE ÇEKİL", 5f);
             }
 
             bool combat = _sequence.IsTargetPhase;
+            // In Phase 5 (detonateAllMines), announce "vehicles are on the mine line" only
+            // once the lead vehicle is actually approaching the mine strip.
+            if (combat && _sequence.CurrentPhase != null && _sequence.CurrentPhase.detonateAllMines &&
+                !_ambushReadyAnnounced && IsLeadVehicleNearMineLine(-6f))
+            {
+                _ambushReadyAnnounced = true;
+                _presentation?.PlayAlert(_sequence.CurrentPhase.radioClip,
+                    string.IsNullOrWhiteSpace(_sequence.CurrentPhase.radioSubtitle)
+                        ? "Komuta: Üç araç mayın hattında. Tek komutla üç mayını patlat!"
+                        : _sequence.CurrentPhase.radioSubtitle,
+                    5f, "ÜÇ ARAÇ MAYIN HATTINDA · [F / SOL TIK] PATLAT");
+                _alertLockUntil = Time.time + 2.5f;
+            }
             if (!combat && _convoyReleased && trapExitGate)
             {
                 foreach (ConvoyVehicle vehicle in vehicles)
@@ -222,7 +279,7 @@ namespace MobileTacticalFPS.Mission
 
             // Crossing the road is a routing mistake, not proof that the convoy
             // saw a shot. Visibility and the searchlights handle detection below.
-            if (roadBreach)
+            if (roadBreach && Time.time >= _alertLockUntil)
                 _presentation?.ShowThreat(0f, "GÖZLEM TAMAMLANMADI · SİPERE DÖN", 0.3f);
             bool earlyAttack = !combat && damagedEarly;
             if (!_alarmed)
@@ -250,10 +307,11 @@ namespace MobileTacticalFPS.Mission
             {
                 _exposure = Mathf.Min(exposedSecondsToFire, _exposure + Time.deltaTime);
                 float ratio = _exposure / exposedSecondsToFire;
-                _presentation?.ShowThreat(ratio,
-                    ratio >= 0.7f
-                        ? "KONVOY ATEŞ AÇIYOR · SİPERE GİR"
-                        : "KONVOY SENİ GÖRDÜ · SİPERE GİR");
+                if (Time.time >= _alertLockUntil)
+                    _presentation?.ShowThreat(ratio,
+                        ratio >= 0.7f
+                            ? "KONVOY ATEŞ AÇIYOR · ÇÖMEL [C] / SİPERE GİR"
+                            : "KONVOY SENİ GÖRDÜ · ÇÖMEL [C] / SİPERE GİR");
                 if (_exposure >= exposedSecondsToFire && Time.time >= _nextShotAt)
                 {
                     _nextShotAt = Time.time + guardShotInterval;
@@ -274,13 +332,11 @@ namespace MobileTacticalFPS.Mission
             else
             {
                 _exposure = Mathf.Max(0f, _exposure - Time.deltaTime * 2f);
-                if (!_alarmed && (observer || towerSpotted))
+                if (!_alarmed && (observer || towerSpotted) && Time.time >= _alertLockUntil)
                 {
                     string warning = !observer && towerSpotted
                         ? "PROJEKTÖR SENİ TARADI · SİPERE GİR"
-                        : _detection >= 0.6f
-                            ? "KONVOY ATEŞ AÇIYOR · SİPERE GİR"
-                            : "KONVOY SENİ GÖRDÜ · SİPERE GİR";
+                        : "KONVOY SENİ GÖRÜYOR · SİPERE GİR";
                     _presentation?.ShowThreat(_detection, warning, 0.3f);
                 }
             }
@@ -291,9 +347,11 @@ namespace MobileTacticalFPS.Mission
         private void RaiseAlarm(bool early, string reason = "")
         {
             if (_alarmed) return;
+            if (AllVehiclesDefeated() || (_sequence != null && _sequence.PhaseIndex >= 6)) return;
             _alarmed = true;
             LastAlarmReason = reason ?? string.Empty;
             _detection = 1f;
+            _alertLockUntil = Time.time + 2.5f;
             // Only towers that actually see the player at the alarm moment lock onto the
             // last seen point for a short search; they never track through cover.
             if (!early && _player)
@@ -318,8 +376,44 @@ namespace MobileTacticalFPS.Mission
             string threat = early
                 ? "ALARM · KONVOY HIZLANDI · MAYINLARI TAMAMLA"
                 : "ALARM · FARK EDİLDİN · SİPERE ÇEKİL";
+            // If alarm triggers during Phase 0/1/2, unlock PlantMines immediately so the
+            // player is never softlocked out of planting while the convoy races in.
+            if (_sequence && _sequence.PhaseIndex < 3)
+                _sequence.AdvanceToPlantMinesOnAlarm();
+            else if (_sequence && _sequence.PhaseIndex == 4)
+                _sequence.EnterNextCombatEarly(true);
             _presentation?.PlayAlert(clip, subtitle, 6f, threat);
-            _sequence.EnterNextCombatEarly();
+        }
+
+        public bool IsLeadVehicleNearMineLine(float xThreshold = -6f)
+        {
+            if (vehicles == null) return false;
+            foreach (ConvoyVehicle vehicle in vehicles)
+            {
+                if (!vehicle || vehicle.IsDefeated || vehicle.HasEscaped) continue;
+                if (vehicle.transform.position.x >= xThreshold) return true;
+            }
+            return false;
+        }
+
+        public int CountAlignedVehiclesOverSites(Transform[] sites, float radius = 6f)
+        {
+            if (vehicles == null || sites == null) return 0;
+            int count = 0;
+            foreach (Transform site in sites)
+            {
+                if (!site) continue;
+                foreach (ConvoyVehicle vehicle in vehicles)
+                {
+                    if (!vehicle || vehicle.IsDefeated || vehicle.HasEscaped) continue;
+                    if (MissionSequenceController.FlatDistance(vehicle.transform.position, site.position) <= radius)
+                    {
+                        count++;
+                        break;
+                    }
+                }
+            }
+            return count;
         }
 
         private void AlertExistingSoldiers()
@@ -362,28 +456,40 @@ namespace MobileTacticalFPS.Mission
             if (!vehicle || vehicle.IsDefeated || vehicle.HasEscaped || !vehicle.gameObject.activeInHierarchy)
                 return false;
             Vector3 eye = vehicle.transform.position + Vector3.up * 2.4f + vehicle.transform.forward * 1.5f;
-            Vector3 target = _player.transform.position + Vector3.up * 1.2f;
-            Vector3 ray = target - eye;
-            float distance = ray.magnitude;
-            if (distance > range || distance < 0.01f || Mathf.Abs(ray.y) > 4f) return false;
-            Vector3 flatRay = Vector3.ProjectOnPlane(ray, Vector3.up).normalized;
+            float height = Mathf.Max(0.8f, _player.CurrentHeight);
+            Vector3 sampleCenter = _player.transform.position + Vector3.up * (height * 0.55f);
+            Vector3 baseRay = sampleCenter - eye;
+            float baseDist = baseRay.magnitude;
+            if (baseDist > range || baseDist < 0.01f || Mathf.Abs(baseRay.y) > 4.5f) return false;
+            Vector3 flatRay = Vector3.ProjectOnPlane(baseRay, Vector3.up).normalized;
             Vector3 forward = Vector3.ProjectOnPlane(vehicle.transform.forward, Vector3.up).normalized;
-            if (distance > closeNoticeRange &&
+            if (baseDist > closeNoticeRange &&
                 Vector3.Dot(flatRay, forward) < Mathf.Cos(visionAngle * 0.5f * Mathf.Deg2Rad))
                 return false;
 
-            RaycastHit[] hits = Physics.RaycastAll(eye, ray / distance, distance,
-                ~0, QueryTriggerInteraction.Ignore);
-            float nearest = float.PositiveInfinity;
-            Collider first = null;
-            foreach (RaycastHit hit in hits)
+            // Multi-height LOS check so crouching never makes the player immune on flat ground.
+            float[] heights = { height * 0.25f, height * 0.55f, height * 0.85f };
+            for (int i = 0; i < heights.Length; i++)
             {
-                if (!hit.collider || hit.collider.GetComponentInParent<ConvoyVehicle>() == vehicle ||
-                    hit.distance >= nearest) continue;
-                nearest = hit.distance;
-                first = hit.collider;
+                Vector3 target = _player.transform.position + Vector3.up * heights[i];
+                Vector3 ray = target - eye;
+                float distance = ray.magnitude;
+                if (distance < 0.01f || distance > range) continue;
+                RaycastHit[] hits = Physics.RaycastAll(eye, ray / distance, distance,
+                    ~0, QueryTriggerInteraction.Ignore);
+                float nearest = float.PositiveInfinity;
+                Collider first = null;
+                foreach (RaycastHit hit in hits)
+                {
+                    if (!hit.collider || hit.collider.GetComponentInParent<ConvoyVehicle>() == vehicle ||
+                        hit.distance >= nearest) continue;
+                    nearest = hit.distance;
+                    first = hit.collider;
+                }
+                if (first && first.GetComponentInParent<PlayerMotor>() == _player)
+                    return true;
             }
-            return first && first.GetComponentInParent<PlayerMotor>() == _player;
+            return false;
         }
 
         private void CreateVisionArcs()
@@ -434,7 +540,18 @@ namespace MobileTacticalFPS.Mission
                 {
                     float angle = -visionAngle * 0.5f + visionAngle * j / 12f;
                     Vector3 direction = Quaternion.Euler(0f, angle, 0f) * vehicle.transform.forward;
-                    arc.SetPosition(j + 1, origin + direction * range);
+                    float drawDist = range;
+                    Vector3 rayOrigin = origin + Vector3.up * 0.75f;
+                    RaycastHit[] hits = Physics.RaycastAll(rayOrigin, direction, range, ~0, QueryTriggerInteraction.Ignore);
+                    foreach (RaycastHit hit in hits)
+                    {
+                        if (!hit.collider || hit.distance >= drawDist) continue;
+                        if (hit.collider.GetComponentInParent<ConvoyVehicle>()) continue;
+                        if (hit.collider.GetComponentInParent<PlayerMotor>()) continue;
+                        if (hit.collider.GetComponentInParent<EnemySoldierAI>()) continue;
+                        drawDist = hit.distance;
+                    }
+                    arc.SetPosition(j + 1, origin + direction * drawDist);
                 }
                 arc.SetPosition(14, origin);
             }

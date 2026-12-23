@@ -31,6 +31,7 @@ namespace FpsGame.Weapons
         private IPlayerInputSource _inputSource;
         private int _currentIndex = -1;
         private int _previousIndex = -1;
+        private int _pendingIndex = -1;
         private float _nextSwitchAllowedTime;
         private Coroutine _switchRoutine;
 
@@ -192,6 +193,8 @@ namespace FpsGame.Weapons
 
             if (targetIndex == _currentIndex && _switchRoutine == null)
                 return false;
+            if (_switchRoutine != null && targetIndex == _pendingIndex)
+                return false;
 
             if (_switchRoutine != null)
             {
@@ -205,6 +208,7 @@ namespace FpsGame.Weapons
                 return true;
             }
 
+            _pendingIndex = targetIndex;
             _switchRoutine = StartCoroutine(SwitchWeaponRoutine(targetIndex));
             return true;
         }
@@ -239,6 +243,7 @@ namespace FpsGame.Weapons
 
             if (idx == _currentIndex)
             {
+                if (_switchRoutine != null) { StopCoroutine(_switchRoutine); _switchRoutine = null; }
                 _currentIndex = -1;
                 if (weapons.Count > 0)
                     EquipImmediate(Mathf.Clamp(idx, 0, weapons.Count - 1));

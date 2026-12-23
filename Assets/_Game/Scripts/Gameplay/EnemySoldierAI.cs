@@ -113,16 +113,22 @@ namespace MobileTacticalFPS.Gameplay
         private bool _hasLineOfSight;
         private bool _alerted;
         private Vector3 _lastKnownPlayerPos;
+        private float _lastKnownPosUpdatedAt;
         private float _deathAnimProgress = 1f;
         private bool _isCollapsing;
 
         // Stealth state
         private float _stealthDetection;
         private Vector3 _repositionTarget;
+        private float _repositionUntil;
         private bool _isRepositioning;
-        private float _nextRepositionTime;
+        private float _nextCoverMoveUntil;
         private float _nextCoverMoveTime;
         private bool _coverMoveInProgress;
+        private string _alarmGroupId;
+
+        public void SetAlarmGroupId(string groupId) => _alarmGroupId = groupId;
+        public string AlarmGroupId => _alarmGroupId;
         private bool _reactedDelayRolled;
         private float _pendingAllyAlarmUntil = -1f;
         private Vector3 _pendingAllyAlarmPos;
@@ -324,11 +330,15 @@ namespace MobileTacticalFPS.Gameplay
             if (AudioManager.Instance && AudioManager.Instance.PlayerHitClip)
                 AudioManager.Instance.PlayAt(AudioManager.Instance.PlayerHitClip, transform.position, 0.12f, 0.18f, 0.85f);
 
-            // Alert nearby guards within local alarm radius gradually (never instant hive-mind).
+            // Alert nearby guards within local alarm radius gradually (never instant hive-mind),
+            // staying strictly inside the same alarm group when groups are assigned.
             EnemySoldierAI[] nearbyGuards = GetGuardCache();
             foreach (EnemySoldierAI guard in nearbyGuards)
             {
                 if (guard == null || guard == this || guard.IsDefeated || guard.IsAlerted)
+                    continue;
+                if (!string.IsNullOrEmpty(_alarmGroupId) && !string.IsNullOrEmpty(guard._alarmGroupId) &&
+                    !string.Equals(_alarmGroupId, guard._alarmGroupId, StringComparison.Ordinal))
                     continue;
 
                 float dist = Vector3.Distance(transform.position, guard.transform.position);
@@ -390,7 +400,10 @@ namespace MobileTacticalFPS.Gameplay
             if (previousHealth > 0f)
             {
                 Vector3 threat = info.Source ? info.Source.transform.position : transform.position;
+                bool wasUnalerted = !_alerted;
                 TriggerLocalizedAlarm(threat);
+                if (wasUnalerted && info.Source && info.Source.GetComponentInParent<PlayerMotor>())
+                    OnPlayerSpotted?.Invoke(this, threat);
             }
 
             if (_currentHealth <= 0f)
@@ -401,13 +414,21 @@ namespace MobileTacticalFPS.Gameplay
         }
 
         // Shared 1-second guard cache so alarm / gunshot propagation never scans the whole
-        // scene on every shot. Unity-null checks discard destroyed entries automatically.
+        // scene on every shot. Reset on subsystem registration for Fast Enter Play Mode.
         private static EnemySoldierAI[] s_guardCache;
         private static float s_guardCacheUntil;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticCache()
+        {
+            s_guardCache = null;
+            s_guardCacheUntil = 0f;
+            OnPlayerSpotted = null;
+        }
+
         private static EnemySoldierAI[] GetGuardCache()
         {
-            if (s_guardCache == null || Time.time >= s_guardCacheUntil)
+            if (s_guardCache == null || Time.time >= s_guardCacheUntil || Time.time < s_guardCacheUntil - 2f)
             {
                 s_guardCache = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
                 s_guardCacheUntil = Time.time + 1f;
@@ -612,11 +633,26 @@ namespace MobileTacticalFPS.Gameplay
             if (Time.time >= _nextPathUpdateTime)
             {
                 _nextPathUpdateTime = Time.time + pathUpdateInterval;
-                Vector3 goal = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
-                _agent.SetDestination(goal);
+                if (_hasLineOfSight && _playerTransform)
+                {
+                    _lastKnownPlayerPos = _playerTransform.position;
+                    _lastKnownPosUpdatedAt = Time.time;
+                }
+                else if (_playerTransform)
+                {
+                    // Realistic tactical search / radio update: refresh when reaching the stale
+                    // position or every 3.5 s so alerted soldiers never freeze at an old spot.
+                    float distToLast = Vector3.Distance(transform.position, _lastKnownPlayerPos);
+                    if (distToLast <= 3.0f || Time.time - _lastKnownPosUpdatedAt >= 3.5f)
+                    {
+                        _lastKnownPlayerPos = _playerTransform.position;
+                        _lastKnownPosUpdatedAt = Time.time;
+                    }
+                }
+                _agent.SetDestination(_lastKnownPlayerPos);
             }
 
-            FacePoint(_lastKnownPlayerPos, dt, 6f);
+            FacePoint(_hasLineOfSight && _playerTransform ? _playerTransform.position : _lastKnownPlayerPos, dt, 6f);
         }
 
         private void UpdateAttack(float dt)
@@ -640,7 +676,7 @@ namespace MobileTacticalFPS.Gameplay
 
             FacePoint(targetPos, dt, 9f);
 
-            if (!_hasLineOfSight)
+            if (!_hasLineOfSight || _isRepositioning)
                 return;
 
             if (Time.time < _stateTimer)
@@ -684,7 +720,7 @@ namespace MobileTacticalFPS.Gameplay
 
             FacePoint(playerPos, dt, 5f);
 
-            if (_coverMoveInProgress && Time.time >= _nextRepositionTime)
+            if (_coverMoveInProgress && Time.time >= _nextCoverMoveUntil)
             {
                 _coverMoveInProgress = false;
                 if (_agent.isOnNavMesh)
@@ -726,7 +762,7 @@ namespace MobileTacticalFPS.Gameplay
             _agent.isStopped = false;
             _agent.SetDestination(destination);
             _coverMoveInProgress = true;
-            _nextRepositionTime = Time.time + coverMoveDuration + UnityEngine.Random.Range(0f, 0.8f);
+            _nextCoverMoveUntil = Time.time + coverMoveDuration + UnityEngine.Random.Range(0f, 0.8f);
         }
 
         private void StartTacticalReposition()
@@ -734,24 +770,16 @@ namespace MobileTacticalFPS.Gameplay
             if (!_agent || !_agent.enabled || !_agent.isOnNavMesh)
                 return;
 
-            _isRepositioning = true;
-            _nextRepositionTime = Time.time + 1.5f; // Reposition for ~1.5s
-
             // Sample a nearby NavMesh point 3-5m sideways
             Vector3 sideOffset = transform.right * UnityEngine.Random.Range(-5f, 5f);
             Vector3 targetPos = transform.position + sideOffset;
 
-            // Use NavMesh.SamplePosition to find a valid point
-            if (NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 3f, NavMesh.AllAreas))
-            {
-                _repositionTarget = hit.position;
-            }
-            else
-            {
-                // Fallback to simple offset if sample fails
-                _repositionTarget = targetPos;
-            }
+            if (!NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 3f, NavMesh.AllAreas))
+                return;
 
+            _repositionTarget = hit.position;
+            _isRepositioning = true;
+            _repositionUntil = Time.time + 1.5f;
             _agent.isStopped = false;
             _agent.SetDestination(_repositionTarget);
         }
@@ -764,7 +792,7 @@ namespace MobileTacticalFPS.Gameplay
                 return;
             }
 
-            if (Time.time >= _nextRepositionTime)
+            if (Time.time >= _repositionUntil)
             {
                 _isRepositioning = false;
                 return;
@@ -782,7 +810,24 @@ namespace MobileTacticalFPS.Gameplay
 
             Vector3 origin = muzzlePoint ? muzzlePoint.position : (transform.position + Vector3.up * 1.4f);
             Vector3 playerTarget = GetPlayerTargetPoint();
-            Vector3 baseDir = (playerTarget - origin).normalized;
+            Vector3 toTarget = playerTarget - origin;
+            float distToTarget = toTarget.magnitude;
+            if (distToTarget < 0.01f) return;
+            Vector3 baseDir = toTarget / distToTarget;
+
+            // Ensure muzzle actually clears waist-high cover instead of shooting endlessly into it.
+            RaycastHit[] muzzleHits = Physics.RaycastAll(origin, baseDir, distToTarget, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            Array.Sort(muzzleHits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (RaycastHit mh in muzzleHits)
+            {
+                if (!mh.collider || mh.collider.transform.IsChildOf(transform)) continue;
+                if (!mh.collider.transform.IsChildOf(_playerTransform))
+                {
+                    StartTacticalReposition();
+                    return;
+                }
+                break;
+            }
 
             float spread = shotSpreadDegrees;
 
@@ -794,9 +839,14 @@ namespace MobileTacticalFPS.Gameplay
             if (_playerMotor && _playerMotor.PlanarSpeed > 4f)
                 spread *= 1.20f;
 
+            // Apply spread in the shot's local right/up frame so east-west shots keep vertical spread.
+            Vector3 localRight = Vector3.Cross(Vector3.up, baseDir);
+            if (localRight.sqrMagnitude < 0.0001f) localRight = transform.right;
+            else localRight.Normalize();
+            Vector3 localUp = Vector3.Cross(baseDir, localRight).normalized;
             float sx = UnityEngine.Random.Range(-spread, spread);
             float sy = UnityEngine.Random.Range(-spread, spread);
-            Vector3 shotDir = (Quaternion.Euler(sx, sy, 0f) * baseDir).normalized;
+            Vector3 shotDir = (Quaternion.AngleAxis(sx, localRight) * (Quaternion.AngleAxis(sy, localUp) * baseDir)).normalized;
             float maxDist = detectionRange + 15f;
             Vector3 tracerEnd = origin + shotDir * maxDist;
 
@@ -911,8 +961,7 @@ namespace MobileTacticalFPS.Gameplay
 
             // Aim at the actual center of the player's current capsule so a
             // crouching player is not silently "under" the aim point.
-            CharacterController controller = _playerTransform.GetComponent<CharacterController>();
-            float height = controller ? controller.height : 1.8f;
+            float height = _playerMotor ? _playerMotor.CurrentHeight : 1.8f;
             return _playerTransform.position + Vector3.up * (height * 0.62f);
         }
 

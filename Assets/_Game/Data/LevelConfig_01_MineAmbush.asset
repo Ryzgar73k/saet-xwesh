@@ -16,13 +16,13 @@ MonoBehaviour:
   displayTitle: "B\xD6L\xDCM 1: MAYIN PUSU"
   sceneName: Level01_MineAmbush
   nextSceneName: Level02_RpgConvoy
-  cameraPolicy: 2
+  cameraPolicy: 0
   startingCameraMode: 0
   startingWeapons:
   - {fileID: 11400000, guid: 0020e1209b39420479aa5c49c25878b6, type: 2}
   - {fileID: 11400000, guid: 2fcffd14b900c594d939d4503c350ce8, type: 2}
   - {fileID: 11400000, guid: 95f4f0557f13b8a4ca4e7bfeef099ad4, type: 2}
   startingMines: 3
-  objectiveSummary: "Konvoy ara\xE7lar\u0131n\u0131 may\u0131nlarla durdur (3/3)."
+  objectiveSummary: "Kule \u0131\u015F\u0131klar\u0131ndan ka\xE7\u0131narak 3 may\u0131n\u0131 kur, konvoyu durdur ve tahliyeye ula\u015F."
   targetCountOverride: 0
   failDelaySeconds: 2.75

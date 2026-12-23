@@ -118,6 +118,7 @@ namespace MobileTacticalFPS.Weapons
         public int  CurrentReserveAmmo        { get; private set; }
         public int  MagazineSize              { get; private set; }
         public bool CurrentHasInfiniteReserve { get; private set; }
+        public WeaponSwitcher Switcher        => weaponSwitcher;
 
         // ══════════════════════════════════════════════════════════════════════════
         // Public events (preserved)
@@ -138,6 +139,7 @@ namespace MobileTacticalFPS.Weapons
                 IsAiming = false;
                 cameraController?.SetAdsActive(false);
                 cameraController?.ClearFovOverride();
+                cameraController?.ClearSoftMagnetism();
                 if (_reloadRoutine != null)
                 {
                     StopCoroutine(_reloadRoutine);
@@ -304,6 +306,7 @@ namespace MobileTacticalFPS.Weapons
                 IsAiming = false;
                 cameraController?.SetAdsActive(false);
                 cameraController?.ClearFovOverride();
+                cameraController?.ClearSoftMagnetism();
                 UpdateProceduralViewmodel(current, data, Time.deltaTime);
                 return;
             }
@@ -314,6 +317,7 @@ namespace MobileTacticalFPS.Weapons
                 IsAiming = false;
                 cameraController?.ClearFovOverride();
                 cameraController?.SetAdsActive(false);
+                cameraController?.ClearSoftMagnetism();
 
                 bool wantsSwing = _inputSource != null &&
                                   (_inputSource.FirePressed || _inputSource.FireHeld);
@@ -398,6 +402,8 @@ namespace MobileTacticalFPS.Weapons
                     if (mb.transform.IsChildOf(transform) || mb.gameObject == gameObject)
                         continue;
                     if (IsTargetDefeatedOrDead(mb))
+                        continue;
+                    if (data.archetype == WeaponArchetype.Hitscan && !CanHitscanDamage(mb))
                         continue;
                     _aaCandidateCache.Add(mb);
                 }
@@ -609,7 +615,11 @@ namespace MobileTacticalFPS.Weapons
             }
 
             if (muzzleFlashPrefab)
-                Instantiate(muzzleFlashPrefab, muzzlePos, cam ? cam.transform.rotation : transform.rotation);
+            {
+                GameObject flash = Instantiate(muzzleFlashPrefab, muzzlePos, cam ? cam.transform.rotation : transform.rotation);
+                if (item && item.MuzzlePoint)
+                    flash.transform.SetParent(item.MuzzlePoint, true);
+            }
 
             PlayFireSfx(data, muzzlePos);
 
@@ -628,8 +638,11 @@ namespace MobileTacticalFPS.Weapons
             if (!cam)
                 return;
 
-            // Gunfire is audible: nearby stealth guards grow suspicious / raise the alarm.
+            // Gunfire is audible: nearby stealth guards and convoy vehicles grow suspicious.
             MobileTacticalFPS.Gameplay.EnemySoldierAI.NotifyGunshotSound(muzzlePos);
+            MobileTacticalFPS.Mission.ConvoyEncounterController encounter =
+                FindAnyObjectByType<MobileTacticalFPS.Mission.ConvoyEncounterController>();
+            if (encounter) encounter.NotifyGunshot(muzzlePos);
 
             Ray     ray      = new Ray(cam.transform.position, cam.transform.forward);
             Vector3 endPoint = ray.origin + ray.direction * data.range;
@@ -648,7 +661,8 @@ namespace MobileTacticalFPS.Weapons
                 IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
                 if (damageable != null)
                 {
-                    hitDamageable = true;
+                    bool takesBulletDamage = CanHitscanDamage(damageable as Component);
+                    hitDamageable = takesBulletDamage;
                     DamageInfo dmg = new DamageInfo
                     {
                         Amount    = data.damage,
@@ -662,8 +676,11 @@ namespace MobileTacticalFPS.Weapons
                     bool wasDead = IsHealthDead(hit.collider.gameObject);
                     dmg.VictimWasDead = wasDead;
                     damageable.TakeDamage(dmg);
-                    TargetHitConfirmed?.Invoke(dmg);
-                    TryShowKillConfirm(hit.collider.gameObject, wasDead);
+                    if (takesBulletDamage)
+                    {
+                        TargetHitConfirmed?.Invoke(dmg);
+                        TryShowKillConfirm(hit.collider.gameObject, wasDead);
+                    }
                 }
                 break;
             }
@@ -703,6 +720,8 @@ namespace MobileTacticalFPS.Weapons
                             continue;
 
                         if (IsTargetDefeatedOrDead(dmgComponent != null ? dmgComponent : sHit.collider))
+                            continue;
+                        if (!CanHitscanDamage(dmgComponent))
                             continue;
 
                         // Angle check against the actual aim point (bounds centre), not the surface contact point.
@@ -1309,9 +1328,16 @@ namespace MobileTacticalFPS.Weapons
             _recoilPosOffset = Vector3.zero;
             _recoilPitchOffset = 0f;
             _viewmodelRollKick = 0f;
-            _nextFireTime = 0f;
             cameraController?.SetAdsActive(false);
+            cameraController?.ClearSoftMagnetism();
             SyncAmmoForWeapon(current);
+        }
+
+        private static bool CanHitscanDamage(Component target)
+        {
+            if (!target) return true;
+            var vehicle = target.GetComponentInParent<FpsGame.Gameplay.ConvoyVehicle>();
+            return !vehicle || vehicle.BulletDamageMultiplier > 0f;
         }
 
         private void InitializeAllBuckets()
@@ -1397,6 +1423,17 @@ namespace MobileTacticalFPS.Weapons
             if (shader)
             {
                 _tracerMaterial = new Material(shader);
+                if (_tracerMaterial.HasProperty("_Surface"))
+                {
+                    _tracerMaterial.SetFloat("_Surface", 1f);
+                    _tracerMaterial.SetFloat("_Blend", 0f);
+                    _tracerMaterial.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    _tracerMaterial.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    _tracerMaterial.SetFloat("_ZWrite", 0f);
+                    _tracerMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    _tracerMaterial.SetOverrideTag("RenderType", "Transparent");
+                    _tracerMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                }
                 if (_tracerMaterial.HasProperty("_BaseColor")) _tracerMaterial.SetColor("_BaseColor", tracerColor);
                 if (_tracerMaterial.HasProperty("_Color"))     _tracerMaterial.SetColor("_Color",     tracerColor);
                 _tracerLine.sharedMaterial = _tracerMaterial;

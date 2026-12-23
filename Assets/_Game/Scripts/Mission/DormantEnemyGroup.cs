@@ -14,6 +14,7 @@ namespace MobileTacticalFPS.Mission
     {
         [Tooltip("Global alarm raised by the convoy or tower puts this group on alert as well.")]
         [SerializeField] private bool respondsToAlarm = true;
+        [SerializeField] private string alarmGroupId;
 
         private EnemySoldierAI[] _soldiers;
         private bool _awake;
@@ -25,9 +26,14 @@ namespace MobileTacticalFPS.Mission
 
         private void Awake()
         {
+            if (string.IsNullOrEmpty(alarmGroupId)) alarmGroupId = gameObject.name;
             _soldiers = GetComponentsInChildren<EnemySoldierAI>(true);
             foreach (EnemySoldierAI soldier in _soldiers)
-                if (soldier) soldier.enabled = true;
+                if (soldier)
+                {
+                    soldier.enabled = true;
+                    soldier.SetAlarmGroupId(alarmGroupId);
+                }
         }
 
         public void Awaken()

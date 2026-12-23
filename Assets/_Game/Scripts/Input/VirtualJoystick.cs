@@ -102,11 +102,19 @@ namespace MobileTacticalFPS.Input
             if (_activePointerId != int.MinValue)
                 return;
 
-            // Bottom-left zone only: never engage from the top/middle of the
-            // left side, so those drags can aim instead of moving.
-            if (eventData.position.x > Screen.width * zoneWidthFraction ||
-                eventData.position.y > Screen.height * zoneHeightFraction)
+            // Bottom-left zone only: use the actual safe-area-pinned touch rect so notched
+            // landscape devices never swallow valid edge touches.
+            RectTransform zoneRect = ResolveTouchArea();
+            if (zoneRect)
+            {
+                if (!RectTransformUtility.RectangleContainsScreenPoint(zoneRect, eventData.position, eventData.pressEventCamera))
+                    return;
+            }
+            else if (eventData.position.x > Screen.width * zoneWidthFraction ||
+                     eventData.position.y > Screen.height * zoneHeightFraction)
+            {
                 return;
+            }
 
             _activePointerId = eventData.pointerId;
             if (floatingBase)

@@ -328,8 +328,14 @@ namespace MobileTacticalFPS.UI
                     {
                         IMissionTarget target = hitGo.GetComponentInParent<IMissionTarget>();
                         HealthComponent hc = hitGo.GetComponentInParent<HealthComponent>();
+                        var vehicle = hitGo.GetComponentInParent<FpsGame.Gameplay.ConvoyVehicle>();
+                        bool bulletImmune = vehicle && vehicle.BulletDamageMultiplier <= 0f &&
+                            weaponController && weaponController.Switcher &&
+                            weaponController.Switcher.CurrentWeapon &&
+                            weaponController.Switcher.CurrentWeapon.Data &&
+                            weaponController.Switcher.CurrentWeapon.Data.archetype == WeaponArchetype.Hitscan;
                         bool isDefeated = (target != null && target.IsDefeated) || (hc != null && hc.IsDead);
-                        hitsEnemy = !isDefeated;
+                        hitsEnemy = !isDefeated && !bulletImmune;
                     }
                 }
             }
@@ -603,7 +609,7 @@ namespace MobileTacticalFPS.UI
             }
 
             if (weaponNameText)
-                weaponNameText.text = weapon ? weapon.DisplayName.ToUpperInvariant() : "-";
+                weaponNameText.text = weapon ? weapon.DisplayName.ToUpper(System.Globalization.CultureInfo.GetCultureInfo("tr-TR")) : "-";
 
             if (!ammoText)
                 return;
@@ -673,7 +679,7 @@ namespace MobileTacticalFPS.UI
             float norm = playerHealth.HealthNormalized;
 
             if (playerHpText)
-                playerHpText.text = $"HP: {hp}";
+                playerHpText.text = $"CAN: {hp}";
 
             if (playerHpBarFill)
             {

@@ -1,4 +1,5 @@
 using System;
+using FpsGame.Gameplay;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.Weapons;
 using UnityEngine;
@@ -60,9 +61,12 @@ namespace MobileTacticalFPS.Mission
         private MinePlantingController _mines;
         private PlayerMotor _player;
         private MissionPresentationController _presentation;
+        private MobileTacticalFPS.Combat.HealthComponent _playerHealth;
         private int _phaseIndex = -1;
         private float _holdElapsed;
         private bool _plantingUnlocked;
+        private bool _suppressNextRadio;
+        private ConvoyVehicle[] _vehicles;
 
         public event Action<MissionPhase, int> PhaseEntered;
         public event Action<MissionPhase, float> PhaseProgressed;
@@ -73,6 +77,13 @@ namespace MobileTacticalFPS.Mission
         public string CurrentObjective => CurrentPhase?.objective ?? string.Empty;
         public PlayerMotor Player => _player;
         public MinePlantingController Mines => _mines;
+        public bool ConsumeSuppressNextRadio()
+        {
+            bool value = _suppressNextRadio;
+            _suppressNextRadio = false;
+            return value;
+        }
+        public MissionPhase[] Phases => phases;
 
         public void Configure(MissionPhase[] orderedPhases) => phases = orderedPhases;
 
@@ -82,6 +93,8 @@ namespace MobileTacticalFPS.Mission
             _presentation = GetComponent<MissionPresentationController>();
             _mines = FindAnyObjectByType<MinePlantingController>();
             _player = FindAnyObjectByType<PlayerMotor>();
+            if (_player) _playerHealth = _player.GetComponent<MobileTacticalFPS.Combat.HealthComponent>();
+            _vehicles = FindObjectsByType<ConvoyVehicle>(FindObjectsSortMode.None);
             if (_mines && phases != null)
                 foreach (MissionPhase phase in phases)
                     if (phase.kind == MissionPhaseKind.PlantMines && phase.location)
@@ -109,16 +122,59 @@ namespace MobileTacticalFPS.Mission
         {
             if (!IsRunning || !_mission || _mission.State != MissionState.InProgress)
                 return;
-            if (_player && _player.GetComponent<MobileTacticalFPS.Combat.HealthComponent>() is { IsDead: true })
+            if (_player && _playerHealth && _playerHealth.IsDead)
                 return;
             if (TryCatchUp()) return;
             MissionPhase phase = CurrentPhase;
+            // Unlock detonation if the convoy enters the mine zone while the player is
+            // still running back to cover after planting all mines.
+            if (phase.kind == MissionPhaseKind.ReachPoint && _mines && _mines.PlantedMineCount > 0 &&
+                !_mines.DetonationEnabled && IsNextPhaseDetonateAmbush() && IsAnyLiveVehiclePastX(-5f))
+            {
+                _mines.SetDetonationEnabled(true);
+            }
             bool complete = EvaluatePhase(phase, out float progress);
             PhaseProgressed?.Invoke(phase, progress);
             if (complete) EnterPhase(_phaseIndex + 1);
         }
 
-        public bool EnterNextCombatEarly()
+        private bool IsNextPhaseDetonateAmbush()
+        {
+            if (!IsRunning) return false;
+            for (int i = _phaseIndex + 1; i < phases.Length; i++)
+                if (phases[i].kind == MissionPhaseKind.DefeatTargets && phases[i].detonateAllMines)
+                    return true;
+                else if (phases[i].kind != MissionPhaseKind.ReachPoint)
+                    break;
+            return false;
+        }
+
+        private bool IsAnyLiveVehiclePastX(float xThreshold)
+        {
+            if (_vehicles == null) return false;
+            foreach (ConvoyVehicle v in _vehicles)
+                if (v && !v.IsDefeated && !v.HasEscaped && v.transform.position.x >= xThreshold)
+                    return true;
+            return false;
+        }
+
+        public bool AdvanceToPlantMinesOnAlarm()
+        {
+            if (!IsRunning || !_mission || _mission.State != MissionState.InProgress)
+                return false;
+            for (int i = _phaseIndex + 1; i < phases.Length; i++)
+            {
+                if (phases[i].kind == MissionPhaseKind.PlantMines)
+                {
+                    _suppressNextRadio = true;
+                    EnterPhase(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public bool EnterNextCombatEarly(bool suppressRadio = false)
         {
             if (!IsRunning || !_mission || _mission.State != MissionState.InProgress)
                 return false;
@@ -134,11 +190,24 @@ namespace MobileTacticalFPS.Mission
                     return false;
                 if (phases[i].kind == MissionPhaseKind.DefeatTargets && phases[i].releaseConvoyOnEnter)
                 {
+                    _suppressNextRadio = suppressRadio;
                     EnterPhase(i);
                     return true;
                 }
             }
             return false;
+        }
+
+        private bool AreTargetsDefeated(MissionPhase phase)
+        {
+            if (phase == null || phase.targets == null || phase.targets.Length == 0) return false;
+            foreach (MonoBehaviour behaviour in phase.targets)
+            {
+                if (!behaviour) continue;
+                if (!(behaviour is MobileTacticalFPS.Mission.IMissionTarget target)) return false;
+                if (!target.IsDefeated) return false;
+            }
+            return true;
         }
 
         private void EnterPhase(int index)
@@ -151,17 +220,15 @@ namespace MobileTacticalFPS.Mission
                 return;
             }
             MissionPhase phase = phases[index];
-            if (phase.activateOnEnter != null)
+            // Skip already-cleared DefeatTargets phases without cutting in a 1-frame radio clip.
+            if (phase.kind == MissionPhaseKind.DefeatTargets && AreTargetsDefeated(phase))
             {
-                foreach (GameObject item in phase.activateOnEnter)
-                    if (item)
-                    {
-                        DormantEnemyGroup waitingGroup = item.GetComponent<DormantEnemyGroup>();
-                        if (waitingGroup) waitingGroup.Awaken();
-                        else item.SetActive(true);
-                    }
-                _mission.RefreshTargets();
+                ActivatePhaseObjects(phase);
+                _suppressNextRadio = false;
+                EnterPhase(index + 1);
+                return;
             }
+            ActivatePhaseObjects(phase);
             if (phase.kind == MissionPhaseKind.PlantMines || phase.kind == MissionPhaseKind.DefeatTargets)
                 _plantingUnlocked = true;
             if (_mines)
@@ -171,6 +238,19 @@ namespace MobileTacticalFPS.Mission
             }
             PhaseEntered?.Invoke(phase, index);
             PhaseProgressed?.Invoke(phase, 0f);
+        }
+
+        private void ActivatePhaseObjects(MissionPhase phase)
+        {
+            if (phase == null || phase.activateOnEnter == null) return;
+            foreach (GameObject item in phase.activateOnEnter)
+                if (item)
+                {
+                    DormantEnemyGroup waitingGroup = item.GetComponent<DormantEnemyGroup>();
+                    if (waitingGroup) waitingGroup.Awaken();
+                    else item.SetActive(true);
+                }
+            _mission.RefreshTargets();
         }
 
         private bool TryCatchUp()
@@ -183,6 +263,8 @@ namespace MobileTacticalFPS.Mission
                 if (next.kind == MissionPhaseKind.ReachPoint && next.location &&
                     FlatDistance(position, next.location.position) <= next.radius)
                 {
+                    for (int skipped = _phaseIndex; skipped <= i; skipped++)
+                        ActivatePhaseObjects(phases[skipped]);
                     EnterPhase(i + 1);
                     return true;
                 }
@@ -208,16 +290,16 @@ namespace MobileTacticalFPS.Mission
                     if (!_player || !phase.location || !phase.observationTarget ||
                         !_presentation || !_presentation.ActiveCamera) return false;
                     bool inPosition = FlatDistance(_player.transform.position, phase.location.position) <= phase.radius + 1f;
-                    Vector3 observationPoint = phase.observationTarget.position + Vector3.up * 1.4f;
+                    Vector3 observationPoint = phase.observationTarget.position;
                     Vector3 sight = observationPoint - _presentation.ActiveCamera.transform.position;
                     bool watching = sight.sqrMagnitude > 0.01f &&
-                        Vector3.Angle(_presentation.ActiveCamera.transform.forward, sight) <= 23f &&
+                        Vector3.Angle(_presentation.ActiveCamera.transform.forward, sight) <= 35f &&
                         HasClearObservationSight(_presentation.ActiveCamera.transform.position,
                             observationPoint, phase.observationTarget);
                     if (!_presentation.IsCameraFocusActive && inPosition && watching)
                         _holdElapsed += Time.deltaTime;
                     else if (!inPosition || !watching)
-                        _holdElapsed = Mathf.Max(0f, _holdElapsed - Time.deltaTime * 2f);
+                        _holdElapsed = Mathf.Max(0f, _holdElapsed - Time.deltaTime * 0.45f);
                     progress = Mathf.Clamp01(_holdElapsed / Mathf.Max(0.1f, phase.holdSeconds));
                     return _holdElapsed >= phase.holdSeconds;
                 case MissionPhaseKind.PlantMines:
@@ -236,6 +318,7 @@ namespace MobileTacticalFPS.Mission
                     int defeated = 0;
                     foreach (MonoBehaviour behaviour in phase.targets)
                     {
+                        if (!behaviour) { defeated++; continue; }
                         if (!(behaviour is IMissionTarget target)) return false;
                         if (target.IsDefeated) defeated++;
                         else if (target.HasEscaped)

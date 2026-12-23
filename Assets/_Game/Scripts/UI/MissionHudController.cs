@@ -328,6 +328,15 @@ namespace MobileTacticalFPS.UI
 
             if (mineController && mineController.IsMineEquipped)
             {
+                if (mineController.RemainingMines == 0 && mineController.PlantedMineCount > 0)
+                {
+                    resourceText.text = !mineController.DetonationEnabled
+                        ? $"KURULU: {mineController.PlantedMineCount}  (KONVOYU BEKLE)"
+                        : TouchHudActive()
+                            ? $"KURULU: {mineController.PlantedMineCount}  [PATLAT]"
+                            : $"KURULU: {mineController.PlantedMineCount}  [F / SOL TIK: PATLAT]";
+                    return;
+                }
                 resourceText.text = $"MAYIN: {mineController.RemainingMines} (KURULU: {mineController.PlantedMineCount})";
                 return;
             }

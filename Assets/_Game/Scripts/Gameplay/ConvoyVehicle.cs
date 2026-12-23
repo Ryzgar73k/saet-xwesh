@@ -105,6 +105,7 @@ namespace FpsGame.Gameplay
         public string TargetDisplayName => targetDisplayName;
         public float MaxHealth => maxHealth;
         public float CurrentHealth => _currentHealth;
+        public float BulletDamageMultiplier => bulletDamageMultiplier;
         public bool IsHitByBlast { get; private set; }
         public bool IsDefeated => IsHitByBlast;
         public bool HasEscaped { get; private set; }
@@ -439,7 +440,23 @@ namespace FpsGame.Gameplay
 
             // Slide sideways into the left passing lane while a wreck blocks
             // the route, then ease back to the spline once we are past it.
-            _lateralOffset = Mathf.MoveTowards(_lateralOffset, _targetLateralOffset, overtakeLateralSpeed * deltaTime);
+            float clampedTarget = _targetLateralOffset;
+            if (Mathf.Abs(clampedTarget) > 0.05f)
+            {
+                Vector3 sideDir = Vector3.Cross(flatDir, Vector3.up) * Mathf.Sign(clampedTarget);
+                float maxDist = Mathf.Abs(clampedTarget) + 1.4f;
+                RaycastHit[] wallHits = Physics.RaycastAll((Vector3)pos + Vector3.up * 1.1f, sideDir, maxDist, groundMask, QueryTriggerInteraction.Ignore);
+                foreach (RaycastHit wh in wallHits)
+                {
+                    if (!wh.collider || wh.collider.transform.IsChildOf(transform)) continue;
+                    if (wh.collider.GetComponentInParent<ConvoyVehicle>()) continue;
+                    if (wh.collider.GetComponentInParent<MobileTacticalFPS.Player.PlayerMotor>()) continue;
+                    if (wh.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>()) continue;
+                    maxDist = Mathf.Min(maxDist, wh.distance);
+                }
+                clampedTarget = Mathf.Sign(clampedTarget) * Mathf.Max(0f, Mathf.Min(Mathf.Abs(clampedTarget), maxDist - 1.4f));
+            }
+            _lateralOffset = Mathf.MoveTowards(_lateralOffset, clampedTarget, overtakeLateralSpeed * deltaTime);
             Vector3 left = Vector3.Cross(flatDir, Vector3.up);
             Vector3 desiredPos = (Vector3)pos + left * _lateralOffset;
             desiredPos.y = ResolveGroundHeight(desiredPos, _rigidbody.position.y);
@@ -476,7 +493,7 @@ namespace FpsGame.Gameplay
                     continue;
                 // A vehicle that already reached the end of the route has left the play
                 // area; its parked model must not halt the rest of the convoy behind it.
-                if (other.HasEscaped || other.RouteComplete)
+                if (other.HasEscaped || (other.RouteComplete && !other.IsHitByBlast))
                     continue;
 
                 Vector3 delta = other.transform.position - transform.position;
@@ -493,15 +510,11 @@ namespace FpsGame.Gameplay
 
                 if (other.IsHitByBlast)
                 {
-                    // This is a wreck - check if we need to pass it
-                    if (ahead < 9.5f)
+                    // This is a wreck - check if we need to pass it (lateral is already relative to our position).
+                    if (ahead < 9.5f && Mathf.Abs(lateral) < 2.6f)
                     {
-                        float lateralClearance = Mathf.Abs(lateral - _lateralOffset);
-                        if (lateralClearance < 2.6f)
-                        {
-                            // Not clear yet - cap speed while sliding into passing lane
-                            targetScale = Mathf.Min(targetScale, 0.35f);
-                        }
+                        // Not clear yet - cap speed while sliding into passing lane
+                        targetScale = Mathf.Min(targetScale, 0.35f);
                     }
                 }
                 else
@@ -733,8 +746,12 @@ namespace FpsGame.Gameplay
                 if (!hit.collider || hit.collider.transform.IsChildOf(transform))
                     continue;
 
-                // Never snap on top of another convoy vehicle / wreck.
+                // Never snap on top of another convoy vehicle / wreck, player, or soldier.
                 if (hit.collider.GetComponentInParent<ConvoyVehicle>())
+                    continue;
+                if (hit.collider.GetComponentInParent<MobileTacticalFPS.Player.PlayerMotor>())
+                    continue;
+                if (hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>())
                     continue;
 
                 // Never snap on top of any dynamic (non-kinematic) rigidbody

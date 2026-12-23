@@ -101,6 +101,13 @@ namespace MobileTacticalFPS.UI
 
         public static bool AnyModalOpen => IsOpen;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            IsOpen = false;
+            AudioListener.pause = false;
+        }
+
         private void Update()
         {
             // ESC always closes an open settings panel (in levels AND the main menu),
@@ -128,7 +135,7 @@ namespace MobileTacticalFPS.UI
         private void OnDestroy()
         {
             FlushPendingSettings();
-            if (panelRoot && panelRoot.activeSelf)
+            if (_pausedByThisController || (panelRoot && panelRoot.activeSelf))
                 IsOpen = false;
             LookSensitivitySettings.Changed -= OnSensitivityChanged;
             LookSensitivitySettings.AimAssistChanged -= OnAimAssistChanged;
@@ -167,6 +174,7 @@ namespace MobileTacticalFPS.UI
             if (pauseTimeWhenOpen && !_pausedByThisController && missionInProgress)
             {
                 Time.timeScale = 0f;
+                AudioListener.pause = true;
                 _pausedByThisController = true;
             }
 
@@ -289,6 +297,7 @@ namespace MobileTacticalFPS.UI
             if (_pausedByThisController)
             {
                 Time.timeScale = 1f;
+                AudioListener.pause = false;
                 _pausedByThisController = false;
             }
         }

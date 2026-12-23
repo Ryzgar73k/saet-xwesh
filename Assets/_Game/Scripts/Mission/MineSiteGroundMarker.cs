@@ -9,6 +9,7 @@ namespace MobileTacticalFPS.Mission
     {
         [SerializeField] private Transform site;
         [SerializeField] private int siteNumber;
+        [SerializeField] private GameObject labelObject;
 
         private MinePlantingController _mines;
         private MissionSequenceController _sequence;
@@ -16,10 +17,11 @@ namespace MobileTacticalFPS.Mission
         private MaterialPropertyBlock _properties;
         private int _lastState = -1;
 
-        public void Configure(Transform target, int number)
+        public void Configure(Transform target, int number, GameObject label = null)
         {
             site = target;
             siteNumber = number;
+            labelObject = label;
         }
 
         private void Awake()
@@ -28,15 +30,30 @@ namespace MobileTacticalFPS.Mission
             _sequence = FindAnyObjectByType<MissionSequenceController>();
             _renderer = GetComponent<MeshRenderer>();
             _properties = new MaterialPropertyBlock();
+            if (!labelObject)
+            {
+                Transform child = transform.Find("SiteNumber");
+                if (child) labelObject = child.gameObject;
+            }
         }
 
         private void Update()
         {
             if (!site || !_mines) return;
-            bool spent = _sequence && _sequence.IsRunning &&
-                _sequence.CurrentPhase.kind == MissionPhaseKind.DefeatTargets &&
-                _mines.PlantedMineCount == 0;
-            int state = spent ? 3 : _mines.IsSiteFilled(site, 2f) ? 2 :
+            float siteRadius = 4f;
+            bool inPlantPhase = _sequence && _sequence.IsRunning &&
+                _sequence.CurrentPhase.kind == MissionPhaseKind.PlantMines;
+            if (inPlantPhase && _sequence.CurrentPhase.mineSiteRadius > 0.5f)
+                siteRadius = _sequence.CurrentPhase.mineSiteRadius;
+            bool pastPlantPhase = _sequence && _sequence.IsRunning &&
+                (_sequence.PhaseIndex > 3 ||
+                 (_sequence.CurrentPhase.kind != MissionPhaseKind.PlantMines &&
+                  _sequence.CurrentPhase.kind != MissionPhaseKind.ReachPoint &&
+                  _sequence.CurrentPhase.kind != MissionPhaseKind.Observe));
+            bool spent = pastPlantPhase && _mines.PlantedMineCount == 0;
+            if (labelObject) labelObject.SetActive(!spent);
+            bool filled = _mines.IsSiteFilled(site, siteRadius);
+            int state = spent ? 3 : filled ? 2 :
                 _mines.PlantedMineCount + 1 == siteNumber ? 1 : 0;
             if (state == _lastState) return;
             _lastState = state;

@@ -37,6 +37,7 @@ namespace MobileTacticalFPS.Player
         [SerializeField, Min(0f)] private float jumpBufferSeconds = 0.12f;
 
         private float _jumpBufferedAt = -10f;
+        private float _groundedGraceUntil = -10f;
 
         private CharacterController _controller;
         private IPlayerInputSource _inputSource;
@@ -45,7 +46,7 @@ namespace MobileTacticalFPS.Player
         private bool _isCrouching;
         private float _capsuleRadius;
 
-        public bool IsGrounded => _controller && _controller.isGrounded;
+        public bool IsGrounded => _controller && (_controller.isGrounded || _groundedGraceUntil >= Time.time || HasGroundBeneath());
         public bool IsCrouching => _isCrouching;
         public bool IsSprinting { get; private set; }
         public bool IsMovementLocked { get; private set; }
@@ -137,10 +138,26 @@ namespace MobileTacticalFPS.Player
             if (_inputSource != null && _inputSource.JumpPressed)
                 _jumpBufferedAt = Time.time;
 
-            if (_controller.isGrounded && Time.time - _jumpBufferedAt <= jumpBufferSeconds)
+            bool grounded = _controller.isGrounded || HasGroundBeneath();
+            if (grounded)
+                _groundedGraceUntil = Time.time + 0.08f;
+
+            if (grounded && Time.time - _jumpBufferedAt <= jumpBufferSeconds)
             {
-                _verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
-                _jumpBufferedAt = -10f;
+                if (_isCrouching && !CanStandUp())
+                {
+                    _jumpBufferedAt = -10f;
+                }
+                else
+                {
+                    if (_isCrouching)
+                    {
+                        _isCrouching = false;
+                        _inputSource?.SetCrouching(false);
+                    }
+                    _verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravity);
+                    _jumpBufferedAt = -10f;
+                }
             }
 
             IsSprinting = sprintInput && !_isCrouching && moveInput.sqrMagnitude > 0.04f;
@@ -164,6 +181,20 @@ namespace MobileTacticalFPS.Player
 
             Vector3 totalMove = _planarVelocity + Vector3.up * _verticalVelocity;
             _controller.Move(totalMove * deltaTime);
+        }
+
+        private bool HasGroundBeneath()
+        {
+            if (!_controller || _verticalVelocity > 0.1f)
+                return false;
+            Vector3 origin = transform.position + Vector3.up * 0.25f;
+            RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 0.43f, ceilingCheckMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hits.Length; i++)
+            {
+                if (hits[i].collider && !hits[i].collider.transform.IsChildOf(transform))
+                    return true;
+            }
+            return false;
         }
 
         private void UpdateCapsuleHeight(float deltaTime)

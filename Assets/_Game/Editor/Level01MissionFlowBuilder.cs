@@ -76,18 +76,10 @@ namespace MobileTacticalFPS.Editor
             if (vehicles.Length != 3)
                 throw new InvalidOperationException("Level 01 requires exactly three convoy vehicles.");
             ConvoyVehicle observedVehicle = Array.Find(vehicles, v => v.name == "Convoy_Hummer_01") ?? vehicles[0];
-            Transform relayTowerLight = null;
-            foreach (TowerSearchlight searchlight in UnityEngine.Object.FindObjectsByType<TowerSearchlight>(
-                         FindObjectsSortMode.None))
-            {
-                if (searchlight && searchlight.transform.parent &&
-                    searchlight.transform.parent.name == "Observation_RelayTower")
-                {
-                    relayTowerLight = searchlight.transform;
-                    break;
-                }
-            }
-            if (!relayTowerLight) relayTowerLight = observedVehicle.transform;
+            // Observation focus aims forward-east across the mine lane so the player watches
+            // BOTH towers' sweeping beams instead of staring straight up behind the lookout.
+            Transform sweepFocus = Point(root.transform, "Observation_SweepFocus", new Vector3(10f, 0f, 16f));
+            sweepFocus.position = new Vector3(10f, 1.5f, 16f);
 
             Material markerMaterial = AssetDatabase.LoadAssetAtPath<Material>(MarkerMaterialPath);
             if (!markerMaterial)
@@ -116,27 +108,34 @@ namespace MobileTacticalFPS.Editor
 
             Transform safeArea = canvas.transform.Find("SafeAreaRoot");
             if (!safeArea) throw new InvalidOperationException("Level 01 HUD is missing SafeAreaRoot.");
+            // Bottom-center radio subtitle card (never overlaps top StealthMeterRoot).
             Transform previousSubtitle = safeArea.Find("RadioSubtitle");
             if (previousSubtitle) UnityEngine.Object.DestroyImmediate(previousSubtitle.gameObject);
+            Transform previousSubBg = safeArea.Find("RadioSubtitleBg");
+            if (previousSubBg) UnityEngine.Object.DestroyImmediate(previousSubBg.gameObject);
             GameObject subtitleObject = new GameObject("RadioSubtitle", typeof(RectTransform),
                 typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             subtitleObject.transform.SetParent(safeArea, false);
             RectTransform rect = subtitleObject.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0.5f, 1f);
-            rect.anchorMax = new Vector2(0.5f, 1f);
-            rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -170f);
-            rect.sizeDelta = new Vector2(860f, 95f);
+            rect.anchorMin = new Vector2(0.5f, 0f);
+            rect.anchorMax = new Vector2(0.5f, 0f);
+            rect.pivot = new Vector2(0.5f, 0f);
+            rect.anchoredPosition = new Vector2(0f, 155f);
+            rect.sizeDelta = new Vector2(880f, 78f);
             TextMeshProUGUI subtitle = subtitleObject.GetComponent<TextMeshProUGUI>();
             TMP_Text existing = safeArea.GetComponentInChildren<TMP_Text>(true);
             if (existing) subtitle.font = existing.font;
-            subtitle.fontSize = 25f;
+            subtitle.fontSize = 22f;
+            subtitle.fontStyle = FontStyles.Bold;
             subtitle.alignment = TextAlignmentOptions.Center;
-            subtitle.color = Color.white;
+            subtitle.color = new Color(0.97f, 0.95f, 0.88f, 1f);
             subtitle.textWrappingMode = TextWrappingModes.Normal;
+            subtitle.outlineWidth = 0.22f;
+            subtitle.outlineColor = new Color(0f, 0f, 0f, 0.9f);
             subtitle.raycastTarget = false;
             subtitleObject.SetActive(false);
 
+            // Route banner cleanly below StealthMeterRoot (y = -172..-208 -> route at -218..-260).
             Transform previousRoute = safeArea.Find("MissionRouteText");
             if (previousRoute) UnityEngine.Object.DestroyImmediate(previousRoute.gameObject);
             GameObject routeObject = new GameObject("MissionRouteText", typeof(RectTransform),
@@ -146,13 +145,16 @@ namespace MobileTacticalFPS.Editor
             routeRect.anchorMin = new Vector2(0.5f, 1f);
             routeRect.anchorMax = new Vector2(0.5f, 1f);
             routeRect.pivot = new Vector2(0.5f, 1f);
-            routeRect.anchoredPosition = new Vector2(35f, -270f);
-            routeRect.sizeDelta = new Vector2(760f, 60f);
+            routeRect.anchoredPosition = new Vector2(26f, -218f);
+            routeRect.sizeDelta = new Vector2(720f, 44f);
             TextMeshProUGUI routeText = routeObject.GetComponent<TextMeshProUGUI>();
             routeText.font = subtitle.font;
-            routeText.fontSize = 21f;
+            routeText.fontSize = 20f;
+            routeText.fontStyle = FontStyles.Bold;
             routeText.alignment = TextAlignmentOptions.Center;
             routeText.color = Color.white;
+            routeText.outlineWidth = 0.22f;
+            routeText.outlineColor = new Color(0f, 0f, 0f, 0.9f);
             routeText.raycastTarget = false;
             routeObject.SetActive(false);
 
@@ -165,16 +167,17 @@ namespace MobileTacticalFPS.Editor
             arrowRect.anchorMin = new Vector2(0.5f, 1f);
             arrowRect.anchorMax = new Vector2(0.5f, 1f);
             arrowRect.pivot = new Vector2(0.5f, 0.5f);
-            // Keep the arrow outside the route label's bounds at every screen scale.
-            arrowRect.anchoredPosition = new Vector2(-420f, -310f);
-            arrowRect.sizeDelta = new Vector2(72f, 72f);
+            arrowRect.anchoredPosition = new Vector2(-215f, -240f);
+            arrowRect.sizeDelta = new Vector2(56f, 56f);
             TextMeshProUGUI arrowText = arrowObject.GetComponent<TextMeshProUGUI>();
             arrowText.font = subtitle.font;
-            arrowText.fontSize = 58f;
+            arrowText.fontSize = 46f;
             arrowText.alignment = TextAlignmentOptions.Center;
             arrowText.color = new Color(1f, 0.82f, 0.22f);
             arrowText.fontStyle = FontStyles.Bold;
             arrowText.text = "↑";
+            arrowText.outlineWidth = 0.2f;
+            arrowText.outlineColor = new Color(0f, 0f, 0f, 0.9f);
             arrowText.raycastTarget = false;
             arrowObject.SetActive(false);
 
@@ -183,6 +186,35 @@ namespace MobileTacticalFPS.Editor
             radio.playOnAwake = false;
             radio.spatialBlend = 0f;
             radio.volume = 0.9f;
+            var radioBinder = missionObject.GetComponent<MobileTacticalFPS.Audio.AudioVolumeBinder>();
+            if (!radioBinder) radioBinder = missionObject.AddComponent<MobileTacticalFPS.Audio.AudioVolumeBinder>();
+            radioBinder.Configure(0.9f, false);
+
+            // Prevent MissionTitle / ObjectiveProgress overlap on TopMissionStrip.
+            Transform topStrip = safeArea.Find("TopMissionStrip");
+            if (topStrip)
+            {
+                TMP_Text mTitle = topStrip.Find("MissionTitle")?.GetComponent<TMP_Text>();
+                if (mTitle)
+                {
+                    mTitle.rectTransform.anchorMin = new Vector2(0f, 1f);
+                    mTitle.rectTransform.anchorMax = new Vector2(0.44f, 1f);
+                    mTitle.rectTransform.offsetMin = new Vector2(36f, -46f);
+                    mTitle.rectTransform.offsetMax = new Vector2(-8f, -8f);
+                    mTitle.fontSizeMin = 13f;
+                    mTitle.overflowMode = TextOverflowModes.Ellipsis;
+                }
+                TMP_Text mProg = topStrip.Find("ObjectiveProgress")?.GetComponent<TMP_Text>();
+                if (mProg)
+                {
+                    mProg.rectTransform.anchorMin = new Vector2(0.46f, 1f);
+                    mProg.rectTransform.anchorMax = new Vector2(1f, 1f);
+                    mProg.rectTransform.offsetMin = new Vector2(8f, -46f);
+                    mProg.rectTransform.offsetMax = new Vector2(-34f, -8f);
+                    mProg.fontSizeMin = 12f;
+                    mProg.overflowMode = TextOverflowModes.Ellipsis;
+                }
+            }
             AudioHighPassFilter highPass = missionObject.GetComponent<AudioHighPassFilter>();
             if (!highPass) highPass = missionObject.AddComponent<AudioHighPassFilter>();
             highPass.cutoffFrequency = 350f;
@@ -215,12 +247,12 @@ namespace MobileTacticalFPS.Editor
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "GÖZLEM SİPERİNE ULAŞ",
                     location = lookout, radius = 3f,
-                    radioClip = Voice("level01_lookout_arrival.wav"),
-                    radioSubtitle = "Komuta: Gözlem siperine ulaştın. Konvoyu gözle ve mayın hattını hazırla."
+                    radioClip = null,
+                    radioSubtitle = string.Empty
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.Observe, objective = "KULELERİN TARAMA DÜZENİNİ GÖZLE",
-                    location = lookout, observationTarget = relayTowerLight,
+                    location = lookout, observationTarget = sweepFocus,
                     radius = 3f, cameraFocusSeconds = observationFocusSeconds,
                     holdSeconds = observeVoice ? Mathf.Max(2.5f, observeVoice.length - observationFocusSeconds + 0.5f) : 2.5f,
                     radioClip = observeVoice,
@@ -310,7 +342,6 @@ namespace MobileTacticalFPS.Editor
             UnityEngine.Object.DestroyImmediate(disc.GetComponent<Collider>());
             disc.GetComponent<MeshRenderer>().sharedMaterial = material;
             MineSiteGroundMarker state = disc.AddComponent<MineSiteGroundMarker>();
-            state.Configure(site, number);
 
             GameObject label = new GameObject("SiteNumber", typeof(TextMeshPro));
             label.transform.SetParent(parent, false);
@@ -323,6 +354,7 @@ namespace MobileTacticalFPS.Editor
             text.alignment = TextAlignmentOptions.Center;
             text.color = Color.black;
             text.text = number.ToString();
+            state.Configure(site, number, label);
         }
 
         private static AudioClip Voice(string fileName)

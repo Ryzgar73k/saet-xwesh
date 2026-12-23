@@ -52,7 +52,7 @@ namespace MobileTacticalFPS.Tests
             while (seq.PhaseIndex == 2 && elapsed < 8f)
             {
                 Transform focus = seq.CurrentPhase.observationTarget;
-                Vector3 to = focus.position + Vector3.up * 1.4f - cam.ActiveCamera.transform.position;
+                Vector3 to = focus.position - cam.ActiveCamera.transform.position;
                 float flat = new Vector2(to.x, to.z).magnitude;
                 cam.SetRotation(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg,
                     -Mathf.Atan2(to.y, Mathf.Max(0.001f, flat)) * Mathf.Rad2Deg);
@@ -61,6 +61,163 @@ namespace MobileTacticalFPS.Tests
             }
             Assert.AreEqual(3, seq.PhaseIndex, "Returning to the lookout must unlock the mines.");
             Assert.IsTrue(mines.PlantingEnabled);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_AK74_FacesForward_AndCoverSeesAllMineSites()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            WeaponSwitcher switcher = player.GetComponent<WeaponSwitcher>();
+            WeaponItem ak = null;
+            foreach (WeaponItem w in switcher.Weapons)
+                if (w && w.name == "Weapon_AK74") ak = w;
+            Assert.IsNotNull(ak, "Level 01 must contain Weapon_AK74.");
+            Transform model = ak.transform.Find("AK74");
+            Assert.IsNotNull(model, "Weapon_AK74 must contain AK74 model child.");
+            Assert.Less(Mathf.Abs(Mathf.DeltaAngle(model.localEulerAngles.y, 180f)), 1f,
+                "AK74 model must face forward away from the camera (180 deg Y rotation).");
+
+            // Standing at Cover (24, 1.6, -1.5), rays to all three Hummers' roofs (y=2.2) at z=18
+            // must clear Ambush_DetonationParapet.
+            Vector3 eye = new Vector3(CoverX, 1.6f, CoverZ);
+            foreach (float x in MineSiteX)
+            {
+                Vector3 target = new Vector3(x, 2.2f, 18f);
+                Vector3 dir = target - eye;
+                float dist = dir.magnitude;
+                bool blocked = false;
+                foreach (RaycastHit hit in Physics.RaycastAll(eye, dir / dist, dist, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (!hit.collider) continue;
+                    if (hit.collider.transform.IsChildOf(player.transform)) continue;
+                    if (hit.collider.GetComponentInParent<ConvoyVehicle>()) continue;
+                    if (hit.collider.name == "Ambush_DetonationParapet" || hit.collider.name == "Ambush_SouthShelter")
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+                Assert.IsFalse(blocked, $"Cover must have clear standing sightline to Hummer roof over mine site x={x}.");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_CrouchingOnOpenRoad_IsStillDetectedByConvoy()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            CombinedPlayerInputSource input = player.GetComponent<CombinedPlayerInputSource>();
+            Assert.IsNotNull(h1);
+            Assert.IsNotNull(input);
+            // Unlock opening radio movement lock so the player can actually crouch in this unit check.
+            player.SetMovementLocked(false);
+            input.SetCrouching(true);
+            float crouchWait = 0f;
+            while (crouchWait < 0.8f && player.CurrentHeight > 1.25f)
+            {
+                crouchWait += Time.deltaTime;
+                yield return null;
+            }
+            Assert.IsTrue(player.IsCrouching, "Player must actually be crouching.");
+            Assert.Less(player.CurrentHeight, 1.3f, "Player capsule height must be crouched (<1.3 m).");
+            h1.transform.SetPositionAndRotation(new Vector3(0f, 0.1f, 18f), Quaternion.LookRotation(Vector3.right, Vector3.up));
+            Physics.SyncTransforms();
+            PlaceOnGround(player, 10f, 18f);
+            float wait = 0f;
+            while (wait < 1.2f && encounter.Detection01 < 0.25f)
+            {
+                wait += Time.deltaTime;
+                yield return null;
+            }
+            Assert.Greater(encounter.Detection01, 0.2f,
+                "Crouching on an open road directly in front of a Hummer must still fill detection.");
+            input.SetCrouching(false);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_CleanStealthCompletion_NeverRaisesBogusAlarmInPhase6ToExtract()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            MissionManager mission = Object.FindAnyObjectByType<MissionManager>();
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController cam = Object.FindAnyObjectByType<CameraModeController>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            ConvoyVehicle[] vehicles = Object.FindObjectsByType<ConvoyVehicle>(FindObjectsSortMode.None);
+            MinePlantingController mines = player.GetComponent<MinePlantingController>();
+
+            yield return AdvanceToPlanting(seq, player, cam, vehicles[0]);
+            Assert.IsFalse(encounter.IsAlarmed);
+            yield return PlantAllSites(player, mines, player.GetComponent<WeaponSwitcher>());
+            PlaceOnGround(player, 40f, 3.5f);
+            yield return null;
+            PlaceOnGround(player, CoverX, CoverZ);
+            yield return WaitForPhase(seq, 5, 2f);
+            foreach (ConvoyVehicle v in vehicles)
+                v.ApplyBlastImpulse(v.transform.position, 10f, 5f, 5f);
+            yield return WaitForPhase(seq, 6, 3f);
+            Assert.IsFalse(encounter.IsAlarmed, "Ambush resolved in stealth must not trigger bogus alarm on entering Phase 6.");
+            DefeatGuards("Counterattack_");
+            yield return WaitForPhase(seq, 7, 3f);
+            Assert.IsFalse(encounter.IsAlarmed, "Entering Phase 7 must not trigger bogus convoy alarm.");
+            DefeatGuards("ExtractionGuard_");
+            yield return WaitForPhase(seq, 8, 3f);
+            Assert.IsFalse(encounter.IsAlarmed, "Entering Extract (Phase 8) must not fire bogus early-attack alarm.");
+            PlaceOnGround(player, ExtractionX, ExtractionZ);
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(MissionState.Completed, mission.State);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_GroupIsolation_DamagingCounterattackDoesNotAlertExtractionGuards()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            GameObject cRoot = GameObject.Find("L01_Infantry");
+            GameObject eRoot = GameObject.Find("L01_ExtractionInfantry");
+            EnemySoldierAI counter = cRoot.GetComponentInChildren<EnemySoldierAI>();
+            EnemySoldierAI[] extract = eRoot.GetComponentsInChildren<EnemySoldierAI>();
+            Assert.IsNotNull(counter);
+            Assert.IsNotEmpty(extract);
+            counter.TakeDamage(new DamageInfo { Amount = 10f, Type = DamageType.Bullet, HitPoint = counter.transform.position + Vector3.up });
+            yield return new WaitForSeconds(2f);
+            foreach (EnemySoldierAI guard in extract)
+                Assert.IsFalse(guard.IsAlerted, "Damaging a counterattack soldier must never leak a local alarm to extraction guards.");
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_EarlyKilledGuards_SkipPhaseWithoutSoftlock()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            MissionManager mission = Object.FindAnyObjectByType<MissionManager>();
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController cam = Object.FindAnyObjectByType<CameraModeController>();
+            ConvoyVehicle[] vehicles = Object.FindObjectsByType<ConvoyVehicle>(FindObjectsSortMode.None);
+            MinePlantingController mines = player.GetComponent<MinePlantingController>();
+
+            DefeatGuards("Counterattack_");
+            DefeatGuards("ExtractionGuard_");
+            yield return AdvanceToPlanting(seq, player, cam, vehicles[0]);
+            yield return PlantAllSites(player, mines, player.GetComponent<WeaponSwitcher>());
+            PlaceOnGround(player, 40f, 3.5f);
+            yield return null;
+            PlaceOnGround(player, CoverX, CoverZ);
+            yield return WaitForPhase(seq, 5, 2f);
+            foreach (ConvoyVehicle v in vehicles)
+                v.ApplyBlastImpulse(v.transform.position, 10f, 5f, 5f);
+            yield return WaitForPhase(seq, 8, 3f);
+            Assert.AreEqual(8, seq.PhaseIndex, "Early-killed infantry phases must skip straight to Extract.");
+            PlaceOnGround(player, ExtractionX, ExtractionZ);
+            yield return new WaitForSeconds(0.5f);
+            Assert.AreEqual(MissionState.Completed, mission.State);
         }
 
         [UnityTest]
@@ -329,7 +486,21 @@ namespace MobileTacticalFPS.Tests
             // defends with the real AK-74 input path instead of being given a free kill.
             yield return DefeatSoldiersWithRealWeapon(player, camCtrl, "Counterattack_", 30f);
 
-            // Let the convoy enter the kill zone while the player stays behind the cover.
+            // Return behind the detonation parapet if fighting pulled the player into the open east flank.
+            if (player.transform.position.x > 31f || player.transform.position.z > 4f)
+            {
+                yield return WalkRealRoute(player, camCtrl, new[] { new Vector3(CoverX, 0f, CoverZ) }, 2.2f, 12f);
+            }
+
+            // Let the convoy enter the kill zone while the player genuinely ducks behind the 1.68 m parapet.
+            CombinedPlayerInputSource coverInput = player.GetComponent<CombinedPlayerInputSource>();
+            coverInput?.SetCrouching(true);
+            float duckSettle = 0f;
+            while (duckSettle < 0.35f && player.CurrentHeight > 1.25f)
+            {
+                duckSettle += Time.deltaTime;
+                yield return null;
+            }
             bool aligned = false;
             float waited = 0f;
             Time.timeScale = 6f;
@@ -345,6 +516,7 @@ namespace MobileTacticalFPS.Tests
             finally
             {
                 Time.timeScale = 1f;
+                coverInput?.SetCrouching(false);
             }
             Assert.IsTrue(aligned, "Alarmed convoy never lined up on the mine sites.");
 
@@ -362,8 +534,12 @@ namespace MobileTacticalFPS.Tests
             DesktopInputSource.AutomationBypassFocus = false;
             yield return new WaitForFixedUpdate();
             yield return null;
+            HealthComponent hp = player.GetComponent<HealthComponent>();
             Assert.IsTrue(h1.IsHitByBlast && h2.IsHitByBlast && h3.IsHitByBlast,
-                "The ambush must still defeat all three vehicles after an early alarm.");
+                $"The ambush must still defeat all three vehicles after an early alarm. " +
+                $"h1={h1.IsHitByBlast}@{h1.transform.position:F1} h2={h2.IsHitByBlast}@{h2.transform.position:F1} h3={h3.IsHitByBlast}@{h3.transform.position:F1} " +
+                $"planted={mineCtrl.PlantedMineCount} detEnabled={mineCtrl.DetonationEnabled} phase={seq.PhaseIndex} state={mission.State} " +
+                $"failReason='{mission.FailureReason}' hp={(hp ? hp.CurrentHealth : -1f):F1} pos={player.transform.position:F1} crouching={player.IsCrouching}");
             yield return WaitForPhase(seq, 7, 3f);
             Assert.GreaterOrEqual(seq.PhaseIndex, 7,
                 "Cleared counterattack must follow the destroyed convoy.");
@@ -542,7 +718,7 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(3, towerA.ScanTargetCount, "Tower A scans three editable targets.");
             Assert.AreEqual(2, towerB.ScanTargetCount, "Tower B scans two editable targets.");
             Assert.AreEqual(90f, towerA.SpotLight.range, 0.01f);
-            Assert.AreEqual(12f, towerA.SpotLight.spotAngle, 0.01f);
+            Assert.AreEqual(10.2f, towerA.SpotLight.spotAngle, 0.01f);
             Assert.AreEqual(40f, towerB.SpotLight.range, 0.01f);
             Assert.AreEqual(11f, towerB.SpotLight.spotAngle, 0.01f);
             Assert.AreEqual(4.5f, towerA.TraverseSpeed, 0.01f);
@@ -1194,7 +1370,7 @@ namespace MobileTacticalFPS.Tests
                     : (observed ? observed.transform : null);
                 if (active && focus)
                 {
-                    Vector3 to = focus.position + Vector3.up * 1.4f - active.transform.position;
+                    Vector3 to = focus.position - active.transform.position;
                     float flat = new Vector2(to.x, to.z).magnitude;
                     cam.SetRotation(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg,
                         -Mathf.Atan2(to.y, Mathf.Max(0.001f, flat)) * Mathf.Rad2Deg);

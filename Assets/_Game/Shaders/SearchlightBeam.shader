@@ -28,11 +28,12 @@ Shader "MobileTacticalFPS/SearchlightBeam"
             Blend SrcAlpha One
             ZWrite Off
             ZTest LEqual
-            Cull Off
+            Cull Back
 
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile_fog
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
@@ -61,6 +62,7 @@ Shader "MobileTacticalFPS/SearchlightBeam"
                 float3 positionVS : TEXCOORD2;
                 float2 uv : TEXCOORD3;
                 float4 screenPos : TEXCOORD4;
+                float fogFactor : TEXCOORD5;
             };
 
             Varyings Vert(Attributes input)
@@ -73,6 +75,7 @@ Shader "MobileTacticalFPS/SearchlightBeam"
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 output.uv = input.uv;
                 output.screenPos = ComputeScreenPos(output.positionCS);
+                output.fogFactor = ComputeFogFactor(positionInputs.positionCS.z);
                 return output;
             }
 
@@ -83,15 +86,12 @@ Shader "MobileTacticalFPS/SearchlightBeam"
                 float sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
                 float fragEyeDepth = -input.positionVS.z;
 
-                // The cone volume is cut by real scene geometry: walls, ridges and cover
-                // hide both the haze behind them and the portion that would poke into them.
+                // Softly fade the cone where it meets real scene geometry (no clip() to preserve mobile Early-Z).
                 float depthDelta = sceneEyeDepth - fragEyeDepth;
-                clip(depthDelta);
-
                 float depthFade = saturate(depthDelta / max(_DepthFade, 0.001));
                 float3 viewDirWS = normalize(GetWorldSpaceViewDir(input.positionWS));
-                float facing = abs(dot(normalize(input.normalWS), viewDirWS));
-                float silhouette = pow(saturate(facing), _EdgeSoftness);
+                float facing = saturate(dot(normalize(input.normalWS), viewDirWS));
+                float silhouette = pow(facing, _EdgeSoftness);
 
                 float along = input.uv.y;
                 float nearFade = smoothstep(0.0, max(_NearFade, 0.001), along);
@@ -101,7 +101,9 @@ Shader "MobileTacticalFPS/SearchlightBeam"
 
                 half alpha = _Color.a * silhouette * depthFade * nearFade * farFade;
                 half3 color = _Color.rgb * _Intensity * sourceGlow;
-                return half4(color, saturate(alpha));
+                // Attenuate additive haze in distance fog by fading toward black so it never burns through fog.
+                half fogAtten = saturate(1.0 - ComputeFogIntensity(input.fogFactor) * 0.85);
+                return half4(color * fogAtten, saturate(alpha * fogAtten));
             }
             ENDHLSL
         }
