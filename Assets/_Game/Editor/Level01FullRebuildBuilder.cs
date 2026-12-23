@@ -1505,6 +1505,21 @@ namespace MobileTacticalFPS.Editor
                 list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = ak;
                 sw.ApplyModifiedPropertiesWithoutUndo();
             }
+            // Replace rainbow placeholder Crowbar colors with clean dark tactical steel.
+            Transform crowbar = holder.Find("Weapon_Crowbar");
+            if (crowbar)
+            {
+                Material steel = LevelMaterial("CrowbarSteel", new Color(0.24f, 0.26f, 0.29f, 1f), null, null, 0.42f, 0.3f);
+                steel.SetFloat("_Metallic", 0.75f);
+                EditorUtility.SetDirty(steel);
+                foreach (MeshRenderer mr in crowbar.GetComponentsInChildren<MeshRenderer>(true))
+                {
+                    var mats = mr.sharedMaterials;
+                    for (int i = 0; i < mats.Length; i++) mats[i] = steel;
+                    mr.sharedMaterials = mats;
+                    EditorUtility.SetDirty(mr);
+                }
+            }
             EditorUtility.SetDirty(player.transform);
         }
 

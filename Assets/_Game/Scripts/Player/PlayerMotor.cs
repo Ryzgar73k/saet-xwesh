@@ -72,6 +72,12 @@ namespace MobileTacticalFPS.Player
             ResolveInputSource();
         }
 
+        private void Start()
+        {
+            if (!GetComponent<MobileTacticalFPS.Audio.PlayerFootstepController>())
+                gameObject.AddComponent<MobileTacticalFPS.Audio.PlayerFootstepController>();
+        }
+
         private void Update()
         {
             if (IsMovementLocked)

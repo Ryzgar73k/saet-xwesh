@@ -426,11 +426,18 @@ namespace MobileTacticalFPS.Weapons
             if (count > 0)
             {
                 avgCentre /= count;
+                ProceduralCombatAudio.PlayDetonatorClick();
                 if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)
                     AudioManager.Instance.PlayAt(AudioManager.Instance.MineBeepClip, transform.position, 0.45f, 0.02f, 0.1f);
                 if (AudioManager.Instance && AudioManager.Instance.ExplosionClip)
                     AudioManager.Instance.PlayAt(AudioManager.Instance.ExplosionClip, avgCentre, 1f, 0.04f, 0.65f);
                 MobileTacticalFPS.Gameplay.EnemySoldierAI.NotifyGunshotSound(avgCentre);
+                if (cameraController)
+                {
+                    float dist = Vector3.Distance(cameraController.transform.position, avgCentre);
+                    cameraController.AddTrauma(Mathf.Lerp(0.95f, 0.35f, Mathf.Clamp01(dist / 65f)));
+                    cameraController.TriggerHitStop(0.055f, 0.22f);
+                }
             }
 
             SyncTouchDetonateButton();
@@ -560,6 +567,7 @@ namespace MobileTacticalFPS.Weapons
 
             if (explosionVfxPrefab)
                 Instantiate(explosionVfxPrefab, centre + Vector3.up * 0.25f, Quaternion.identity);
+            MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastScorch(centre, 3.6f);
 
             if (playAudio && AudioManager.Instance && AudioManager.Instance.ExplosionClip)
             {

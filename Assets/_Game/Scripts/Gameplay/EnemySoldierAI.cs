@@ -116,6 +116,9 @@ namespace MobileTacticalFPS.Gameplay
         private float _lastKnownPosUpdatedAt;
         private float _deathAnimProgress = 1f;
         private bool _isCollapsing;
+        private float _flinchTimer;
+
+        public float HeadshotLocalY => headshotLocalY;
 
         // Stealth state
         private float _stealthDetection;
@@ -193,6 +196,19 @@ namespace MobileTacticalFPS.Gameplay
             {
                 UpdateDeathCollapse(Time.deltaTime);
                 return;
+            }
+
+            if (visualRoot)
+            {
+                if (_flinchTimer > 0f)
+                {
+                    _flinchTimer = Mathf.Max(0f, _flinchTimer - Time.deltaTime);
+                    visualRoot.localRotation = Quaternion.Euler(-11f * (_flinchTimer / 0.14f), 0f, 0f);
+                }
+                else if (visualRoot.localRotation != Quaternion.identity)
+                {
+                    visualRoot.localRotation = Quaternion.identity;
+                }
             }
 
             TickPendingAllyAlarm();
@@ -383,6 +399,8 @@ namespace MobileTacticalFPS.Gameplay
 
             float previousHealth = _currentHealth;
             _currentHealth = Mathf.Max(0f, _currentHealth - info.Amount * mult);
+            if (_currentHealth > 0f)
+                _flinchTimer = 0.14f;
             Damaged?.Invoke(info);
 
             // Stealth takedown: a lethal melee blow on an unaware guard in stealth mode is silent.

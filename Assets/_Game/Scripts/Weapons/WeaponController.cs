@@ -8,6 +8,7 @@ using MobileTacticalFPS.Input;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
+using MobileTacticalFPS.VFX;
 using UnityEngine;
 
 namespace MobileTacticalFPS.Weapons
@@ -663,6 +664,8 @@ namespace MobileTacticalFPS.Weapons
                 {
                     bool takesBulletDamage = CanHitscanDamage(damageable as Component);
                     hitDamageable = takesBulletDamage;
+                    var soldier = hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>();
+                    bool isHeadshot = soldier && soldier.transform.InverseTransformPoint(hit.point).y >= soldier.HeadshotLocalY;
                     DamageInfo dmg = new DamageInfo
                     {
                         Amount    = data.damage,
@@ -671,16 +674,35 @@ namespace MobileTacticalFPS.Weapons
                         Direction = ray.direction,
                         Source    = gameObject,
                         Type      = DamageType.Bullet,
-                        Victim    = hit.collider.gameObject
+                        Victim    = hit.collider.gameObject,
+                        IsHeadshot = isHeadshot
                     };
                     bool wasDead = IsHealthDead(hit.collider.gameObject);
                     dmg.VictimWasDead = wasDead;
                     damageable.TakeDamage(dmg);
                     if (takesBulletDamage)
                     {
+                        ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, soldier ? ImpactSurface.Flesh : ImpactSurface.Metal);
                         TargetHitConfirmed?.Invoke(dmg);
-                        TryShowKillConfirm(hit.collider.gameObject, wasDead);
+                        TryShowKillConfirm(hit.collider.gameObject, wasDead, isHeadshot);
                     }
+                    else
+                    {
+                        ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, ImpactSurface.Metal);
+                        ProceduralCombatAudio.PlayMetalRicochet(hit.point);
+                    }
+                }
+                else
+                {
+                    string colName = hit.collider.name;
+                    bool isHard = colName.IndexOf("Road", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Parapet", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Shelter", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Bunker", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Barrier", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Rock", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Cover", StringComparison.OrdinalIgnoreCase) >= 0;
+                    ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, isHard ? ImpactSurface.Concrete : ImpactSurface.Dirt);
                 }
                 break;
             }
@@ -995,13 +1017,13 @@ namespace MobileTacticalFPS.Weapons
             return hc && hc.IsDead;
         }
 
-        private void TryShowKillConfirm(GameObject hitGo, bool wasDead)
+        private void TryShowKillConfirm(GameObject hitGo, bool wasDead, bool isHeadshot = false)
         {
             if (wasDead || !hitGo)
                 return;
 
             if (IsHealthDead(hitGo))
-                GetHud()?.ShowKillConfirm("HEDEF İMHA");
+                GetHud()?.ShowKillConfirm(isHeadshot ? "KAFADAN VURUŞ" : "HEDEF İMHA");
         }
 
         // ══════════════════════════════════════════════════════════════════════════
@@ -1278,7 +1300,12 @@ namespace MobileTacticalFPS.Weapons
         {
             NotifyWeaponState(item);
             float duration = Mathf.Max(0.2f, item.Data.reloadDuration);
-            yield return new WaitForSeconds(duration);
+            ProceduralCombatAudio.PlayReloadClick(0);
+            float half = duration * 0.5f;
+            yield return new WaitForSeconds(half);
+            ProceduralCombatAudio.PlayReloadClick(1);
+            yield return new WaitForSeconds(duration - half);
+            ProceduralCombatAudio.PlayReloadClick(2);
 
             WeaponData data   = item.Data;
             AmmoBucket bucket = GetOrCreateBucket(item.WeaponId, data);

@@ -1598,6 +1598,83 @@ namespace MobileTacticalFPS.Tests
             Assert.IsTrue(tank.IsHitByBlast, "Tank should be knocked out on 2nd RPG hit.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_GameFeel_TraumaShakeDecaysAndOverlappingHitStopRestoresTimeScale()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            Assert.IsNotNull(camCtrl);
+
+            camCtrl.AddTrauma(0.65f);
+            Assert.Greater(camCtrl.CurrentTrauma, 0.5f, "Trauma should accumulate on AddTrauma.");
+            camCtrl.TriggerHitStop(0.08f, 0.25f);
+            yield return new WaitForSecondsRealtime(0.03f);
+            camCtrl.TriggerHitStop(0.10f, 0.20f);
+            Assert.Less(Time.timeScale, 0.5f, "Second overlapping hit-stop should still hold slowed time.");
+
+            // Wait for the longer second hit-stop plus full trauma decay (unscaled real time).
+            yield return new WaitForSecondsRealtime(0.18f);
+            Assert.AreEqual(1f, Time.timeScale, 0.01f, "Only the newest hit-stop must restore Time.timeScale to 1.");
+            yield return new WaitForSecondsRealtime(0.55f);
+            Assert.LessOrEqual(camCtrl.CurrentTrauma, 0.001f, "Trauma must decay all the way back to zero.");
+            Assert.AreEqual(Vector3.zero, camCtrl.ActiveCamera.transform.localPosition, "Camera shake offset must snap to rest.");
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_GameFeel_HeadshotFlagAndScorchVfxWorkCleanly()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            EnemySoldierAI guard = GameObject.Find("Counterattack_1")?.GetComponent<EnemySoldierAI>();
+            Assert.IsNotNull(guard);
+            float hpBefore = guard.CurrentHealth;
+            Vector3 headPoint = guard.transform.position + Vector3.up * (guard.HeadshotLocalY + 0.08f);
+            guard.TakeDamage(new MobileTacticalFPS.Combat.DamageInfo
+            {
+                Amount = 20f,
+                HitPoint = headPoint,
+                HitNormal = Vector3.back,
+                Direction = Vector3.forward,
+                Type = MobileTacticalFPS.Combat.DamageType.Bullet,
+                IsHeadshot = true
+            });
+            Assert.LessOrEqual(guard.CurrentHealth, hpBefore - 39f, "Headshot must apply 2x damage multiplier.");
+
+            GameObject scorch = MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastScorch(new Vector3(0f, 0.1f, 18f), 3.2f);
+            Assert.IsNotNull(scorch, "Blast scorch decal must spawn.");
+            Assert.IsTrue(scorch.activeSelf);
+            Assert.IsNull(scorch.GetComponent<Collider>(), "Scorch decal must never carry a collider.");
+            MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnImpact(new Vector3(0f, 0.5f, 18f), Vector3.up,
+                MobileTacticalFPS.VFX.ImpactSurface.Metal);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_Audio_ProceduralClipsSynthesizeAndConvoyEngineStopsOnBlast()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetBodyHitClip());
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetHeadshotHitClip());
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetKillConfirmClip());
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetFootstepSandClip());
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetFootstepAsphaltClip());
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetLandingClip());
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetReloadClickClip(0));
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetReloadClickClip(1));
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetReloadClickClip(2));
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetDetonatorClickClip());
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetMetalRicochetClip());
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetDieselEngineLoopClip());
+
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            Assert.IsNotNull(h1);
+            Assert.IsTrue(h1.IsEngineAudioPlaying, "Living convoy vehicle must play its diesel loop.");
+            h1.ApplyBlastImpulse(h1.transform.position, 8f, 4f, 6f, 1f);
+            yield return null;
+            Assert.IsFalse(h1.IsEngineAudioPlaying, "Destroyed convoy vehicle must stop its diesel loop.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

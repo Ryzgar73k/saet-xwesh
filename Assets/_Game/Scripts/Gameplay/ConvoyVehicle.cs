@@ -89,6 +89,7 @@ namespace FpsGame.Gameplay
         private Rigidbody _rigidbody;
         private Collider[] _ownColliders;
         private GameObject _headlightsRoot;
+        private AudioSource _engineAudio;
         private float _currentHealth;
         private float _splineT;
         private int _waypointIndex;
@@ -110,6 +111,7 @@ namespace FpsGame.Gameplay
         public bool IsHitByBlast { get; private set; }
         public bool IsDefeated => IsHitByBlast;
         public bool HasEscaped { get; private set; }
+        public bool IsEngineAudioPlaying => _engineAudio && _engineAudio.isPlaying;
         public bool RouteComplete => _routeComplete;
         public float SplineProgress => _splineT;
         public float LateralOffset => _lateralOffset;
@@ -144,6 +146,7 @@ namespace FpsGame.Gameplay
         private void OnDisable()
         {
             ActiveVehicles.Remove(this);
+            StopEngineAudio();
         }
 
         private void Start()
@@ -151,7 +154,46 @@ namespace FpsGame.Gameplay
             _departureAt = Time.time + Mathf.Max(0f, departureDelay);
             InitializePath();
             SnapToGround();
+            InitializeEngineAudio();
             _initialized = true;
+        }
+
+        private void InitializeEngineAudio()
+        {
+            AudioClip clip = MobileTacticalFPS.Audio.ProceduralCombatAudio.GetDieselEngineLoopClip();
+            if (!clip) return;
+            GameObject go = new GameObject("Hummer_EngineAudio");
+            go.transform.SetParent(transform, false);
+            _engineAudio = go.AddComponent<AudioSource>();
+            _engineAudio.clip = clip;
+            _engineAudio.loop = true;
+            _engineAudio.spatialBlend = 1f;
+            _engineAudio.rolloffMode = AudioRolloffMode.Linear;
+            _engineAudio.minDistance = 8f;
+            _engineAudio.maxDistance = 68f;
+            _engineAudio.volume = MobileTacticalFPS.Audio.AudioSettings.SfxVolume * 0.25f;
+            _engineAudio.pitch = 0.85f;
+            _engineAudio.Play();
+        }
+
+        private void UpdateEngineAudio()
+        {
+            if (!_engineAudio) return;
+            if (IsHitByBlast || HasEscaped)
+            {
+                StopEngineAudio();
+                return;
+            }
+            bool moving = !_departureHeld && Time.time >= _departureAt && !_routeComplete && _currentSpeedScale > 0.05f;
+            float speedNorm = moving ? Mathf.Clamp01(_currentSpeedScale) : 0f;
+            _engineAudio.pitch = Mathf.Lerp(0.82f, 1.18f, speedNorm);
+            _engineAudio.volume = MobileTacticalFPS.Audio.AudioSettings.SfxVolume * (moving ? 0.25f : 0.10f);
+        }
+
+        private void StopEngineAudio()
+        {
+            if (_engineAudio && _engineAudio.isPlaying)
+                _engineAudio.Stop();
         }
 
         private float _departureAt;
@@ -230,14 +272,19 @@ namespace FpsGame.Gameplay
 
             if (IsHitByBlast)
             {
+                StopEngineAudio();
                 KeepWreckInBounds();
                 return;
             }
 
             if (_routeComplete || HasEscaped || _departureHeld)
+            {
+                UpdateEngineAudio();
                 return;
+            }
 
             UpdateOvertakeState();
+            UpdateEngineAudio();
 
             if (_useSpline)
                 FollowSpline(Time.fixedDeltaTime);
@@ -311,6 +358,7 @@ namespace FpsGame.Gameplay
             IsHitByBlast = true;
             _routeComplete = true;
             DisableHeadlights();
+            StopEngineAudio();
 
             if (_rigidbody)
             {

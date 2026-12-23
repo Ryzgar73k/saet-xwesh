@@ -639,12 +639,23 @@ namespace MobileTacticalFPS.UI
 
         private void HandleHitConfirmed(DamageInfo info)
         {
+            bool isKill = info.Victim && !info.VictimWasDead && IsVictimDead(info.Victim);
+            MobileTacticalFPS.Audio.ProceduralCombatAudio.PlayHitmarker(info.IsHeadshot, isKill);
+
             if (!hitmarkerGraphic)
                 return;
 
             if (_hitmarkerRoutine != null)
                 StopCoroutine(_hitmarkerRoutine);
-            _hitmarkerRoutine = StartCoroutine(HitmarkerRoutine());
+            _hitmarkerRoutine = StartCoroutine(HitmarkerRoutine(info.IsHeadshot, isKill));
+        }
+
+        private static bool IsVictimDead(GameObject victim)
+        {
+            IMissionTarget target = victim.GetComponentInParent<IMissionTarget>();
+            if (target != null && target.IsDefeated) return true;
+            HealthComponent hc = victim.GetComponentInParent<HealthComponent>();
+            return hc && hc.IsDead;
         }
 
         private void HandlePlayerDamaged(DamageInfo info, float remainingHp)
@@ -653,6 +664,7 @@ namespace MobileTacticalFPS.UI
             _damageFlashTimer = damageFlashDuration;
             if (damageOverlayGroup)
                 damageOverlayGroup.alpha = 0.52f;
+            cameraController?.AddTrauma(0.28f);
             ShowDirectionalDamage(info);
         }
 
@@ -738,10 +750,28 @@ namespace MobileTacticalFPS.UI
             }
         }
 
-        private IEnumerator HitmarkerRoutine()
+        private IEnumerator HitmarkerRoutine(bool isHeadshot, bool isKill)
         {
+            Color targetColor = isKill
+                ? new Color(1f, 0.28f, 0.22f, 1f)
+                : (isHeadshot ? new Color(1f, 0.84f, 0.25f, 1f) : Color.white);
+            hitmarkerGraphic.color = targetColor;
             hitmarkerGraphic.enabled = true;
-            yield return new WaitForSeconds(hitmarkerDuration);
+
+            RectTransform rt = hitmarkerGraphic.rectTransform;
+            float peakScale = isHeadshot ? 1.45f : (isKill ? 1.32f : 1.22f);
+            float duration = isHeadshot || isKill ? hitmarkerDuration * 1.4f : hitmarkerDuration;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / Mathf.Max(0.01f, duration));
+                float scale = Mathf.Lerp(peakScale, 1f, 1f - (1f - t) * (1f - t));
+                if (rt) rt.localScale = Vector3.one * scale;
+                yield return null;
+            }
+            if (rt) rt.localScale = Vector3.one;
+            hitmarkerGraphic.color = Color.white;
             hitmarkerGraphic.enabled = false;
             _hitmarkerRoutine = null;
         }

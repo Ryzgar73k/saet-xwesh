@@ -1,0 +1,313 @@
+using UnityEngine;
+
+namespace MobileTacticalFPS.Audio
+{
+    /// <summary>
+    /// Lightweight runtime procedural SFX synthesizer for tactile FPS feedback
+    /// (hitmarkers, footsteps, landings, reload clicks, detonator click, ricochets, diesel engine).
+    /// Clips are synthesized once at 22.05 kHz mono and cached; cleared on SubsystemRegistration.
+    /// </summary>
+    public static class ProceduralCombatAudio
+    {
+        private const int SampleRate = 22050;
+
+        private static AudioClip s_hitBody;
+        private static AudioClip s_hitHead;
+        private static AudioClip s_hitKill;
+        private static AudioClip s_stepSand;
+        private static AudioClip s_stepAsphalt;
+        private static AudioClip s_landing;
+        private static AudioClip s_reloadOut;
+        private static AudioClip s_reloadIn;
+        private static AudioClip s_reloadBolt;
+        private static AudioClip s_detonatorClick;
+        private static AudioClip s_ricochet;
+        private static AudioClip s_dieselEngine;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetCache()
+        {
+            DestroyClip(ref s_hitBody);
+            DestroyClip(ref s_hitHead);
+            DestroyClip(ref s_hitKill);
+            DestroyClip(ref s_stepSand);
+            DestroyClip(ref s_stepAsphalt);
+            DestroyClip(ref s_landing);
+            DestroyClip(ref s_reloadOut);
+            DestroyClip(ref s_reloadIn);
+            DestroyClip(ref s_reloadBolt);
+            DestroyClip(ref s_detonatorClick);
+            DestroyClip(ref s_ricochet);
+            DestroyClip(ref s_dieselEngine);
+        }
+
+        private static void DestroyClip(ref AudioClip clip)
+        {
+            if (clip)
+            {
+                Object.Destroy(clip);
+                clip = null;
+            }
+        }
+
+        // ── Public playback helpers ─────────────────────────────────────────────
+
+        public static void PlayHitmarker(bool isHeadshot, bool isKill)
+        {
+            if (!AudioManager.Instance) return;
+            AudioClip clip = isHeadshot ? GetHeadshotHitClip() : (isKill ? GetKillConfirmClip() : GetBodyHitClip());
+            AudioManager.Instance.PlayUi(clip, isHeadshot ? 0.58f : (isKill ? 0.55f : 0.42f));
+        }
+
+        public static void PlayFootstep(Vector3 pos, bool onAsphalt, bool sprinting, bool crouching)
+        {
+            if (!AudioManager.Instance) return;
+            AudioClip clip = onAsphalt ? GetFootstepAsphaltClip() : GetFootstepSandClip();
+            float vol = crouching ? 0.14f : (sprinting ? 0.40f : 0.25f);
+            AudioManager.Instance.PlayAt(clip, pos, vol, 0.09f, 0.35f);
+        }
+
+        public static void PlayLanding(Vector3 pos, float fallFactor)
+        {
+            if (!AudioManager.Instance) return;
+            float vol = Mathf.Lerp(0.28f, 0.62f, Mathf.Clamp01(fallFactor));
+            AudioManager.Instance.PlayAt(GetLandingClip(), pos, vol, 0.06f, 0.35f);
+        }
+
+        public static void PlayReloadClick(int stage)
+        {
+            if (!AudioManager.Instance) return;
+            AudioClip clip = GetReloadClickClip(stage);
+            AudioManager.Instance.PlayUi(clip, stage == 2 ? 0.48f : 0.38f);
+        }
+
+        public static void PlayDetonatorClick()
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetDetonatorClickClip(), 0.55f);
+        }
+
+        public static void PlayMetalRicochet(Vector3 pos)
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayAt(GetMetalRicochetClip(), pos, 0.48f, 0.12f, 0.78f);
+        }
+
+        // ── Public cached clip getters ──────────────────────────────────────────
+
+        public static AudioClip GetBodyHitClip()
+        {
+            if (s_hitBody) return s_hitBody;
+            int n = (int)(SampleRate * 0.065f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Exp(-t * 68f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 1900f * t) * 0.65f + HashNoise(i) * 0.35f) * env * 0.8f;
+            }
+            s_hitBody = MakeClip("Proc_HitBody", data, false);
+            return s_hitBody;
+        }
+
+        public static AudioClip GetHeadshotHitClip()
+        {
+            if (s_hitHead) return s_hitHead;
+            int n = (int)(SampleRate * 0.16f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Exp(-t * 24f);
+                float ping = Mathf.Sin(2f * Mathf.PI * 2650f * t) * 0.55f
+                           + Mathf.Sin(2f * Mathf.PI * 3950f * t) * 0.30f;
+                float click = HashNoise(i) * Mathf.Exp(-t * 95f) * 0.35f;
+                data[i] = Mathf.Clamp((ping * env + click) * 0.85f, -1f, 1f);
+            }
+            s_hitHead = MakeClip("Proc_HitHead", data, false);
+            return s_hitHead;
+        }
+
+        public static AudioClip GetKillConfirmClip()
+        {
+            if (s_hitKill) return s_hitKill;
+            int n = (int)(SampleRate * 0.14f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float tick = Mathf.Sin(2f * Mathf.PI * 2100f * t) * Mathf.Exp(-t * 58f) * 0.55f;
+                float thump = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(180f, 75f, t / 0.14f) * t) * Mathf.Exp(-t * 22f) * 0.6f;
+                data[i] = Mathf.Clamp(tick + thump, -1f, 1f);
+            }
+            s_hitKill = MakeClip("Proc_HitKill", data, false);
+            return s_hitKill;
+        }
+
+        public static AudioClip GetFootstepSandClip()
+        {
+            if (s_stepSand) return s_stepSand;
+            int n = (int)(SampleRate * 0.12f);
+            float[] data = new float[n];
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Sin(Mathf.Clamp01(t / 0.02f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * 24f);
+                lp = Mathf.Lerp(lp, HashNoise(i + 17), 0.24f);
+                float grit = HashNoise(i + 91) * 0.18f;
+                data[i] = Mathf.Clamp((lp * 0.9f + grit) * env * 0.95f, -1f, 1f);
+            }
+            s_stepSand = MakeClip("Proc_StepSand", data, false);
+            return s_stepSand;
+        }
+
+        public static AudioClip GetFootstepAsphaltClip()
+        {
+            if (s_stepAsphalt) return s_stepAsphalt;
+            int n = (int)(SampleRate * 0.095f);
+            float[] data = new float[n];
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Exp(-t * 42f);
+                lp = Mathf.Lerp(lp, HashNoise(i + 53), 0.35f);
+                float boot = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(175f, 65f, t / 0.095f) * t) * 0.55f;
+                data[i] = Mathf.Clamp((boot + lp * 0.45f) * env * 0.9f, -1f, 1f);
+            }
+            s_stepAsphalt = MakeClip("Proc_StepAsphalt", data, false);
+            return s_stepAsphalt;
+        }
+
+        public static AudioClip GetLandingClip()
+        {
+            if (s_landing) return s_landing;
+            int n = (int)(SampleRate * 0.18f);
+            float[] data = new float[n];
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Exp(-t * 19f);
+                lp = Mathf.Lerp(lp, HashNoise(i + 131), 0.18f);
+                float thud = Mathf.Sin(2f * Mathf.PI * Mathf.Lerp(130f, 42f, t / 0.18f) * t) * 0.72f;
+                data[i] = Mathf.Clamp((thud + lp * 0.55f) * env, -1f, 1f);
+            }
+            s_landing = MakeClip("Proc_Landing", data, false);
+            return s_landing;
+        }
+
+        public static AudioClip GetReloadClickClip(int stage)
+        {
+            if (stage <= 0)
+            {
+                if (s_reloadOut) return s_reloadOut;
+                s_reloadOut = BuildClickClip("Proc_ReloadOut", 920f, 0.075f, 0.55f);
+                return s_reloadOut;
+            }
+            if (stage == 1)
+            {
+                if (s_reloadIn) return s_reloadIn;
+                s_reloadIn = BuildClickClip("Proc_ReloadIn", 1280f, 0.085f, 0.75f);
+                return s_reloadIn;
+            }
+            if (s_reloadBolt) return s_reloadBolt;
+            int n = (int)(SampleRate * 0.14f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float e1 = Mathf.Exp(-t * 55f);
+                float t2 = Mathf.Max(0f, t - 0.055f);
+                float e2 = t >= 0.055f ? Mathf.Exp(-t2 * 45f) : 0f;
+                float c1 = (Mathf.Sin(2f * Mathf.PI * 1100f * t) * 0.4f + HashNoise(i) * 0.6f) * e1;
+                float c2 = (Mathf.Sin(2f * Mathf.PI * 1750f * t2) * 0.5f + HashNoise(i + 7) * 0.5f) * e2;
+                data[i] = Mathf.Clamp((c1 * 0.7f + c2 * 0.9f) * 0.85f, -1f, 1f);
+            }
+            s_reloadBolt = MakeClip("Proc_ReloadBolt", data, false);
+            return s_reloadBolt;
+        }
+
+        public static AudioClip GetDetonatorClickClip()
+        {
+            if (s_detonatorClick) return s_detonatorClick;
+            s_detonatorClick = BuildClickClip("Proc_DetonatorClick", 2400f, 0.07f, 0.85f);
+            return s_detonatorClick;
+        }
+
+        public static AudioClip GetMetalRicochetClip()
+        {
+            if (s_ricochet) return s_ricochet;
+            int n = (int)(SampleRate * 0.19f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Exp(-t * 17f);
+                float freq = Mathf.Lerp(2900f, 1100f, t / 0.19f);
+                float ping = Mathf.Sin(2f * Mathf.PI * freq * t) * 0.5f;
+                float crack = HashNoise(i + 29) * Mathf.Exp(-t * 80f) * 0.55f;
+                data[i] = Mathf.Clamp((ping * env + crack) * 0.82f, -1f, 1f);
+            }
+            s_ricochet = MakeClip("Proc_Ricochet", data, false);
+            return s_ricochet;
+        }
+
+        public static AudioClip GetDieselEngineLoopClip()
+        {
+            if (s_dieselEngine) return s_dieselEngine;
+            const float duration = 1.6f;
+            int n = (int)(SampleRate * duration);
+            float[] data = new float[n];
+            float lp = 0f;
+            // Integer cycle counts per 1.6s ensure a seamless loop seam!
+            float baseHz = 30f; // 48 cycles per 1.6s
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float chug = 0.72f + 0.28f * Mathf.Sin(2f * Mathf.PI * 10f * t);
+                float hum = Mathf.Sin(2f * Mathf.PI * baseHz * t) * 0.45f
+                          + Mathf.Sin(2f * Mathf.PI * (baseHz * 2f) * t) * 0.26f
+                          + Mathf.Sin(2f * Mathf.PI * (baseHz * 3f) * t) * 0.14f;
+                lp = Mathf.Lerp(lp, HashNoise(i + 307), 0.12f);
+                data[i] = Mathf.Clamp((hum * chug + lp * 0.18f) * 0.65f, -1f, 1f);
+            }
+            s_dieselEngine = MakeClip("Proc_DieselLoop", data, false);
+            return s_dieselEngine;
+        }
+
+        // ── Helpers ─────────────────────────────────────────────────────────────
+
+        private static AudioClip BuildClickClip(string name, float freq, float duration, float strength)
+        {
+            int n = (int)(SampleRate * duration);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Exp(-t * 62f);
+                data[i] = Mathf.Clamp((Mathf.Sin(2f * Mathf.PI * freq * t) * 0.5f + HashNoise(i + 11) * 0.5f) * env * strength, -1f, 1f);
+            }
+            return MakeClip(name, data, false);
+        }
+
+        private static AudioClip MakeClip(string name, float[] samples, bool stream)
+        {
+            AudioClip clip = AudioClip.Create(name, samples.Length, 1, SampleRate, stream);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        private static float HashNoise(int index)
+        {
+            unchecked
+            {
+                int x = (index * 374761393) ^ 0x5bd1e995;
+                x = (x ^ (x >> 13)) * 1274126177;
+                x = x ^ (x >> 16);
+                return ((x & 0xFFFF) / 32767.5f) - 1f;
+            }
+        }
+    }
+}
