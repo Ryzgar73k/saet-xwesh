@@ -72,7 +72,7 @@ namespace MobileTacticalFPS.Editor
             // All previous spatial passes are retired together. System objects stay intact.
             foreach (string name in new[] { "Environment", "TacticalEnv_Overhaul", "VisualStandard_L01",
                          "RoadDetail", "L01_Blockout", "MissionFlow_L01", "L01_Infantry",
-                         "L01_ExtractionInfantry" })
+                         "L01_ExtractionInfantry", "L01_AlarmReinforcements" })
             {
                 foreach (GameObject old in scene.GetRootGameObjects())
                     if (old && old.name == name) UnityEngine.Object.DestroyImmediate(old);
@@ -106,12 +106,13 @@ namespace MobileTacticalFPS.Editor
             ConfigurePlayer(player);
             GameObject infantry = BuildInfantry(scene);
             GameObject extractionInfantry = BuildExtractionInfantry(scene);
+            GameObject[] reinforcements = BuildAlarmReinforcements(scene);
 
             NavMeshSurface surface = root.AddComponent<NavMeshSurface>();
             surface.collectObjects = CollectObjects.Children;
             surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
             surface.BuildNavMesh();
-            Level01MissionFlowBuilder.BuildIntoScene(scene, infantry, extractionInfantry);
+            Level01MissionFlowBuilder.BuildIntoScene(scene, infantry, extractionInfantry, reinforcements);
             EditorSceneManager.MarkSceneDirty(scene);
         }
 
@@ -2628,6 +2629,7 @@ namespace MobileTacticalFPS.Editor
                 GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
                 soldier.name = "Counterattack_" + (i + 1);
                 soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f), Quaternion.Euler(0f, 250f, 0f));
+                TuneSoldierForMobileLevel1(soldier.GetComponent<EnemySoldierAI>(), 90f, 5.5f, 1.45f);
                 AssignPatrol(soldier.GetComponent<EnemySoldierAI>(),
                     Waypoint(root.transform, soldier.name + "_PatrolA", patrols[i][0].x, patrols[i][0].y),
                     Waypoint(root.transform, soldier.name + "_PatrolB", patrols[i][1].x, patrols[i][1].y));
@@ -2654,6 +2656,7 @@ namespace MobileTacticalFPS.Editor
                 soldier.name = "ExtractionGuard_" + (i + 1);
                 soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f),
                     Quaternion.Euler(0f, 245f, 0f));
+                TuneSoldierForMobileLevel1(soldier.GetComponent<EnemySoldierAI>(), 90f, 5.5f, 1.45f);
                 AssignPatrol(soldier.GetComponent<EnemySoldierAI>(),
                     Waypoint(root.transform, soldier.name + "_PatrolA", patrols[i][0].x, patrols[i][0].y),
                     Waypoint(root.transform, soldier.name + "_PatrolB", patrols[i][1].x, patrols[i][1].y));
@@ -2663,6 +2666,43 @@ namespace MobileTacticalFPS.Editor
             // they always use real perception but are only mission targets in their phase.
             extractionGroup.ConfigureAlarmResponse(false);
             return root;
+        }
+
+        private static GameObject[] BuildAlarmReinforcements(Scene scene)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SoldierPrefab);
+            if (!prefab) throw new InvalidOperationException("Enemy soldier prefab missing.");
+            GameObject root = new GameObject("L01_AlarmReinforcements");
+            SceneManager.MoveGameObjectToScene(root, scene);
+            Vector3[] positions = { new Vector3(96f, 0f, -28f), new Vector3(102f, 0f, -32f) };
+            GameObject[] list = new GameObject[positions.Length];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
+                soldier.name = "AlarmReinforcement_" + (i + 1);
+                soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f), Quaternion.Euler(0f, 250f, 0f));
+                EnemySoldierAI ai = soldier.GetComponent<EnemySoldierAI>();
+                TuneSoldierForMobileLevel1(ai, 75f, 5.5f, 1.65f);
+                if (ai) ai.SetAlarmGroupId("L01_Reinforcements");
+                // Inactive during clean stealth so patrol target count stays 4; AlarmReinforcementController wakes them on alarm.
+                soldier.SetActive(false);
+                list[i] = soldier;
+            }
+            return list;
+        }
+
+        private static void TuneSoldierForMobileLevel1(EnemySoldierAI soldier, float maxHp, float dmgPerShot, float burstCd)
+        {
+            if (!soldier) return;
+            SerializedObject so = new SerializedObject(soldier);
+            SerializedProperty hp = so.FindProperty("maxHealth");
+            if (hp != null) hp.floatValue = maxHp;
+            SerializedProperty dmg = so.FindProperty("damagePerShot");
+            if (dmg != null) dmg.floatValue = dmgPerShot;
+            SerializedProperty cd = so.FindProperty("burstCooldown");
+            if (cd != null) cd.floatValue = burstCd;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(soldier);
         }
     }
 }

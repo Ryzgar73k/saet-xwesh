@@ -26,7 +26,7 @@ namespace MobileTacticalFPS.Editor
         }
 
         internal static void BuildIntoScene(Scene scene, GameObject infantryRoot,
-            GameObject extractionInfantryRoot)
+            GameObject extractionInfantryRoot, GameObject[] alarmReinforcements = null)
         {
             GameObject player = GameObject.Find("Player");
             GameObject missionObject = GameObject.Find("MissionManager");
@@ -312,6 +312,11 @@ namespace MobileTacticalFPS.Editor
             encounter.ConfigureSight(26f, 32f);
             encounter.ConfigureAlarm(2.40f, 1.4f, 1.4f,
                 Voice("level01_alarm_spotted.wav"), Voice("level01_alarm_early.wav"));
+            AlarmReinforcementController reinforcementsCtrl = missionObject.GetComponent<AlarmReinforcementController>();
+            if (!reinforcementsCtrl) reinforcementsCtrl = missionObject.AddComponent<AlarmReinforcementController>();
+            reinforcementsCtrl.Configure(alarmReinforcements, 2.2f);
+            encounter.ConfigureReinforcements(reinforcementsCtrl);
+            EditorUtility.SetDirty(reinforcementsCtrl);
             EditorUtility.SetDirty(sequence);
             EditorUtility.SetDirty(presentation);
             EditorUtility.SetDirty(encounter);

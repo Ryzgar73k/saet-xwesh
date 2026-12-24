@@ -34,6 +34,7 @@ namespace MobileTacticalFPS.Mission
         [SerializeField] private bool showVisionArcs = true;
         [SerializeField] private AudioClip alarmSpottedClip;
         [SerializeField] private AudioClip alarmEarlyClip;
+        [SerializeField] private AlarmReinforcementController reinforcementController;
 
         private MissionSequenceController _sequence;
         private MissionPresentationController _presentation;
@@ -127,6 +128,9 @@ namespace MobileTacticalFPS.Mission
             guardShotInterval = Mathf.Max(0.1f, interval);
             exposedSecondsToFire = Mathf.Max(0.2f, exposureSeconds);
         }
+
+        public void ConfigureReinforcements(AlarmReinforcementController controller) =>
+            reinforcementController = controller;
 
         private void Awake()
         {
@@ -417,6 +421,10 @@ namespace MobileTacticalFPS.Mission
             }
             _convoyReleased = true;
             AlertExistingSoldiers();
+            if (!reinforcementController)
+                reinforcementController = GetComponent<AlarmReinforcementController>();
+            if (reinforcementController && _player)
+                reinforcementController.DeployReinforcements(_player.transform.position);
             AudioClip clip = early ? alarmEarlyClip : alarmSpottedClip;
             string subtitle = early
                 ? "Komuta: Erken saldırı! Konvoy hızlandı. Mayınları hemen tamamla!"
@@ -506,11 +514,29 @@ namespace MobileTacticalFPS.Mission
             if (!_hud) return;
             bool alerted = _alarmed || hostile;
             float meter = alerted ? 1f : _detection;
-            string label = alerted
-                ? "ALARMDA"
-                : _detection >= 0.75f
-                    ? "ŞÜPHELİ"
-                    : _detection >= 0.25f ? "GİZLİ (ŞÜPHE)" : "GİZLİ";
+            string label;
+            if (alerted)
+            {
+                bool escaping = false;
+                if (vehicles != null)
+                    foreach (ConvoyVehicle v in vehicles)
+                        if (v && !v.IsDefeated && v.IsInPanicEscape) { escaping = true; break; }
+                label = escaping ? "ALARM · KONVOY KAÇIYOR" : "ALARM · TAKVİYE AKTİF";
+            }
+            else if (_detection >= 0.25f)
+            {
+                label = "ŞÜPHELİ · SİPERE GİR";
+            }
+            else if (_player)
+            {
+                float pz = _player.transform.position.z;
+                bool inCover = pz < 6.5f || (pz < 12f && _player.IsCrouching);
+                label = inCover ? "GİZLİ · SİPERDE" : "GİZLİ · AÇIKTA";
+            }
+            else
+            {
+                label = "GİZLİ";
+            }
             _hud.SetStealthState(true, meter, alerted, label);
         }
 

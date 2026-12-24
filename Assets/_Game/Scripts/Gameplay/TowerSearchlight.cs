@@ -37,9 +37,14 @@ namespace FpsGame.Gameplay
         private bool _baseColorCaptured;
         private MaterialPropertyBlock _beamMpb;
         private float _alertLevel;
+        private Transform _groundRing;
+        private Renderer _groundRingRenderer;
+        private Material _groundRingMat;
+        private MaterialPropertyBlock _groundRingMpb;
 
         public float CurrentAlertLevel => _alertLevel;
         public bool IsDisabled { get; private set; }
+        public bool HasGroundPoolRing => _groundRing && _groundRing.gameObject.activeSelf;
 
         public Light SpotLight => spotLight;
         public Renderer BeamRenderer => beamRenderer;
@@ -112,6 +117,16 @@ namespace FpsGame.Gameplay
                 _beamMpb.SetColor("_Color", new Color(target.r, target.g, target.b, alpha));
                 beamRenderer.SetPropertyBlock(_beamMpb);
             }
+            if (_groundRingRenderer)
+            {
+                if (_groundRingMpb == null) _groundRingMpb = new MaterialPropertyBlock();
+                _groundRingRenderer.GetPropertyBlock(_groundRingMpb);
+                float ringAlpha = alarmed ? 0.72f : Mathf.Lerp(0.42f, 0.62f, _alertLevel);
+                Color ringCol = new Color(target.r, target.g, target.b, ringAlpha);
+                _groundRingMpb.SetColor("_BaseColor", ringCol);
+                _groundRingMpb.SetColor("_Color", ringCol);
+                _groundRingRenderer.SetPropertyBlock(_groundRingMpb);
+            }
         }
 
         public void DisableLight()
@@ -120,6 +135,130 @@ namespace FpsGame.Gameplay
             _focusRemaining = 0f;
             if (spotLight) spotLight.enabled = false;
             if (beamRenderer) beamRenderer.enabled = false;
+            if (_groundRing) _groundRing.gameObject.SetActive(false);
+        }
+
+        public void RefreshGroundPoolRing() => UpdateGroundPoolRing();
+
+        private void OnDestroy()
+        {
+            if (_groundRing)
+            {
+                if (Application.isPlaying) Destroy(_groundRing.gameObject);
+                else DestroyImmediate(_groundRing.gameObject);
+            }
+            if (_groundRingMat)
+            {
+                if (Application.isPlaying) Destroy(_groundRingMat);
+                else DestroyImmediate(_groundRingMat);
+            }
+        }
+
+        private void EnsureGroundPoolRing()
+        {
+            if (_groundRing || !spotLight) return;
+            GameObject go = new GameObject(name + "_GroundPoolRing", typeof(MeshFilter), typeof(MeshRenderer));
+            go.hideFlags = HideFlags.DontSave;
+            go.GetComponent<MeshFilter>().sharedMesh = BuildGroundRingMesh();
+            _groundRingRenderer = go.GetComponent<MeshRenderer>();
+            _groundRingRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _groundRingRenderer.receiveShadows = false;
+            _groundRingRenderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+            _groundRingRenderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (sh)
+            {
+                _groundRingMat = new Material(sh) { name = "Proc_SearchlightGroundRing", hideFlags = HideFlags.DontSave };
+                if (_groundRingMat.HasProperty("_Surface"))
+                {
+                    _groundRingMat.SetFloat("_Surface", 1f);
+                    _groundRingMat.SetFloat("_Blend", 0f);
+                    _groundRingMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    _groundRingMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    _groundRingMat.SetFloat("_ZWrite", 0f);
+                    _groundRingMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    _groundRingMat.SetOverrideTag("RenderType", "Transparent");
+                    _groundRingMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 5;
+                }
+                if (_groundRingMat.HasProperty("_Cull")) _groundRingMat.SetFloat("_Cull", 0f);
+                Color init = new Color(1f, 0.88f, 0.56f, 0.42f);
+                if (_groundRingMat.HasProperty("_BaseColor")) _groundRingMat.SetColor("_BaseColor", init);
+                if (_groundRingMat.HasProperty("_Color")) _groundRingMat.SetColor("_Color", init);
+                _groundRingRenderer.sharedMaterial = _groundRingMat;
+            }
+            _groundRing = go.transform;
+            go.SetActive(false);
+        }
+
+        private static Mesh BuildGroundRingMesh()
+        {
+            const int segs = 28;
+            const float innerR = 0.78f;
+            const float outerR = 1.0f;
+            Vector3[] verts = new Vector3[(segs + 1) * 2];
+            int[] tris = new int[segs * 6];
+            for (int i = 0; i <= segs; i++)
+            {
+                float a = (i / (float)segs) * Mathf.PI * 2f;
+                float c = Mathf.Cos(a);
+                float s = Mathf.Sin(a);
+                verts[i * 2] = new Vector3(c * innerR, 0f, s * innerR);
+                verts[i * 2 + 1] = new Vector3(c * outerR, 0f, s * outerR);
+                if (i < segs)
+                {
+                    int k = i * 6;
+                    int v0 = i * 2;
+                    tris[k] = v0; tris[k + 1] = v0 + 2; tris[k + 2] = v0 + 1;
+                    tris[k + 3] = v0 + 1; tris[k + 4] = v0 + 2; tris[k + 5] = v0 + 3;
+                }
+            }
+            Mesh m = new Mesh { name = "Proc_SearchlightGroundRing" };
+            m.vertices = verts;
+            m.triangles = tris;
+            m.RecalculateNormals();
+            m.RecalculateBounds();
+            return m;
+        }
+
+        private void UpdateGroundPoolRing()
+        {
+            if (IsDisabled || !spotLight || !spotLight.enabled)
+            {
+                if (_groundRing) _groundRing.gameObject.SetActive(false);
+                return;
+            }
+            EnsureGroundPoolRing();
+            if (!_groundRing) return;
+
+            Transform lt = spotLight.transform;
+            Transform towerRoot = transform.parent;
+            RaycastHit[] hits = Physics.RaycastAll(lt.position, lt.forward, spotLight.range, ~0, QueryTriggerInteraction.Ignore);
+            float bestDist = float.PositiveInfinity;
+            RaycastHit bestHit = default;
+            bool found = false;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider col = hits[i].collider;
+                if (!col || hits[i].distance >= bestDist) continue;
+                if (towerRoot && col.transform.IsChildOf(towerRoot)) continue;
+                if (col.GetComponentInParent<PlayerMotor>() != null) continue;
+                if (col.GetComponentInParent<ConvoyVehicle>() != null) continue;
+                if (col.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>() != null) continue;
+                bestDist = hits[i].distance;
+                bestHit = hits[i];
+                found = true;
+            }
+            if (!found)
+            {
+                _groundRing.gameObject.SetActive(false);
+                return;
+            }
+            float radius = Mathf.Clamp(Mathf.Tan(spotLight.spotAngle * 0.5f * Mathf.Deg2Rad) * bestDist, 1.5f, 18f);
+            _groundRing.position = bestHit.point + bestHit.normal * 0.08f;
+            _groundRing.rotation = Quaternion.FromToRotation(Vector3.up, bestHit.normal);
+            _groundRing.localScale = new Vector3(radius, 1f, radius);
+            if (!_groundRing.gameObject.activeSelf)
+                _groundRing.gameObject.SetActive(true);
         }
 
         private void OnEnable()
@@ -208,6 +347,7 @@ namespace FpsGame.Gameplay
             _motionTime += dt;
             Advance(dt, allowFocus: true);
             ApplyRotation();
+            UpdateGroundPoolRing();
         }
 
         private void Advance(float dt, bool allowFocus)
