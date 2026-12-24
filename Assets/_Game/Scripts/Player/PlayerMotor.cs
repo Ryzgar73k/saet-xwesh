@@ -18,8 +18,9 @@ namespace MobileTacticalFPS.Player
         [Header("Speeds")]
         [SerializeField, Min(0.5f)] private float walkSpeed = 4.5f;
         [SerializeField, Min(0.5f)] private float sprintSpeed = 6.8f;
-        [SerializeField, Min(0.5f)] private float crouchSpeed = 2.6f;
-        [SerializeField, Min(1f)] private float groundAcceleration = 18f;
+        [SerializeField, Min(0.5f)] private float crouchSpeed = 2.85f;
+        [SerializeField, Min(1f)] private float groundAcceleration = 24f;
+        [SerializeField, Min(1f)] private float groundDeceleration = 30f;
         [SerializeField, Min(1f)] private float airAcceleration = 6f;
 
         [Header("Crouch & Capsule")]
@@ -180,7 +181,11 @@ namespace MobileTacticalFPS.Player
                 moveDir.Normalize();
 
             Vector3 targetVelocity = moveDir * targetSpeed;
-            float accel = _controller.isGrounded ? groundAcceleration : airAcceleration;
+            bool deceleratingOrReversing = targetVelocity.sqrMagnitude < _planarVelocity.sqrMagnitude
+                || Vector3.Dot(_planarVelocity, targetVelocity) < 0f;
+            float accel = _controller.isGrounded
+                ? (deceleratingOrReversing ? groundDeceleration : groundAcceleration)
+                : airAcceleration;
             _planarVelocity = Vector3.MoveTowards(_planarVelocity, targetVelocity, accel * deltaTime);
 
             if (_controller.isGrounded && _verticalVelocity < 0f)

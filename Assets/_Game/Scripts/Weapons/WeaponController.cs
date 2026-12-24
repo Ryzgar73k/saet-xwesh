@@ -90,9 +90,11 @@ namespace MobileTacticalFPS.Weapons
 
         public bool IsMuzzleLightActive => _muzzleLight && _muzzleLight.enabled;
         public float SprintPoseBlend    => _sprintBlend;
+        public float DrawPoseBlend      => _drawBlend;
 
-        // Viewmodel roll kick (COD-style).
+        // Viewmodel roll kick & equip draw (COD-style).
         private float _viewmodelRollKick;
+        private float _drawBlend;
 
         // Melee swing state.
         private bool       _isMeleeSwinging;
@@ -631,9 +633,10 @@ namespace MobileTacticalFPS.Weapons
             CurrentAmmo        = bucket.InMag;
             CurrentReserveAmmo = bucket.Reserve;
 
-            // ADS reduces viewmodel recoil by 35%.
-            float vmRecoilScale  = IsAiming ? 0.65f : 1.0f;
-            float camRecoilScale = IsAiming ? 0.55f : 1.0f;   // 45% reduction while ADS.
+            // ADS reduces viewmodel recoil by 35%; crouch stabilizes recoil by an extra 28%.
+            float crouchScale    = (playerMotor && playerMotor.IsCrouching) ? 0.72f : 1.0f;
+            float vmRecoilScale  = (IsAiming ? 0.65f : 1.0f) * crouchScale;
+            float camRecoilScale = (IsAiming ? 0.55f : 1.0f) * crouchScale;   // 45% reduction while ADS.
 
             _recoilPosOffset   += new Vector3(0f, 0.006f, -data.viewmodelRecoilBack * vmRecoilScale);
             _recoilPitchOffset -= data.viewmodelRecoilUp * vmRecoilScale;
@@ -645,6 +648,7 @@ namespace MobileTacticalFPS.Weapons
             {
                 float yawJitter = UnityEngine.Random.Range(-data.recoilKick.y, data.recoilKick.y) * camRecoilScale;
                 cameraController.AddRecoil(data.recoilKick.x * camRecoilScale, yawJitter);
+                cameraController.TriggerFireFovKick(data.archetype == WeaponArchetype.RocketLauncher ? 1.8f : 0.85f);
             }
 
             Camera cam        = cameraController && cameraController.ActiveCamera
@@ -1351,11 +1355,18 @@ namespace MobileTacticalFPS.Weapons
                     0f) * (_adsBlend * breathScale);
             }
 
+            // Smooth equip draw-up dip
+            _drawBlend = Mathf.MoveTowards(_drawBlend, 0f, deltaTime / 0.24f);
+            float drawCurve = _drawBlend * _drawBlend;
+            Vector3 drawOffset = new Vector3(0f, -0.09f * drawCurve, -0.04f * drawCurve);
+            Quaternion drawRot = Quaternion.Euler(16f * drawCurve, 0f, 0f);
+
             // Apply melee offsets for crowbar swing.
-            item.transform.localPosition = basePos + sprintOffset + _smoothedSwayBob + breathOffset + _recoilPosOffset + reloadDrop + _meleePosOffset;
+            item.transform.localPosition = basePos + sprintOffset + drawOffset + _smoothedSwayBob + breathOffset + _recoilPosOffset + reloadDrop + _meleePosOffset;
             item.transform.localRotation = item.EquipLocalRotation
                 * Quaternion.Euler(_recoilPitchOffset, 0f, _viewmodelRollKick)
                 * sprintRot
+                * drawRot
                 * reloadTilt
                 * _meleeRotOffset;
         }
@@ -1445,6 +1456,7 @@ namespace MobileTacticalFPS.Weapons
             _recoilPosOffset = Vector3.zero;
             _recoilPitchOffset = 0f;
             _viewmodelRollKick = 0f;
+            _drawBlend = current != null ? 1f : 0f;
             cameraController?.SetAdsActive(false);
             cameraController?.ClearSoftMagnetism();
             SyncAmmoForWeapon(current);
