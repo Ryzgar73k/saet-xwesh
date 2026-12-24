@@ -2,16 +2,24 @@
 
 Tüm bölümler `Level01_MineAmbush` (altın şablon, `main` commit `4cd317b`) kalite çıtasına yükseltilirken her bölüm kendi atmosferi, saati ve görev kimliğini korur.
 
-| Bölüm | Sahne | Atmosfer / Saat | PC + Mobile GPU | PlayMode Testi | Durum |
-|---|---|---|---|---|---|
-| 1 | `Level01_MineAmbush.unity` | Puslu Çöl Şafağı | Doğrulandı | 41/41 (Regresyon: Aşama 0) | Altın Şablon (Dokunulmadı) |
-| 2 | `Level02_RpgConvoy.unity` | Altın Sabah Kanyonu | 6/6 PNG Temiz | 2/2 Geçti (`Level02_`) | Tamamlandı |
-| 3 | `Level03_DroneDefense.unity` | Öğle Çöl Karakolu | 6/6 PNG Temiz | 1/1 Geçti (`Level03_`) | Tamamlandı |
-| 4 | `Level04_HelicopterDown.unity` | Öğleden Sonra Kızıl Kanyon | 6/6 PNG Temiz | 1/1 Geçti (`Level04_`) | Tamamlandı |
-| 5 | `Level05_BixiAntiAir.unity` | İkindi Hava Üssü | 6/6 PNG Temiz | 1/1 Geçti (`Level05_`) | Tamamlandı |
-| 6 | `Level06_ConvoyInfantry.unity` | Gün Batımı Vadisi | 6/6 PNG Temiz | 2/2 Geçti (`Level06_`, `PlayerHealth_`) | Tamamlandı |
-| 7 | `Level07_CombinedArms.unity` | Alacakaranlık Kanyonu | 6/6 PNG Temiz | 1/1 Geçti (`Level07_`) | Tamamlandı |
-| 8 | `Level08_HangarRaid.unity` | Ay Işıklı Gece Çöl Üssü | 6/6 PNG Temiz | 1/1 Geçti (`Level08_`) | Tamamlandı |
+| Bölüm | Sahne | Atmosfer / Saat | PC + Mobile GPU | PlayMode Testi | Commit | Durum |
+|---|---|---|---|---|---|---|
+| 1 | `Level01_MineAmbush.unity` | Puslu Çöl Şafağı | Doğrulandı | 38/38 + 2 (`Phase2PlayModeTests`: 40/40) | `4cd317b` | Altın Şablon (Dokunulmadı) |
+| 2 | `Level02_RpgConvoy.unity` | Altın Sabah Kanyonu | 6/6 PNG Temiz | 2/2 Geçti (`Level02_`) | `93bc226` | Tamamlandı |
+| 3 | `Level03_DroneDefense.unity` | Öğle Çöl Karakolu | 6/6 PNG Temiz | 1/1 Geçti (`Level03_`) | `951f1ae` | Tamamlandı |
+| 4 | `Level04_HelicopterDown.unity` | Öğleden Sonra Kızıl Kanyon | 6/6 PNG Temiz | 1/1 Geçti (`Level04_`) | `cf10de8` | Tamamlandı |
+| 5 | `Level05_BixiAntiAir.unity` | İkindi Hava Üssü | 6/6 PNG Temiz | 1/1 Geçti (`Level05_`) | `1b08b5f` | Tamamlandı |
+| 6 | `Level06_ConvoyInfantry.unity` | Gün Batımı Vadisi | 6/6 PNG Temiz | 2/2 Geçti (`Level06_`, `PlayerHealth_`) | `2ee275d` | Tamamlandı |
+| 7 | `Level07_CombinedArms.unity` | Alacakaranlık Kanyonu | 6/6 PNG Temiz | 1/1 Geçti (`Level07_`) | `e3c4951` | Tamamlandı |
+| 8 | `Level08_HangarRaid.unity` | Ay Işıklı Gece Çöl Üssü | 6/6 PNG Temiz | 1/1 Geçti (`Level08_`) | `8a1e65a` | Tamamlandı |
+
+## Final Tam Paket Doğrulaması (`feat/levels-2-8-polish`)
+- **`Phase2PlayModeTests`:** `40/40` geçti (`Level01_` + `Level02_`, `test_final.xml`)
+- **`Phase3PlayModeTests`:** `3/3` geçti (`Level03_`, `Level04_`, `Level05_`, `test_final.xml`)
+- **`Phase4_1ControlsFixTests`:** `3/3` geçti (`test_final.xml`)
+- **`Phase4PlayModeTests`:** `5/5` geçti (`Level06_`, `PlayerHealth_`, `Level07_`, `Level08_` `test_final.xml` + `MainMenu_` `test_mainmenu_final.xml` — `FadeToPage` beklemesi düzeltildi)
+- **Toplam Doğrulanan:** **`51/51` PlayMode testi geçti (`0` fail)**
+- **Korunan Dosyalar:** `ProjectSettings/GraphicsSettings.asset`, `Assets/_Game/Scenes/Level01_MineAmbush.unity`, `Assets/_Game/Fonts/SegoeUI SDF.asset` (geri alındı). Geçici `*Temp*` scriptleri temizlendi.
 
 ## Öne Çıkan Ortak İyileştirmeler
 - **Aşama 0 (`a0583f7`):** Paylaşımlı `StylizedLevelKit.cs`, `RocketProjectile` şok dalgası + 3D krater, `AirTarget` metal kıvılcım/hitmarker/hasar dumanı/düşüş krateri, `EmplacementWeapon` namlu ışığı/FOV vuruşu/isabet kıvılcımı, `EnemyAssaultDirector` Türkçe gizlilik etiketleri, `Level01_EarlyAlarm` test stabilizasyonu.

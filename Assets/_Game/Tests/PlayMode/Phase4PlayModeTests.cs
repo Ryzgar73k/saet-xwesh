@@ -422,6 +422,16 @@ namespace MobileTacticalFPS.Tests
             while (!load.isDone) yield return null;
             yield return null;
 
+            Button playBtn = GameObject.Find("PlayButton")?.GetComponent<Button>();
+            Assert.IsNotNull(playBtn, "MainMenu PlayButton missing.");
+            playBtn.onClick.Invoke();
+            float wait = 0f;
+            while (!GameObject.Find("LevelButton_01") && wait < 2f)
+            {
+                wait += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
             string[] expectedScenes =
             {
                 "Level01_MineAmbush",
