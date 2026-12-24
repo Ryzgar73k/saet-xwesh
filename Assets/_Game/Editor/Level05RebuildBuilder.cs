@@ -1,5 +1,7 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
+using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
@@ -15,7 +17,8 @@ namespace MobileTacticalFPS.Editor
     /// Level 05 (Bixi Anti-Air) — Option A Stylized Low-Poly Late Afternoon Desert Airbase.
     /// Wide open basin fog, high-altitude stylized clouds, painted airstrip runway below jet corridors,
     /// flat elevated AA emplacement pad with unobstructed ±75° yaw / -10..65° pitch sightlines,
-    /// and 2 blinking-beacon watchtowers (addSentry: false preserves 5-jet mission target count).
+    /// 2 searchlight watchtowers with autonomous sentries (non-IMissionTarget so 5-jet target count is preserved),
+    /// and a 3-phase Observe -> Wave 1 (3 jets) -> Wave 2 (2 jets) mission flow with voiced radio cues.
     /// </summary>
     public static class Level05RebuildBuilder
     {
@@ -224,17 +227,22 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildPropFoundation(root.transform, "Radio_Pad", 28f, 20f, -14f, 4.8f, 7.8f, GroundHeight, trimMat);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Airbase_Radio", StylizedLevelKit.Radiostation001, 28f, 20f, -14f, GroundHeight, true, 1f, -0.04f);
 
-            // 2 perimeter watchtowers with blinking red beacons (addSentry: false preserves 5-jet count!)
-            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Airbase_TowerW", "A",
+            // 2 perimeter watchtowers with blinking red beacons, sweeping searchlights, and autonomous sentries
+            // (WatchtowerSentry implements IDamageable only, preserving the 5-jet TotalTargets count).
+            GameObject towerW = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Airbase_TowerW", "A",
                 -68f, 46f, 130f, GroundHeight,
-                addSearchlight: false, range: 0f, spotAngle: 0f, intensity: 0f,
-                traverseSpeed: 0f, endDwell: 0f, startPhase: 0f, scanXZ: null,
-                addSentry: false, sentryLocalFace: Vector3.forward);
-            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Airbase_TowerE", "B",
+                addSearchlight: true, range: 105f, spotAngle: 26f, intensity: 14f,
+                traverseSpeed: 9f, endDwell: 1.5f, startPhase: 0f,
+                scanXZ: new[] { new Vector2(-44f, 60f), new Vector2(-18f, 38f), new Vector2(-8f, 18f) },
+                addSentry: true, sentryLocalFace: Vector3.forward);
+            GameObject towerE = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Airbase_TowerE", "B",
                 68f, 46f, 230f, GroundHeight,
-                addSearchlight: false, range: 0f, spotAngle: 0f, intensity: 0f,
-                traverseSpeed: 0f, endDwell: 0f, startPhase: 0f, scanXZ: null,
-                addSentry: false, sentryLocalFace: Vector3.forward);
+                addSearchlight: true, range: 105f, spotAngle: 26f, intensity: 14f,
+                traverseSpeed: 9f, endDwell: 1.5f, startPhase: 3.5f,
+                scanXZ: new[] { new Vector2(44f, 60f), new Vector2(18f, 38f), new Vector2(8f, 18f) },
+                addSentry: true, sentryLocalFace: Vector3.forward);
+            ConfigureTowerSentry(towerW, turret);
+            ConfigureTowerSentry(towerE, turret);
 
             // Continuous utility line behind runway (z = 88m, well below jet altitudes y = 34..52m)
             Vector2[] poles = {
@@ -295,7 +303,8 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
             StylizedLevelKit.BuildPerimeterBounds(root.transform, -6.8f, 6.8f, -5.8f, 4.8f, 18f);
 
-            // Log turret, player, and all fighter jets; give jets clean EditMode airborne positions over the runway
+            // Keep all 5 fighter jets active at start so TotalTargets == 5.
+            // Give jets clean EditMode airborne positions over the runway and persist air combat settings.
             // (runtime AirTarget.Awake() re-evaluates JetSpline_01 / JetSpline_02 immediately).
             AirTarget[] jets = UnityEngine.Object.FindObjectsByType<AirTarget>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             Array.Sort(jets, (a, b) => string.CompareOrdinal(a.name, b.name));
@@ -309,13 +318,38 @@ namespace MobileTacticalFPS.Editor
             };
             for (int i = 0; i < jets.Length; i++)
             {
+                AirTarget jet = jets[i];
+                jet.gameObject.SetActive(true);
                 if (i < jetPreview.Length)
                 {
-                    jets[i].transform.SetPositionAndRotation(jetPreview[i], Quaternion.Euler(0f, i % 2 == 0 ? 90f : -90f, 0f));
-                    EditorUtility.SetDirty(jets[i].transform);
+                    jet.transform.SetPositionAndRotation(jetPreview[i], Quaternion.Euler(0f, i % 2 == 0 ? 90f : -90f, 0f));
+                    EditorUtility.SetDirty(jet.transform);
                 }
-                Debug.Log($"[Level05Rebuild] Jet: {jets[i].name} hp={jets[i].MaxHealth} spd={jets[i].CurrentSpeed} pos={jets[i].transform.position}");
+
+                SerializedObject jetSo = new SerializedObject(jet);
+                jetSo.FindProperty("enableSplineOrLoopAirAttack").boolValue = true;
+                jetSo.FindProperty("airAttackInterval").floatValue = 8.0f;
+                jetSo.FindProperty("airTelegraphDuration").floatValue = 1.5f;
+                jetSo.FindProperty("airAttackDamage").floatValue = 4.5f;
+                jetSo.FindProperty("airAttackBurstShots").intValue = 3;
+                jetSo.FindProperty("airAttackSuppressionThreshold").floatValue = 25f;
+                jetSo.FindProperty("airAttackRange").floatValue = 260f;
+                jetSo.FindProperty("airAttackThreatBanner").stringValue = "F-16 TAARRUZ GEÇİŞİ · ATEŞLE BASTIR";
+                jetSo.ApplyModifiedPropertiesWithoutUndo();
+
+                jet.ConfigureAirCombat(
+                    enableAirAttack: true,
+                    interval: 8.0f,
+                    telegraphSec: 1.5f,
+                    damage: 4.5f,
+                    burstShots: 3,
+                    suppressionThreshold: 25f,
+                    range: 260f,
+                    threatBanner: "F-16 TAARRUZ GEÇİŞİ · ATEŞLE BASTIR");
+                EditorUtility.SetDirty(jet);
+                Debug.Log($"[Level05Rebuild] Jet: {jet.name} hp={jet.MaxHealth} spd={jet.CurrentSpeed} pos={jet.transform.position}");
             }
+
             PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
             if (player)
             {
@@ -324,16 +358,127 @@ namespace MobileTacticalFPS.Editor
                 player.transform.position = new Vector3(player.transform.position.x, padTopY + 0.04f, player.transform.position.z);
                 if (cc) cc.enabled = true;
                 EditorUtility.SetDirty(player.transform);
+
+                HealthComponent playerHp = player.GetComponent<HealthComponent>();
+                if (playerHp)
+                {
+                    SerializedObject hpSo = new SerializedObject(playerHp);
+                    hpSo.FindProperty("maxHealth").floatValue = 135f;
+                    hpSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(playerHp);
+                }
             }
+
+            // 8. Wire MissionSequenceController + MissionPresentationController via MissionFlowKit
+            var (seq, pres, _) = MissionFlowKit.SetupSequenceAndHud(scene, "MissionFlow_L05", out Transform flowRoot);
+            Transform observeFocus = MissionFlowKit.CreateFocusPoint(flowRoot, "L05_ObserveFocus", new Vector3(0f, 18f, 70f));
+
+            var wave1 = new List<MonoBehaviour>();
+            var wave2 = new List<MonoBehaviour>();
+            for (int i = 0; i < jets.Length; i++)
+            {
+                if (i < 3) wave1.Add(jets[i]);
+                else wave2.Add(jets[i]);
+            }
+
+            var phases = new[]
+            {
+                new MissionPhase
+                {
+                    objective = "HAVA ÜSSÜ PİSTİNİ VE F-16 KORİDORUNU GÖZLE",
+                    kind = MissionPhaseKind.Observe,
+                    location = player ? player.transform : (turret ? turret.transform : null),
+                    observationTarget = observeFocus,
+                    radius = 12f,
+                    cameraFocusSeconds = 2.2f,
+                    holdSeconds = 0.25f,
+                    autoAdvanceAfterFocus = true,
+                    lockUntilRadioEnds = true,
+                    radioClip = MissionFlowKit.LoadVoice("level05_observe.wav"),
+                    radioSubtitle = "Komuta: Hava üssü pistini tara. Savaş uçakları iki kol halinde taarruza geliyor.",
+                    subtitleSeconds = 6f
+                },
+                new MissionPhase
+                {
+                    objective = "ÖNCÜ F-16 KOLUNU DURDUR",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = wave1.ToArray(),
+                    radioClip = MissionFlowKit.LoadVoice("level05_engage.wav"),
+                    radioSubtitle = "Bixi serbest. Öncü F16 kolunu durdur ve taarruz geçişlerini ateşle bastır.",
+                    subtitleSeconds = 6f
+                },
+                new MissionPhase
+                {
+                    objective = "İKİNCİ TAARRUZ KOLUNU İMHA ET",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = wave2.ToArray(),
+                    radioClip = MissionFlowKit.LoadVoice("level05_wave2.wav"),
+                    radioSubtitle = "İkinci taarruz kolu yaklaşıyor. Kule nöbetçilerine de dikkat et.",
+                    subtitleSeconds = 6f
+                }
+            };
+            seq.Configure(phases);
+            EditorUtility.SetDirty(seq);
+            EditorUtility.SetDirty(pres);
+
             if (turret)
             {
                 Debug.Log($"[Level05Rebuild] Turret yaw=[{turret.MinYaw},{turret.MaxYaw}] pitch=[{turret.MinPitch},{turret.MaxPitch}] pos={turret.transform.position}");
                 foreach (Transform c in turret.GetComponentsInChildren<Transform>(true))
                     Debug.Log($"[Level05Rebuild]   TurretChild: {c.name} localPos={c.localPosition}");
             }
-            Debug.Log($"[Level05Rebuild] Summary: turret={(turret ? $"{turret.name} pos={turret.transform.position}" : "none")}, padBaseY={_padBaseY:F2}, jets={jets.Length}");
+            Debug.Log($"[Level05Rebuild] Summary: turret={(turret ? $"{turret.name} pos={turret.transform.position}" : "none")}, padBaseY={_padBaseY:F2}, jets={jets.Length}, wave1={wave1.Count}, wave2={wave2.Count}");
 
             EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static WatchtowerSentry ConfigureTowerSentry(GameObject tower, EmplacementWeapon turret)
+        {
+            if (!tower) return null;
+            WatchtowerSentry sentry = tower.GetComponentInChildren<WatchtowerSentry>(true);
+            if (!sentry)
+            {
+                Debug.LogWarning($"[Level05Rebuild] WatchtowerSentry missing on {tower.name}.");
+                return null;
+            }
+
+            SerializedObject so = new SerializedObject(sentry);
+            so.FindProperty("maxHealth").floatValue = 55f;
+            so.FindProperty("fireRange").floatValue = 90f;
+            so.FindProperty("damagePerShot").floatValue = 3.5f;
+            so.FindProperty("reactionDelay").floatValue = 1.2f;
+            so.FindProperty("burstCooldown").floatValue = 3.6f;
+            so.FindProperty("shotsPerBurst").intValue = 2;
+            so.FindProperty("shotSpreadDegrees").floatValue = 5.5f;
+            so.FindProperty("autonomousWithoutEncounter").boolValue = true;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            sentry.ConfigureCombat(
+                hp: 55f,
+                range: 90f,
+                dmg: 3.5f,
+                reaction: 1.2f,
+                burstCd: 3.6f,
+                shots: 2,
+                spread: 5.5f,
+                autonomous: true);
+            EditorUtility.SetDirty(sentry);
+
+            if (turret)
+            {
+                Vector3 sightOrigin = turret.transform.position + Vector3.up * 1.5f;
+                Vector3 targetPos = sentry.transform.position + Vector3.up * 1.0f;
+                Vector3 localDir = turret.transform.InverseTransformPoint(targetPos) - turret.transform.InverseTransformPoint(sightOrigin);
+                float horizDist = new Vector2(localDir.x, localDir.z).magnitude;
+                float yaw = Mathf.Atan2(localDir.x, localDir.z) * Mathf.Rad2Deg;
+                float pitch = Mathf.Atan2(localDir.y, Mathf.Max(0.01f, horizDist)) * Mathf.Rad2Deg;
+                bool inEnvelope = yaw >= turret.MinYaw && yaw <= turret.MaxYaw && pitch >= turret.MinPitch && pitch <= turret.MaxPitch;
+                if (inEnvelope)
+                    Debug.Log($"[Level05Rebuild] Sentry {sentry.name}: dist={horizDist:F1}m yaw={yaw:F1}° pitch={pitch:F1}° (IN Bixi envelope [{turret.MinYaw},{turret.MaxYaw}] / [{turret.MinPitch},{turret.MaxPitch}])");
+                else
+                    Debug.LogWarning($"[Level05Rebuild] Sentry {sentry.name}: dist={horizDist:F1}m yaw={yaw:F1}° pitch={pitch:F1}° (OUTSIDE Bixi envelope [{turret.MinYaw},{turret.MaxYaw}] / [{turret.MinPitch},{turret.MaxPitch}])");
+            }
+            return sentry;
         }
     }
 }

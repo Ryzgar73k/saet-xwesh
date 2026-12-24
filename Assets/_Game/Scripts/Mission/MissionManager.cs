@@ -62,6 +62,7 @@ namespace MobileTacticalFPS.Mission
         public float CounterAttackSpawnStagger => counterAttackSpawnStagger;
 
         private readonly List<IMissionTarget> _targets = new List<IMissionTarget>();
+        private readonly HashSet<IMissionTarget> _permanentlyDefeated = new HashSet<IMissionTarget>();
         private float _resourcesExhaustedAt = -1f;
         private MissionSequenceController _sequence;
         private bool _pendingSequenceCompletion;
@@ -251,6 +252,8 @@ namespace MobileTacticalFPS.Mission
 
         private void HandleTargetDefeated(IMissionTarget target)
         {
+            if (target != null)
+                _permanentlyDefeated.Add(target);
             RecountAndEvaluate();
         }
 
@@ -275,7 +278,17 @@ namespace MobileTacticalFPS.Mission
             foreach (IMissionTarget t in _targets)
             {
                 if (t == null) continue;
-                if (t.IsDefeated) defeated++;
+                bool isDeadUnityObj = t is UnityEngine.Object uo && uo == null;
+                if (isDeadUnityObj)
+                {
+                    if (_permanentlyDefeated.Contains(t)) defeated++;
+                    continue;
+                }
+                if (t.IsDefeated)
+                {
+                    _permanentlyDefeated.Add(t);
+                    defeated++;
+                }
                 else if (t.HasEscaped)
                 {
                     escaped++;
@@ -285,7 +298,8 @@ namespace MobileTacticalFPS.Mission
                 else active++;
             }
 
-            DefeatedTargets = defeated;
+            DefeatedTargets = Mathf.Max(defeated, _permanentlyDefeated.Count);
+            if (TotalTargets < DefeatedTargets) TotalTargets = DefeatedTargets;
             ProgressChanged?.Invoke(DefeatedTargets, TotalTargets);
 
             if (State != MissionState.InProgress)
