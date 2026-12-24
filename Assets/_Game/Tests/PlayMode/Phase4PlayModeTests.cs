@@ -283,7 +283,7 @@ namespace MobileTacticalFPS.Tests
             }
 
             Assert.IsTrue(heli.IsDefeated, "L7 Helicopter should be defeated.");
-            Assert.AreEqual(9, mission.DefeatedTargets);
+            Assert.GreaterOrEqual(mission.DefeatedTargets, 9, "All 9 core targets (plus any killed alarm reinforcements) should be counted.");
             Assert.AreEqual(MissionState.Completed, mission.State);
         }
 

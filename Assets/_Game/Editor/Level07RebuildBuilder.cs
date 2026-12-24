@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using FpsGame.Gameplay;
+using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
@@ -204,19 +205,33 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildPropFoundation(root.transform, "Radio_Pad", 2f, 44f, 6f, 4.8f, 7.8f, GroundHeight, trimMat);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Valley_Radio", StylizedLevelKit.Radiostation001, 2f, 44f, 6f, GroundHeight, true, 1f, -0.04f);
 
-            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_West", "A",
+            GameObject towerWest = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_West", "A",
                 -38f, 42f, 132f, GroundHeight,
                 addSearchlight: true, range: 60f, spotAngle: 26f, intensity: 95f,
                 traverseSpeed: 0.34f, endDwell: 0.8f, startPhase: 0.1f,
                 scanXZ: new[] { new Vector2(-20f, 28f), new Vector2(4f, 32f) },
-                addSentry: false, sentryLocalFace: Vector3.forward);
+                addSentry: true, sentryLocalFace: Vector3.forward);
 
-            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_East", "B",
+            GameObject towerEast = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_East", "B",
                 40f, 42f, 228f, GroundHeight,
                 addSearchlight: true, range: 60f, spotAngle: 26f, intensity: 95f,
                 traverseSpeed: 0.38f, endDwell: 0.8f, startPhase: 0.55f,
                 scanXZ: new[] { new Vector2(22f, 28f), new Vector2(-2f, 32f) },
-                addSentry: false, sentryLocalFace: Vector3.forward);
+                addSentry: true, sentryLocalFace: Vector3.forward);
+
+            WatchtowerSentry[] sentries =
+            {
+                towerWest ? towerWest.GetComponentInChildren<WatchtowerSentry>(true) : null,
+                towerEast ? towerEast.GetComponentInChildren<WatchtowerSentry>(true) : null
+            };
+            int configuredSentries = 0;
+            foreach (WatchtowerSentry sentry in sentries)
+            {
+                if (!sentry) continue;
+                sentry.ConfigureCombat(hp: 65f, range: 78f, dmg: 5.5f, reaction: 0.9f, burstCd: 2.3f, shots: 2, spread: 4.5f, autonomous: true);
+                EditorUtility.SetDirty(sentry);
+                configuredSentries++;
+            }
 
             // Continuous utility line north of highway
             float poleZ = _roadZ + 11.5f;
@@ -286,28 +301,53 @@ namespace MobileTacticalFPS.Editor
 
             // 9. Headlights on all 3 convoy vehicles
             ConvoyVehicle[] vehicles = UnityEngine.Object.FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            Array.Sort(vehicles, (a, b) => a.transform.position.x.CompareTo(b.transform.position.x));
             foreach (ConvoyVehicle v in vehicles)
             {
                 StylizedLevelKit.BuildVehicleHeadlights(v, theme, 68f);
                 EditorUtility.SetDirty(v.gameObject);
             }
 
-            // 10. Clean EditMode airborne pose for escort helicopter (runtime Awake evaluates spline)
+            // 10. Clean EditMode airborne pose & opt-in telegraphed air combat for escort helicopter
             AirTarget heli = UnityEngine.Object.FindAnyObjectByType<AirTarget>();
             if (heli)
             {
                 heli.transform.SetPositionAndRotation(new Vector3(12f, 22f, 46f), Quaternion.Euler(0f, 115f, 0f));
+                const string heliBanner = "ESKORT HELİKOPTER SALDIRIYOR · SİPER AL";
+                heli.ConfigureAirCombat(
+                    enableAirAttack: true,
+                    interval: 7.5f,
+                    telegraphSec: 1.4f,
+                    damage: 5.5f,
+                    burstShots: 3,
+                    suppressionThreshold: 25f,
+                    range: 200f,
+                    threatBanner: heliBanner);
+                SerializedObject heliSo = new SerializedObject(heli);
+                heliSo.FindProperty("enableSplineOrLoopAirAttack").boolValue = true;
+                heliSo.FindProperty("airAttackInterval").floatValue = 7.5f;
+                heliSo.FindProperty("airTelegraphDuration").floatValue = 1.4f;
+                heliSo.FindProperty("airAttackDamage").floatValue = 5.5f;
+                heliSo.FindProperty("airAttackBurstShots").intValue = 3;
+                heliSo.FindProperty("airAttackSuppressionThreshold").floatValue = 25f;
+                heliSo.FindProperty("airAttackRange").floatValue = 200f;
+                heliSo.FindProperty("airAttackThreatBanner").stringValue = heliBanner;
+                heliSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(heli);
                 EditorUtility.SetDirty(heli.transform);
             }
 
-            // 11. Snap Player cleanly onto command ridge pad (keep maxHealth=135f and RPG 1+9=10!)
+            // 11. Snap Player cleanly onto command ridge pad (preserve maxHealth=135f and RPG 1+9=10!)
             PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
+            float playerMaxHp = -1f;
             if (player)
             {
                 CharacterController cc = player.GetComponent<CharacterController>();
                 if (cc) cc.enabled = false;
                 player.transform.SetPositionAndRotation(new Vector3(0f, padTopY + 0.04f, 2.20f), Quaternion.identity);
                 if (cc) cc.enabled = true;
+                HealthComponent hp = player.GetComponent<HealthComponent>();
+                if (hp) playerMaxHp = hp.MaxHealth;
                 EditorUtility.SetDirty(player.transform);
             }
 
@@ -323,7 +363,11 @@ namespace MobileTacticalFPS.Editor
             nms.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
             nms.BuildNavMesh();
 
-            EnemySoldierAI[] soldiers = UnityEngine.Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            GameObject enemiesRoot = GameObject.Find("Enemies_L7");
+            EnemySoldierAI[] soldiers = enemiesRoot
+                ? enemiesRoot.GetComponentsInChildren<EnemySoldierAI>(false)
+                : UnityEngine.Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
+            Array.Sort(soldiers, (a, b) => string.CompareOrdinal(a.name, b.name));
             foreach (EnemySoldierAI s in soldiers)
             {
                 if (NavMesh.SamplePosition(s.transform.position, out NavMeshHit hit, 5f, NavMesh.AllAreas))
@@ -334,7 +378,147 @@ namespace MobileTacticalFPS.Editor
                 Debug.Log($"[Level07Rebuild] Soldier {s.name} pos={s.transform.position}");
             }
 
-            Debug.Log($"[Level07Rebuild] Summary: convoy={vehicles.Length}, heli={(heli ? 1 : 0)}, soldiers={soldiers.Length}, navMeshBaked=true");
+            // 13. Build 2 inactive flank reinforcement soldiers on baked NavMesh (TotalTargets stays 9!)
+            var reinforcementObjects = new List<GameObject>();
+            if (soldiers.Length > 0)
+            {
+                GameObject reinfRoot = new GameObject("L07_Reinforcements");
+                reinfRoot.transform.SetParent(root.transform, false);
+
+                (string name, Vector3 anchor, float yaw)[] flankSpecs =
+                {
+                    ("L07_FlankReinforcement_W", new Vector3(-28f, 0f, _roadZ - 6f), 152f),
+                    ("L07_FlankReinforcement_E", new Vector3(28f, 0f, _roadZ - 6f), 208f)
+                };
+
+                GameObject template = soldiers[0].gameObject;
+                foreach (var spec in flankSpecs)
+                {
+                    Vector3 spawnPos = spec.anchor;
+                    if (NavMesh.SamplePosition(spec.anchor, out NavMeshHit reinfHit, 12f, NavMesh.AllAreas))
+                        spawnPos = reinfHit.position;
+                    else
+                        Debug.LogWarning($"[Level07Rebuild] NavMesh sample fallback for {spec.name} near {spec.anchor}");
+
+                    GameObject clone = UnityEngine.Object.Instantiate(template, spawnPos, Quaternion.Euler(0f, spec.yaw, 0f), reinfRoot.transform);
+                    clone.name = spec.name;
+                    EnemySoldierAI cloneAi = clone.GetComponent<EnemySoldierAI>();
+                    if (cloneAi)
+                    {
+                        SerializedObject aiSo = new SerializedObject(cloneAi);
+                        SerializedProperty wpProp = aiSo.FindProperty("patrolWaypoints");
+                        if (wpProp != null)
+                            wpProp.ClearArray();
+                        aiSo.ApplyModifiedPropertiesWithoutUndo();
+                        cloneAi.SetAlarmGroupId("L07_FlankReinforcements");
+                        cloneAi.ConfigureCombatBalance(80f, 6.0f, 1.65f);
+                        EditorUtility.SetDirty(cloneAi);
+                    }
+                    clone.SetActive(false);
+                    EditorUtility.SetDirty(clone);
+                    reinforcementObjects.Add(clone);
+                }
+            }
+
+            // 14. Wire MissionSequenceController, MissionPresentationController, reinforcements & convoy ambush
+            var (seq, pres, _) = MissionFlowKit.SetupSequenceAndHud(scene, "MissionFlow_L07", out Transform flowRoot);
+            AudioClip observeClip = MissionFlowKit.LoadVoice("level07_observe.wav");
+            AudioClip convoyClip = MissionFlowKit.LoadVoice("level07_convoy.wav");
+            AudioClip infantryClip = MissionFlowKit.LoadVoice("level07_infantry.wav");
+            AudioClip heliClip = MissionFlowKit.LoadVoice("level07_heli.wav");
+
+            Transform observeFocus = MissionFlowKit.CreateFocusPoint(flowRoot, "Focus_TwilightCanyon",
+                new Vector3(0f, 3.2f, _roadZ + 2f));
+
+            var convoyTargets = new MonoBehaviour[vehicles.Length];
+            for (int i = 0; i < vehicles.Length; i++)
+                convoyTargets[i] = vehicles[i];
+
+            var infantryTargets = new MonoBehaviour[soldiers.Length];
+            for (int i = 0; i < soldiers.Length; i++)
+                infantryTargets[i] = soldiers[i];
+
+            MissionPhase[] phases =
+            {
+                new MissionPhase
+                {
+                    objective = "ALACAKARANLIK KANYONUNU GÖZLE",
+                    kind = MissionPhaseKind.Observe,
+                    location = player ? player.transform : flowRoot,
+                    observationTarget = observeFocus,
+                    radius = 6f,
+                    cameraFocusSeconds = 2.3f,
+                    holdSeconds = 0.25f,
+                    autoAdvanceAfterFocus = true,
+                    lockUntilRadioEnds = true,
+                    radioClip = observeClip,
+                    radioSubtitle = "Komuta: Alacakaranlık kanyonunu tara. Konvoy, piyade ve eskort helikopter tespit edildi.",
+                    subtitleSeconds = 5.5f
+                },
+                new MissionPhase
+                {
+                    objective = "ZIRHLI KONVOYU DURDUR",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = convoyTargets,
+                    releaseConvoyOnEnter = true,
+                    radioClip = convoyClip,
+                    radioSubtitle = "Birinci öncelik. Konvoy araçlarını roketle imha et.",
+                    subtitleSeconds = 5f
+                },
+                new MissionPhase
+                {
+                    objective = "KANYON PİYADESİNİ TEMİZLE",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = infantryTargets,
+                    radioClip = infantryClip,
+                    radioSubtitle = "Konvoy kırıldı. Şimdi kanyon piyadesini temizle.",
+                    subtitleSeconds = 5f
+                },
+                new MissionPhase
+                {
+                    objective = "ESKORT HELİKOPTERİ DÜŞÜR",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = heli ? new MonoBehaviour[] { heli } : Array.Empty<MonoBehaviour>(),
+                    radioClip = heliClip,
+                    radioSubtitle = "Son hedef. Eskort helikopteri gökyüzünden düşür.",
+                    subtitleSeconds = 5f
+                }
+            };
+
+            seq.Configure(phases);
+            EditorUtility.SetDirty(seq);
+            EditorUtility.SetDirty(pres);
+
+            GameObject missionGo = seq.gameObject;
+            AlarmReinforcementController reinforcements = missionGo.GetComponent<AlarmReinforcementController>();
+            if (!reinforcements) reinforcements = missionGo.AddComponent<AlarmReinforcementController>();
+            reinforcements.Configure(reinforcementObjects.ToArray(), 2.2f);
+            reinforcements.ConfigureDetails(
+                groupId: "L07_FlankReinforcements",
+                announcement: "Komuta: Konvoy alarmı üzerine kanyon yanlarından takviye piyade ilerliyor!",
+                threatBanner: "TAKVİYE PİYADE YAKLAŞIYOR",
+                clip: infantryClip,
+                maxHp: 80f,
+                damagePerShot: 6.0f,
+                burstCooldown: 1.65f);
+            EditorUtility.SetDirty(reinforcements);
+
+            ConvoyAmbushDirector ambush = missionGo.GetComponent<ConvoyAmbushDirector>();
+            if (!ambush) ambush = missionGo.AddComponent<ConvoyAmbushDirector>();
+            ambush.Configure(
+                convoyVehicles: vehicles,
+                panicMultiplier: 1.70f,
+                panicClip: null,
+                announcement: "Komuta: İlk vuruş! Zırhlı konvoy panikle hızlanıyor ve geri ateş açıyor!",
+                threatBanner: "KONVOY PANİKTE · SİPER AL",
+                reinforcements: reinforcements,
+                returnFire: true,
+                returnDamage: 5.0f,
+                returnInterval: 2.0f);
+            EditorUtility.SetDirty(ambush);
+            EditorUtility.SetDirty(missionGo);
+
+            Debug.Log($"[Level07Rebuild] Summary: convoy={vehicles.Length}, heli={(heli ? 1 : 0)}, soldiers={soldiers.Length}, reinforcements={reinforcementObjects.Count}, sentries={configuredSentries}, playerMaxHp={playerMaxHp:F0}, phases={phases.Length}, navMeshBaked=true");
             EditorSceneManager.MarkSceneDirty(scene);
         }
 
