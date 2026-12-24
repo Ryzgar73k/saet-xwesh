@@ -33,14 +33,27 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(switcher);
             Assert.IsNotNull(camCtrl);
             Assert.AreEqual(MissionState.InProgress, mission.State);
-            Assert.AreEqual(3, mission.TotalTargets);
+            Assert.AreEqual(6, mission.TotalTargets);
+
+            GameObject terrain = GameObject.Find("Terrain_Continuous");
+            Assert.IsNotNull(terrain, "Level 03 must use stylized Terrain_Continuous.");
+            Assert.AreEqual("MobileTacticalFPS/StylizedLowPolyTerrain",
+                terrain.GetComponent<MeshRenderer>().sharedMaterial.shader.name);
+            Assert.AreEqual("MobileTacticalFPS/DesertSkybox", RenderSettings.skybox.shader.name);
+            Assert.IsNotNull(Object.FindAnyObjectByType<MobileTacticalFPS.VFX.SlowCloudDrift>());
 
             AirTarget[] drones = Object.FindObjectsByType<AirTarget>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
-            Assert.AreEqual(3, drones.Length);
+            Assert.AreEqual(6, drones.Length);
 
             Vector3 p0 = drones[0].transform.position;
-            yield return new WaitForSeconds(0.25f);
-            Assert.Greater(Vector3.Distance(p0, drones[0].transform.position), 0.15f, "Drone should move during patrol.");
+            float moveWait = 0f;
+            while (moveWait < 0.75f)
+            {
+                moveWait += Time.deltaTime;
+                yield return null;
+            }
+            float moved = Vector3.Distance(p0, drones[0].transform.position);
+            Assert.Greater(moved, 0.15f, $"Drone {drones[0].name} should move during assault (moved={moved:F3} over {moveWait:F2}s).");
 
             switcher.EquipBySlot(1);
             yield return null;
@@ -78,7 +91,7 @@ namespace MobileTacticalFPS.Tests
                 Assert.Less(firstDefeatedDrone.transform.position.y, firstDroneYAtFatal, "Defeated drone should visibly fall downward rather than disappearing in mid-air.");
             }
 
-            Assert.AreEqual(3, mission.DefeatedTargets);
+            Assert.AreEqual(6, mission.DefeatedTargets);
             Assert.AreEqual(MissionState.Completed, mission.State);
         }
 

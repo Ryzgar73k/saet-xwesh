@@ -1300,13 +1300,23 @@ namespace MobileTacticalFPS.Editor
             Material coverMat = FlatMat(theme, "Cover", theme.CoverColor, 0.12f);
             Material steelMat = FlatMat(theme, "DarkSteel", theme.DarkSteel, 0.38f, 0.62f);
 
-            // Blinking red aviation beacon perched atop tower roof
+            // Blinking red aviation beacon perched cleanly on tower roof (or searchlight mast when present)
             GameObject beacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             UnityEngine.Object.DestroyImmediate(beacon.GetComponent<Collider>());
             beacon.name = "Tower_AviationBeacon_" + key;
             beacon.transform.SetParent(tower.transform, false);
-            beacon.transform.localPosition = new Vector3(0f, 13.78f, -0.05f);
+            beacon.transform.localPosition = new Vector3(0f, addSearchlight ? 13.78f : 12.62f, addSearchlight ? -0.05f : 0f);
             beacon.transform.localScale = Vector3.one * 0.24f;
+            if (!addSearchlight)
+            {
+                GameObject bm = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                UnityEngine.Object.DestroyImmediate(bm.GetComponent<Collider>());
+                bm.name = "Tower_BeaconMast_" + key;
+                bm.transform.SetParent(tower.transform, false);
+                bm.transform.localPosition = new Vector3(0f, 12.30f, 0f);
+                bm.transform.localScale = new Vector3(0.10f, 0.30f, 0.10f);
+                bm.GetComponent<MeshRenderer>().sharedMaterial = steelMat;
+            }
             MeshRenderer beaconMr = beacon.GetComponent<MeshRenderer>();
             beaconMr.sharedMaterial = UnlitMat(theme, "TowerBeacon", new Color(2.4f, 0.18f, 0.12f, 1f));
             beaconMr.shadowCastingMode = ShadowCastingMode.Off;

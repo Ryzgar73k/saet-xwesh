@@ -1,0 +1,326 @@
+#if UNITY_EDITOR
+using System;
+using MobileTacticalFPS.Gameplay;
+using MobileTacticalFPS.Mission;
+using MobileTacticalFPS.Player;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace MobileTacticalFPS.Editor
+{
+    /// <summary>
+    /// Level 03 (Drone Defense) — Option A Stylized Low-Poly High-Noon Desert Outpost.
+    /// Crisp sky contrast makes dark assault drones and red attack telegraphs instantly readable.
+    /// Preserves all 6 assault drones (ChasePlayer), Player outpost plateau and open sky dome.
+    /// </summary>
+    public static class Level03RebuildBuilder
+    {
+        private const string ScenePath = "Assets/_Game/Scenes/Level03_DroneDefense.unity";
+        private const string RootName = "L03_Blockout";
+        private const string MaterialFolder = "Assets/_Game/Materials/Level03";
+
+        public static StylizedTheme CreateTheme() => new StylizedTheme
+        {
+            Prefix = "L03",
+            MaterialFolder = MaterialFolder,
+            // Crisp high-noon sun-bleached desert mesa outpost
+            SandColor = new Color(0.90f, 0.77f, 0.54f),
+            SlopeColor = new Color(0.73f, 0.49f, 0.32f),
+            RockSlopeColor = new Color(0.50f, 0.38f, 0.31f),
+            HighRidgeColor = new Color(0.83f, 0.64f, 0.42f),
+            ShadowTint = new Color(0.24f, 0.24f, 0.34f, 1f),
+            RimColor = new Color(1.0f, 0.94f, 0.78f, 1f),
+            RimStrength = 0.10f,
+
+            SunEuler = new Vector3(44f, 145f, 0f),
+            SunColor = new Color(1.0f, 0.96f, 0.86f),
+            SunIntensity = 1.65f,
+            FogColor = new Color(0.68f, 0.72f, 0.78f),
+            FogStart = 58f,
+            FogEnd = 205f,
+            AmbientSky = new Color(0.50f, 0.66f, 0.88f),
+            AmbientEquator = new Color(0.68f, 0.62f, 0.54f),
+            AmbientGround = new Color(0.36f, 0.30f, 0.24f),
+
+            SkyZenith = new Color(0.14f, 0.42f, 0.78f, 1f),
+            SkyHorizon = new Color(0.82f, 0.82f, 0.78f, 1f),
+            SkyGround = new Color(0.56f, 0.46f, 0.36f, 1f),
+            SkySunColor = new Color(1.0f, 0.97f, 0.84f, 1f),
+            SkyCloudTint = new Color(0.95f, 0.94f, 0.90f, 1f),
+            SkySunSize = 0.0028f,
+            SkySunGlow = 0.72f,
+            SkyExposure = 0.92f,
+
+            CloudTop = new Color(0.99f, 0.98f, 0.95f, 1f),
+            CloudBottom = new Color(0.74f, 0.78f, 0.84f, 1f),
+
+            MountainNear = new Color(0.62f, 0.48f, 0.38f),
+            MountainInner = new Color(0.50f, 0.46f, 0.48f),
+            MountainOuter = new Color(0.42f, 0.46f, 0.56f),
+
+            RockA = new Color(0.60f, 0.47f, 0.34f),
+            RockWarm = new Color(0.70f, 0.54f, 0.37f),
+            RockDark = new Color(0.46f, 0.38f, 0.32f),
+            DesertSage = new Color(0.44f, 0.46f, 0.29f),
+            DryGrass = new Color(0.72f, 0.61f, 0.36f),
+            DeadWood = new Color(0.43f, 0.34f, 0.24f),
+
+            BloomIntensity = 0.26f,
+            BloomThreshold = 1.08f,
+            VignetteIntensity = 0.16f,
+            PostExposure = 0.04f,
+            Contrast = 11f,
+            Saturation = 8f
+        };
+
+        public static float GroundHeight(float x, float z)
+        {
+            float dist = Mathf.Sqrt(x * x + z * z);
+            // Wide flat desert outpost bowl (r <= 24m at y=0) with open sky dome for anti-drone combat
+            float bowlClear = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(24f, 44f, dist));
+            float relief = 1.8f + Mathf.Sin(x * 0.07f) * 0.55f + Mathf.Cos(z * 0.08f) * 0.55f;
+
+            // Surrounding stepped mesa rim framing the outpost
+            float mesas =
+                StylizedLevelKit.RidgeBump(x, z, -52f, 46f, 24f, 20f, 9.2f, 22f) +
+                StylizedLevelKit.RidgeBump(x, z, 0f, 64f, 34f, 20f, 10.6f, 0f) +
+                StylizedLevelKit.RidgeBump(x, z, 52f, 46f, 24f, 20f, 9.0f, -25f) +
+                StylizedLevelKit.RidgeBump(x, z, -60f, -14f, 22f, 24f, 8.6f, 12f) +
+                StylizedLevelKit.RidgeBump(x, z, 60f, -14f, 22f, 24f, 8.4f, -12f) +
+                StylizedLevelKit.RidgeBump(x, z, -28f, -56f, 28f, 20f, 8.2f, -15f) +
+                StylizedLevelKit.RidgeBump(x, z, 30f, -56f, 28f, 20f, 8.0f, 15f);
+
+            float h = (relief + mesas) * bowlClear;
+            float strata = -0.32f * Mathf.Sin(h * 1.45f) * Mathf.Clamp01((h - 2.6f) / 3.2f);
+            float padLock = Mathf.Min(
+                StylizedLevelKit.PadClearFactor(x, z, -22f, -16f, 8f, 14f),
+                StylizedLevelKit.PadClearFactor(x, z, 22f, -16f, 8f, 14f));
+            return Mathf.Max(0f, (h + strata) * Mathf.Lerp(0.15f, 1f, padLock));
+        }
+
+        [MenuItem("MobileTacticalFPS/Level 03/Rebuild Stylized Outpost")]
+        public static void Rebuild()
+        {
+            Scene previous = SceneManager.GetActiveScene();
+            string prevPath = previous.IsValid() ? previous.path : string.Empty;
+            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            try
+            {
+                Build(scene);
+                EditorSceneManager.SaveScene(scene);
+                AssetDatabase.SaveAssets();
+                Debug.Log("[Level03Rebuild] Stylized high-noon desert outpost rebuilt cleanly.");
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(prevPath) && prevPath != ScenePath && System.IO.File.Exists(prevPath))
+                    EditorSceneManager.OpenScene(prevPath, OpenSceneMode.Single);
+            }
+        }
+
+        public static void RebuildHeadless()
+        {
+            try
+            {
+                Rebuild();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static void Build(Scene scene)
+        {
+            StylizedTheme theme = CreateTheme();
+            StylizedLevelKit.RetireLegacyEnvironment(scene, RootName, "ForestSafetyGroundCollider");
+
+            GameObject root = new GameObject(RootName);
+            SceneManager.MoveGameObjectToScene(root, scene);
+
+            Material coverMat = StylizedLevelKit.FlatMat(theme, "Cover", theme.CoverColor, 0.12f);
+            Material trimMat = StylizedLevelKit.FlatMat(theme, "ConcreteTrim", theme.ConcreteTrim, 0.16f);
+            Material steelMat = StylizedLevelKit.FlatMat(theme, "DarkSteel", theme.DarkSteel, 0.38f, 0.62f);
+            Material woodMat = StylizedLevelKit.FlatMat(theme, "WeatheredWood", theme.Wood, 0.08f);
+            Material pathMat = StylizedLevelKit.FlatMat(theme, "Path", theme.PathColor, 0.06f);
+            Material roadMat = StylizedLevelKit.FlatMat(theme, "Road", theme.RoadColor, 0.18f);
+            Material amberMat = StylizedLevelKit.FlatMat(theme, "GateAccent", new Color(0.88f, 0.58f, 0.16f), 0.18f);
+            Material redMat = StylizedLevelKit.FlatMat(theme, "DangerCrimson", new Color(0.74f, 0.18f, 0.14f), 0.16f);
+            Material bulbMat = StylizedLevelKit.UnlitMat(theme, "LanternBulb", new Color(2.4f, 1.8f, 1.0f, 1f));
+
+            // 1. Faceted terrain (84x84x2 = 14,112 tris -> 42,336 verts < 65535)
+            StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -105f, -105f, 84, 84, 2.5f, GroundHeight);
+
+            // 2. Concrete central helipad / outpost floor + amber tactical markings (open overhead!)
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Outpost_ConcretePad", 0f, 0f, 0f, 18f, 14f,
+                (x, z) => 0f, roadMat, 0.05f);
+            StylizedLevelKit.DecorativeBox(root.transform, "PadTrim_N", new Vector3(0f, 0.075f, 6.6f), Quaternion.identity, new Vector3(17.4f, 0.02f, 0.28f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "PadTrim_S", new Vector3(0f, 0.075f, -6.6f), Quaternion.identity, new Vector3(17.4f, 0.02f, 0.28f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "PadTrim_W", new Vector3(-8.6f, 0.075f, 0f), Quaternion.identity, new Vector3(0.28f, 0.02f, 13.4f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "PadTrim_E", new Vector3(8.6f, 0.075f, 0f), Quaternion.identity, new Vector3(0.28f, 0.02f, 13.4f), amberMat);
+
+            // 3. Curved desert service paths radiating cleanly from outpost
+            StylizedLevelKit.BuildChaikinStrip(root.transform, theme, "Path_ToWestCamp", new[] {
+                new Vector3(-9f, 0f, -2f), new Vector3(-16f, 0f, -7f), new Vector3(-22f, 0f, -14f)
+            }, 2.8f, GroundHeight, pathMat);
+            StylizedLevelKit.BuildChaikinStrip(root.transform, theme, "Path_ToEastCamp", new[] {
+                new Vector3(9f, 0f, -2f), new Vector3(16f, 0f, -7f), new Vector3(22f, 0f, -14f)
+            }, 2.8f, GroundHeight, pathMat);
+            StylizedLevelKit.BuildChaikinStrip(root.transform, theme, "Path_ToNorthGate", new[] {
+                new Vector3(0f, 0f, 7f), new Vector3(0f, 0f, 18f), new Vector3(4f, 0f, 30f)
+            }, 3.2f, GroundHeight, pathMat);
+
+            // 4. Four low tactical cover stations framing the player without blocking sky sightlines
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_NW", -11f, 11f, new Vector3(4.2f, 1.35f, 0.9f), 40f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Cover_NW_Crate", StylizedLevelKit.Box003, -9.2f, 9.6f, 25f, GroundHeight, true);
+
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_NE", 11f, 11f, new Vector3(4.2f, 1.35f, 0.9f), -40f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Cover_NE_Barrel", StylizedLevelKit.Barrel005, 9.2f, 9.6f, 15f, GroundHeight, true);
+
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_W", -14.5f, -1f, new Vector3(4.2f, 1.35f, 0.9f), 90f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Cover_W_Box", StylizedLevelKit.Box005, -13.0f, -3.2f, 12f, GroundHeight, true);
+
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_E", 14.5f, -1f, new Vector3(4.2f, 1.35f, 0.9f), -90f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Cover_E_Tires", StylizedLevelKit.Tires001, 13.0f, -3.2f, -20f, GroundHeight, false);
+
+            // Low parapet right at front pad edge
+            StylizedLevelKit.BuildConcreteWall(root.transform, "FrontParapet", 0f, 6.2f, new Vector3(6.8f, 1.12f, 0.72f), 0f, GroundHeight, coverMat, trimMat, steelMat, true);
+
+            // 5. Outpost buildings on grounded concrete foundation pads
+            StylizedLevelKit.BuildPropFoundation(root.transform, "WestCamp_TentPad", -22f, -16f, 35f, 7.2f, 5.4f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "WestCamp_Tent", StylizedLevelKit.Tent002, -22f, -16f, 35f, GroundHeight, true, 1f, -0.04f);
+
+            StylizedLevelKit.BuildPropFoundation(root.transform, "EastCamp_TentPad", 22f, -16f, -35f, 7.2f, 5.4f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "EastCamp_Tent", StylizedLevelKit.Tent010, 22f, -16f, -35f, GroundHeight, true, 1f, -0.04f);
+
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Radio_Pad", -19f, 17f, 145f, 4.6f, 7.6f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Outpost_Radio", StylizedLevelKit.Radiostation001, -19f, 17f, 145f, GroundHeight, true, 1f, -0.04f);
+
+            // Perimeter watchtower with blinking aviation beacon (no aggressive searchlight in daytime)
+            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Outpost_Watchtower", "A",
+                24f, 19f, 225f, GroundHeight,
+                addSearchlight: false, range: 0f, spotAngle: 0f, intensity: 0f,
+                traverseSpeed: 0f, endDwell: 0f, startPhase: 0f, scanXZ: null,
+                addSentry: false, sentryLocalFace: Vector3.forward);
+
+            // Utility line feeding radio station and watchtower
+            Vector2[] poles = { new Vector2(-36f, 22f), new Vector2(-18f, 25f), new Vector2(0f, 26f), new Vector2(20f, 25f), new Vector2(36f, 22f) };
+            StylizedLevelKit.BuildContinuousUtilityLine(root.transform, "PowerPole", poles, GroundHeight,
+                woodMat, steelMat, out Vector3[] leftIns, out Vector3[] rightIns);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_Radio", leftIns[1],
+                new Vector3(-19f, GroundHeight(-19f, 17f) + 3.4f, 17f), 0.9f, steelMat);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_Tower", rightIns[3],
+                new Vector3(24f, GroundHeight(24f, 19f) + 9.6f, 19f), 1.0f, steelMat);
+
+            // Tactical perimeter danger signboards
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_NW", -12f, 20f, 25f, GroundHeight, steelMat, amberMat, redMat);
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_NE", 12f, 20f, -25f, GroundHeight, steelMat, amberMat, redMat);
+
+            // 6. Rocks, dead pines, cacti & desert scrub framing outer mesas (ZERO green trees/shrubs!)
+            var rocks = new (float x, float z, Vector3 s, float yaw, float tilt)[]
+            {
+                (-34f, 28f, new Vector3(3.1f, 1.6f, 2.5f), 20f, 6f),
+                (34f, 28f, new Vector3(3.0f, 1.5f, 2.4f), -50f, -5f),
+                (-38f, -4f, new Vector3(2.8f, 1.4f, 2.2f), 85f, 5f),
+                (38f, -4f, new Vector3(2.9f, 1.5f, 2.3f), -110f, -6f),
+                (0f, 44f, new Vector3(3.6f, 1.8f, 2.9f), 12f, 5f),
+                (-28f, -34f, new Vector3(3.0f, 1.6f, 2.5f), 140f, -4f),
+                (28f, -34f, new Vector3(3.2f, 1.7f, 2.6f), -35f, 6f),
+                (-18f, 38f, new Vector3(2.7f, 1.4f, 2.2f), 55f, -5f),
+                (18f, 38f, new Vector3(2.6f, 1.3f, 2.1f), -70f, 5f),
+                (-44f, 14f, new Vector3(3.4f, 1.7f, 2.7f), 30f, 6f),
+                (44f, 14f, new Vector3(3.3f, 1.6f, 2.6f), -80f, -6f)
+            };
+            for (int i = 0; i < rocks.Length; i++)
+                StylizedLevelKit.PlaceGroundedRock(root.transform, theme, $"MesaRock_{i}",
+                    StylizedLevelKit.GenericRock, rocks[i].x, rocks[i].z, rocks[i].yaw, rocks[i].tilt, rocks[i].s, GroundHeight, true);
+
+            Vector2[] deadPines = {
+                new Vector2(-32f, 8f), new Vector2(32f, 8f), new Vector2(-28f, 26f),
+                new Vector2(28f, 26f), new Vector2(-36f, -22f), new Vector2(36f, -22f),
+                new Vector2(-12f, -32f), new Vector2(12f, -32f), new Vector2(8f, 40f),
+                new Vector2(-10f, 42f)
+            };
+            for (int i = 0; i < deadPines.Length; i++)
+                StylizedLevelKit.PlaceDeadPine(root.transform, theme, $"DeadPine_{i}",
+                    deadPines[i].x, deadPines[i].y, i * 53f, 0.85f + (i % 3) * 0.14f, GroundHeight);
+
+            Vector2[] cacti = {
+                new Vector2(-20f, 6f), new Vector2(20f, 6f), new Vector2(-26f, 16f),
+                new Vector2(26f, 10f), new Vector2(-14f, -22f), new Vector2(14f, -22f),
+                new Vector2(-6f, 30f), new Vector2(12f, 29f)
+            };
+            for (int i = 0; i < cacti.Length; i++)
+            {
+                GameObject c = StylizedLevelKit.PlaceGroundedProp(root.transform, $"DesertCactus_{i}",
+                    i % 2 == 0 ? StylizedLevelKit.Cactus01 : StylizedLevelKit.Cactus02,
+                    cacti[i].x, cacti[i].y, i * 71f, GroundHeight, false, 0.9f + (i % 3) * 0.1f, -0.02f);
+                StylizedLevelKit.ApplyFoliageMaterial(c, theme, "sage");
+            }
+
+            Vector2[] clusters = {
+                new Vector2(-18f, 2f), new Vector2(18f, 2f), new Vector2(-10f, 23f),
+                new Vector2(10f, 23f), new Vector2(-16f, -12f), new Vector2(16f, -12f),
+                new Vector2(0f, -18f), new Vector2(0f, 29f)
+            };
+            for (int i = 0; i < clusters.Length; i++)
+                StylizedLevelKit.PlaceDesertCluster(root.transform, theme, i, clusters[i].x, clusters[i].y, GroundHeight);
+
+            // 7. Subtle perimeter lanterns
+            GameObject lanterns = new GameObject("Camp_Lanterns");
+            lanterns.transform.SetParent(root.transform, false);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_PadW", -8.0f, 5.5f, 2.2f, 10f, 2.4f, new Color(1f, 0.85f, 0.56f), GroundHeight, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_PadE", 8.0f, 5.5f, 2.2f, 10f, 2.4f, new Color(1f, 0.85f, 0.56f), GroundHeight, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_Radio", -14.8f, 14.2f, 2.2f, 10f, 2.6f, new Color(1f, 0.82f, 0.52f), GroundHeight, steelMat, bulbMat);
+
+            // 8. Horizon, 3D clouds, ambience, lighting & perimeter bounds
+            StylizedLevelKit.BuildHorizonMountains(root.transform, theme, Vector2.zero, 130f, 185f, 250f, 0.96f);
+            StylizedLevelKit.BuildStylizedSkyClouds(root.transform, theme, Vector2.zero, 14, 125f, 82f, 0.95f);
+            StylizedLevelKit.BuildAmbience(root.transform, theme, 0.14f);
+            StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
+            StylizedLevelKit.BuildPerimeterBounds(root.transform, -48f, 48f, -48f, 48f, 22f);
+
+            // 9. Verify & neatly elevate all 6 assault drones in open sky
+            AirTarget[] drones = UnityEngine.Object.FindObjectsByType<AirTarget>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            Array.Sort(drones, (a, b) => string.CompareOrdinal(a.name, b.name));
+            Vector3[] skyPos =
+            {
+                new Vector3(-22f, 10.5f, 24f),
+                new Vector3(0f, 12.0f, 30f),
+                new Vector3(22f, 10.5f, 26f),
+                new Vector3(-26f, 14.0f, 38f),
+                new Vector3(26f, 14.0f, 40f),
+                new Vector3(0f, 15.5f, 46f)
+            };
+            for (int i = 0; i < drones.Length; i++)
+            {
+                if (i < skyPos.Length)
+                {
+                    drones[i].transform.position = skyPos[i];
+                    EditorUtility.SetDirty(drones[i].transform);
+                }
+                Debug.Log($"[Level03Rebuild] Drone {i}: {drones[i].name} hp={drones[i].MaxHealth} pos={drones[i].transform.position}");
+            }
+
+            // 10. Snap player cleanly to outpost pad center
+            PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
+            if (player)
+            {
+                CharacterController cc = player.GetComponent<CharacterController>();
+                if (cc) cc.enabled = false;
+                player.transform.SetPositionAndRotation(new Vector3(0f, 0.08f, 0f), Quaternion.identity);
+                if (cc) cc.enabled = true;
+                EditorUtility.SetDirty(player.transform);
+            }
+
+            MissionManager mm = UnityEngine.Object.FindAnyObjectByType<MissionManager>();
+            Debug.Log($"[Level03Rebuild] Summary: drones={drones.Length}, mission={(mm ? mm.name : "none")}");
+            EditorSceneManager.MarkSceneDirty(scene);
+        }
+    }
+}
+#endif
