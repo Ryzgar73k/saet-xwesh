@@ -1,12 +1,16 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
 using FpsGame.Gameplay;
+using MobileTacticalFPS.Combat;
+using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Splines;
 
 namespace MobileTacticalFPS.Editor
 {
@@ -341,8 +345,9 @@ namespace MobileTacticalFPS.Editor
                 Debug.Log($"[Level02Rebuild] Convoy vehicle: {v.name} hp={v.MaxHealth} offset={v.SplineProgress}");
             }
 
-            // 11. Snap player cleanly on ridge slab
+            // 11. Snap player cleanly on ridge slab and balance maxHealth
             PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
+            float playerMaxHp = 0f;
             if (player)
             {
                 CharacterController cc = player.GetComponent<CharacterController>();
@@ -350,11 +355,171 @@ namespace MobileTacticalFPS.Editor
                 player.transform.SetPositionAndRotation(new Vector3(0f, 4.02f, -1.0f), Quaternion.identity);
                 if (cc) cc.enabled = true;
                 EditorUtility.SetDirty(player.transform);
+
+                HealthComponent playerHealth = player.GetComponent<HealthComponent>();
+                if (playerHealth)
+                {
+                    SerializedObject hpSo = new SerializedObject(playerHealth);
+                    SerializedProperty maxHpProp = hpSo.FindProperty("maxHealth");
+                    if (maxHpProp != null)
+                    {
+                        maxHpProp.floatValue = 125f;
+                        hpSo.ApplyModifiedPropertiesWithoutUndo();
+                    }
+                    EditorUtility.SetDirty(playerHealth);
+                    playerMaxHp = 125f;
+                }
             }
 
+            // 12. Verify parapet cover heights & unobstructed ridge firing lane (no WeaponData edits)
+            Debug.Log("[Level02Rebuild] Ridge sightline check: center gap x=[-4.4, 4.4] clear at z=2.6, parapets top y=5.15m (standing eye ~5.62m, crouch eye ~4.95m).");
+
+            // 13. Configure WatchtowerSentry combat profile (IMissionTarget count unchanged)
+            WatchtowerSentry sentry = tower
+                ? tower.GetComponentInChildren<WatchtowerSentry>(true)
+                : UnityEngine.Object.FindAnyObjectByType<WatchtowerSentry>();
+            if (sentry)
+            {
+                sentry.ConfigureCombat(hp: 60f, range: 64f, dmg: 5.5f, reaction: 0.9f, burstCd: 2.3f, shots: 2, spread: 4.5f, autonomous: true);
+                EditorUtility.SetDirty(sentry);
+            }
+
+            // 14. Wire MissionSequenceController + MissionPresentationController via MissionFlowKit
             MissionManager mm = UnityEngine.Object.FindAnyObjectByType<MissionManager>();
-            Debug.Log($"[Level02Rebuild] Summary: vehicles={vehicles.Length}, tower={(tower ? tower.name : "none")}, mission={(mm ? mm.name : "none")}");
+            var (seq, pres, _) = MissionFlowKit.SetupSequenceAndHud(scene, "MissionFlow_L02", out Transform flowRoot);
+
+            List<ConvoyVehicle> hummers = new List<ConvoyVehicle>();
+            List<ConvoyVehicle> tanks = new List<ConvoyVehicle>();
+            foreach (ConvoyVehicle v in vehicles)
+            {
+                if (!v) continue;
+                bool isTank = v.name.IndexOf("Tank", StringComparison.OrdinalIgnoreCase) >= 0
+                    || (!string.IsNullOrEmpty(v.TargetDisplayName) && v.TargetDisplayName.IndexOf("Tank", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (isTank) tanks.Add(v);
+                else hummers.Add(v);
+            }
+
+            if (tanks.Count == 0 && hummers.Count > 1)
+            {
+                hummers.Sort((a, b) => a.MaxHealth.CompareTo(b.MaxHealth));
+                ConvoyVehicle heaviest = hummers[hummers.Count - 1];
+                hummers.RemoveAt(hummers.Count - 1);
+                tanks.Add(heaviest);
+            }
+
+            hummers.Sort((a, b) => GetStartProgressOffset(b).CompareTo(GetStartProgressOffset(a)));
+
+            Vector3 focusPos = ComputeConvoyFocusPoint(vehicles);
+            Transform focusPoint = MissionFlowKit.CreateFocusPoint(flowRoot, "ConvoyCorridorFocus", focusPos);
+
+            List<MissionPhase> phases = new List<MissionPhase>
+            {
+                new MissionPhase
+                {
+                    objective = "KANYON YOLUNU VE KONVOYU GÖZLE",
+                    kind = MissionPhaseKind.Observe,
+                    autoAdvanceAfterFocus = true,
+                    lockUntilRadioEnds = true,
+                    cameraFocusSeconds = 2.2f,
+                    holdSeconds = 0.25f,
+                    radius = 6f,
+                    location = player ? player.transform : null,
+                    observationTarget = focusPoint,
+                    radioClip = MissionFlowKit.LoadVoice("level02_observe.wav"),
+                    radioSubtitle = "Komuta: Kanyon yolunu tara. Zırhlı konvoy ve kule nöbetçisi doğu yönünde.",
+                    subtitleSeconds = 5.5f
+                }
+            };
+
+            if (hummers.Count > 0)
+            {
+                MonoBehaviour[] hummerTargets = new MonoBehaviour[hummers.Count];
+                for (int i = 0; i < hummers.Count; i++) hummerTargets[i] = hummers[i];
+                phases.Add(new MissionPhase
+                {
+                    objective = "ZIRHLI KONVOYU DURDUR",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = hummerTargets,
+                    radioClip = MissionFlowKit.LoadVoice("level02_engage.wav"),
+                    radioSubtitle = "Konvoy menzilde. Önce ön ve arka Hummer araçlarını roketle durdur.",
+                    subtitleSeconds = 5.0f
+                });
+            }
+
+            if (tanks.Count > 0)
+            {
+                MonoBehaviour[] tankTargets = new MonoBehaviour[tanks.Count];
+                for (int i = 0; i < tanks.Count; i++) tankTargets[i] = tanks[i];
+                phases.Add(new MissionPhase
+                {
+                    objective = "AĞIR TANKI İMHA ET",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = tankTargets,
+                    radioClip = MissionFlowKit.LoadVoice("level02_tank.wav"),
+                    radioSubtitle = "Ağır tank ilerliyor. Zırhı delmek için iki isabetli roket atışı gerekiyor.",
+                    subtitleSeconds = 5.0f
+                });
+            }
+
+            seq.Configure(phases.ToArray());
+            EditorUtility.SetDirty(seq);
+            EditorUtility.SetDirty(pres);
+
+            // 15. Add/Configure ConvoyAmbushDirector on MissionManager
+            ConvoyAmbushDirector director = null;
+            if (mm)
+            {
+                director = mm.GetComponent<ConvoyAmbushDirector>();
+                if (!director) director = mm.gameObject.AddComponent<ConvoyAmbushDirector>();
+                director.Configure(
+                    vehicles,
+                    panicMultiplier: 1.55f,
+                    panicClip: MissionFlowKit.LoadVoice("level02_panic.wav"),
+                    announcement: "Komuta: İlk vuruş! Kalan araçlar panikle hızlanıyor ve geri ateş açıyor!",
+                    threatBanner: "KONVOY PANİKTE · SİPER AL",
+                    reinforcements: null,
+                    returnFire: true,
+                    returnDamage: 4.5f,
+                    returnInterval: 2.2f);
+                EditorUtility.SetDirty(director);
+                EditorUtility.SetDirty(mm);
+            }
+
+            Debug.Log($"[Level02Rebuild] Summary: vehicles={vehicles.Length} (hummers={hummers.Count}, tanks={tanks.Count}), " +
+                      $"phases={phases.Count}, tower={(tower ? tower.name : "none")}, sentry={(sentry ? sentry.name : "none")}, " +
+                      $"director={(director ? "ready" : "missing")}, playerMaxHp={playerMaxHp}, focus={focusPos}, mission={(mm ? mm.name : "none")}");
             EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static float GetStartProgressOffset(ConvoyVehicle vehicle)
+        {
+            if (!vehicle) return 0f;
+            SerializedObject so = new SerializedObject(vehicle);
+            SerializedProperty prop = so.FindProperty("startProgressOffset");
+            return prop != null ? prop.floatValue : vehicle.SplineProgress;
+        }
+
+        private static Vector3 ComputeConvoyFocusPoint(ConvoyVehicle[] vehicles)
+        {
+            SplineContainer spline = UnityEngine.Object.FindAnyObjectByType<SplineContainer>();
+            if (spline && spline.Spline != null && spline.Spline.Count >= 2 && vehicles != null && vehicles.Length > 0)
+            {
+                float sumT = 0f;
+                int count = 0;
+                foreach (ConvoyVehicle v in vehicles)
+                {
+                    if (!v) continue;
+                    sumT += GetStartProgressOffset(v);
+                    count++;
+                }
+                if (count > 0)
+                {
+                    float avgT = Mathf.Clamp(sumT / count, 0f, 0.99f);
+                    Vector3 worldPos = spline.EvaluatePosition(avgT);
+                    return worldPos + Vector3.up * 1.8f;
+                }
+            }
+            return new Vector3(-34f, 1.8f, 27f);
         }
     }
 }

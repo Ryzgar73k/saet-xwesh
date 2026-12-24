@@ -1559,6 +1559,16 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(h1);
             Assert.IsNotNull(tank);
 
+            // Wait for opening Observe/radio briefing to auto-advance before firing.
+            MissionSequenceController l2Seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            float obsWait = 0f;
+            while (l2Seq && l2Seq.IsObserveOrBriefingActive && obsWait < 12f)
+            {
+                obsWait += Time.deltaTime;
+                yield return null;
+            }
+            yield return null;
+
             // Position player with clean line of sight on ridge front
             CharacterController cc = camCtrl.GetComponent<CharacterController>();
             cc.enabled = false;

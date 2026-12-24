@@ -223,6 +223,11 @@ namespace MobileTacticalFPS.Weapons
             if (_playerWeaponController)
                 _playerWeaponController.SetExternalLock(true);
 
+            var seq = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionSequenceController>();
+            var pres = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionPresentationController>();
+            if ((seq && seq.IsObserveOrBriefingActive) || (pres && (pres.IsCameraFocusActive || pres.IsBriefingHeld)))
+                SetExternalFireLock(true);
+
             if (_combinedInput)
                 _combinedInput.SetEmplacementControlsHudState(true);
 
