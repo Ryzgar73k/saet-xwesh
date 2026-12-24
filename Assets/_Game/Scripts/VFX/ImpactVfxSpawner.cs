@@ -27,9 +27,8 @@ namespace MobileTacticalFPS.VFX
         private static int s_scorchIndex;
         private static Material s_particleMat;
         private static Material s_scorchMat;
-        private static Texture2D s_scorchTex;
         private static Texture2D s_shockwaveTex;
-        private static Mesh s_quadMesh;
+        private static Mesh s_craterMesh;
         private static Mesh s_ringMesh;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -42,12 +41,9 @@ namespace MobileTacticalFPS.VFX
             s_root = null;
             if (s_particleMat) { Object.Destroy(s_particleMat); s_particleMat = null; }
             if (s_scorchMat) { Object.Destroy(s_scorchMat); s_scorchMat = null; }
-            if (s_scorchTex) { Object.Destroy(s_scorchTex); s_scorchTex = null; }
             if (s_shockwaveTex) { Object.Destroy(s_shockwaveTex); s_shockwaveTex = null; }
-            if (s_rubbleMat) { Object.Destroy(s_rubbleMat); s_rubbleMat = null; }
-            s_quadMesh = null;
+            s_craterMesh = null;
             s_ringMesh = null;
-            s_cubeMesh = null;
         }
 
         private static void EnsureRoot()
@@ -134,21 +130,21 @@ namespace MobileTacticalFPS.VFX
             EnsureRoot();
             TrySampleGround(position, out Vector3 groundPos, out Vector3 groundNormal);
 
-            GameObject decal = GetOrCreateScorchQuad();
-            if (!decal) return null;
+            GameObject crater = GetOrCreateScorchCrater();
+            if (!crater) return null;
 
-            float diameter = Mathf.Max(0.8f, radius * 2f);
-            // Flush just above the +0.045m road ribbon so craters sit ON the ground (never floating on roofs).
-            decal.transform.position = groundPos + groundNormal * 0.068f;
-            // Align quad (+Z normal in Unity primitive) with -groundNormal so front face points up.
-            decal.transform.rotation = Quaternion.LookRotation(-groundNormal, Vector3.forward);
-            decal.transform.localScale = new Vector3(diameter, diameter, 1f);
-            decal.SetActive(true);
+            float scaleR = Mathf.Max(0.8f, radius * 0.72f);
+            // Flush onto road/terrain with clean low-poly 3D crater dish covering Road_CenterDash (y=0.088m).
+            crater.transform.position = groundPos + groundNormal * 0.085f;
+            crater.transform.rotation = Quaternion.FromToRotation(Vector3.up, groundNormal)
+                * Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+            crater.transform.localScale = new Vector3(scaleR, 1f, scaleR);
+            crater.SetActive(true);
 
             // Emit quick dark dust/spark burst upward from crater pit + rising stylized smoke plume
             SpawnImpact(groundPos + groundNormal * 0.12f, groundNormal, ImpactSurface.Dirt);
             SpawnBlastSmoke(groundPos, groundNormal);
-            return decal;
+            return crater;
         }
 
         private static void SpawnBlastSmoke(Vector3 groundPos, Vector3 groundNormal)
@@ -411,33 +407,29 @@ namespace MobileTacticalFPS.VFX
             return s_impactPool[idx];
         }
 
-        private static GameObject GetOrCreateScorchQuad()
+        private static GameObject GetOrCreateScorchCrater()
         {
             if (s_scorchPool.Count < MaxScorchPool)
             {
-                if (!s_quadMesh)
-                {
-                    GameObject tmp = GameObject.CreatePrimitive(PrimitiveType.Quad);
-                    s_quadMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
-                    Object.DestroyImmediate(tmp);
-                }
-                GameObject quad = new GameObject($"BlastScorch_{s_scorchPool.Count:00}", typeof(MeshFilter), typeof(MeshRenderer));
-                quad.GetComponent<MeshFilter>().sharedMesh = s_quadMesh;
-                quad.transform.SetParent(s_root, false);
-                MeshRenderer mr = quad.GetComponent<MeshRenderer>();
+                if (!s_craterMesh)
+                    s_craterMesh = BuildStylizedCraterMesh();
+
+                GameObject crater = new GameObject($"BlastScorch_{s_scorchPool.Count:00}", typeof(MeshFilter), typeof(MeshRenderer));
+                crater.GetComponent<MeshFilter>().sharedMesh = s_craterMesh;
+                crater.transform.SetParent(s_root, false);
+                MeshRenderer mr = crater.GetComponent<MeshRenderer>();
                 mr.sharedMaterial = GetScorchMaterial();
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 mr.receiveShadows = true;
-                AttachCraterRubble(quad.transform);
-                s_scorchPool.Add(quad);
-                return quad;
+                s_scorchPool.Add(crater);
+                return crater;
             }
 
             int idx = s_scorchIndex++ % s_scorchPool.Count;
             if (!s_scorchPool[idx])
             {
                 s_scorchPool.Clear();
-                return GetOrCreateScorchQuad();
+                return GetOrCreateScorchCrater();
             }
             return s_scorchPool[idx];
         }
@@ -452,91 +444,80 @@ namespace MobileTacticalFPS.VFX
             return s_particleMat;
         }
 
-        private static Mesh s_cubeMesh;
-        private static Material s_rubbleMat;
-
-        private static void AttachCraterRubble(Transform crater)
+        private static Mesh BuildStylizedCraterMesh()
         {
-            if (!s_cubeMesh)
+            // Clean 14-sided flat-shaded low-poly 3D crater dish (zero cube rubble, zero muddy bitmap!).
+            const int sides = 14;
+            float[] radii = { 0.0f, 0.36f, 0.68f, 1.0f };
+            float[] heights = { 0.022f, 0.026f, 0.105f, -0.025f };
+            Color colCore = new Color(0.08f, 0.07f, 0.07f, 1f);
+            Color colMid = new Color(0.17f, 0.14f, 0.13f, 1f);
+            Color colRim = new Color(0.29f, 0.25f, 0.21f, 1f);
+            Color colOuter = new Color(0.24f, 0.21f, 0.18f, 1f);
+            Color[] ringColors = { colCore, colMid, colRim, colOuter };
+
+            Vector3 RingPoint(int ring, int seg)
             {
-                GameObject tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                s_cubeMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
-                Object.DestroyImmediate(tmp);
+                if (ring == 0) return new Vector3(0f, heights[0], 0f);
+                float a = (seg % sides) / (float)sides * Mathf.PI * 2f;
+                // Deterministic subtle asymmetry so crater feels organically blasted.
+                float jag = 1f + 0.11f * Mathf.Sin(a * 3f + ring * 1.4f) + 0.06f * Mathf.Cos(a * 5f - ring * 0.9f);
+                float r = radii[ring] * (ring == 3 ? jag * 1.05f : jag);
+                float y = heights[ring] + (ring == 2 ? 0.028f * Mathf.Sin(a * 4f + 0.7f) : 0f);
+                return new Vector3(Mathf.Cos(a) * r, y, Mathf.Sin(a) * r);
             }
-            if (!s_rubbleMat)
+
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var cols = new List<Color>();
+            var tris = new List<int>();
+
+            void AddFlatTri(Vector3 a, Vector3 b, Vector3 c, Color color)
             {
-                Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
-                s_rubbleMat = new Material(sh) { name = "Proc_CraterRubble" };
-                if (s_rubbleMat.HasProperty("_BaseColor")) s_rubbleMat.SetColor("_BaseColor", new Color(0.11f, 0.10f, 0.09f, 1f));
-                if (s_rubbleMat.HasProperty("_Smoothness")) s_rubbleMat.SetFloat("_Smoothness", 0.08f);
+                Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+                if (n.y < 0f) n = -n;
+                int start = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                norms.Add(n); norms.Add(n); norms.Add(n);
+                cols.Add(color); cols.Add(color); cols.Add(color);
+                tris.Add(start); tris.Add(start + 1); tris.Add(start + 2);
             }
-            for (int i = 0; i < 5; i++)
+
+            Vector3 center = RingPoint(0, 0);
+            for (int i = 0; i < sides; i++)
             {
-                float a = (i / 5f) * Mathf.PI * 2f + 0.35f;
-                float r = 0.24f + (i % 2) * 0.05f;
-                GameObject chunk = new GameObject($"CraterRubble_{i}", typeof(MeshFilter), typeof(MeshRenderer));
-                chunk.transform.SetParent(crater, false);
-                chunk.GetComponent<MeshFilter>().sharedMesh = s_cubeMesh;
-                MeshRenderer rmr = chunk.GetComponent<MeshRenderer>();
-                rmr.sharedMaterial = s_rubbleMat;
-                rmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                // Quad is rotated with +Z facing DOWN, so -Z lifts chunks UP off asphalt
-                chunk.transform.localPosition = new Vector3(Mathf.Cos(a) * r, Mathf.Sin(a) * r, -0.012f);
-                chunk.transform.localRotation = Quaternion.Euler(i * 17f, i * 29f, i * 67f);
-                float sx = 0.032f + (i % 3) * 0.012f;
-                float sy = 0.026f + ((i + 1) % 2) * 0.014f;
-                chunk.transform.localScale = new Vector3(sx, sy, 0.048f);
+                // Inner core fan (upward facing left-handed winding)
+                AddFlatTri(center, RingPoint(1, i + 1), RingPoint(1, i), colCore);
+                // Mid bowl
+                Color mCol = Color.Lerp(colMid, colCore, (i % 2) * 0.18f);
+                AddFlatTri(RingPoint(1, i), RingPoint(1, i + 1), RingPoint(2, i + 1), mCol);
+                AddFlatTri(RingPoint(1, i), RingPoint(2, i + 1), RingPoint(2, i), colMid);
+                // Raised fractured asphalt rim tapering flush into road
+                Color rCol = Color.Lerp(colRim, colOuter, (i % 2) * 0.22f);
+                AddFlatTri(RingPoint(2, i), RingPoint(2, i + 1), RingPoint(3, i + 1), rCol);
+                AddFlatTri(RingPoint(2, i), RingPoint(3, i + 1), RingPoint(3, i), ringColors[3]);
             }
+
+            Mesh mesh = new Mesh { name = "Proc_StylizedCrater" };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetColors(cols);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         private static Material GetScorchMaterial()
         {
             if (s_scorchMat) return s_scorchMat;
-            const int size = 128;
-            s_scorchTex = new Texture2D(size, size, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-            Color32[] pixels = new Color32[size * size];
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float nx = (x / (float)(size - 1)) * 2f - 1f;
-                    float ny = (y / (float)(size - 1)) * 2f - 1f;
-                    float r = Mathf.Sqrt(nx * nx + ny * ny);
-                    float ang = Mathf.Atan2(ny, nx);
-                    float ray = 0.80f + 0.08f * Mathf.Sin(ang * 7f) + 0.05f * Mathf.Cos(ang * 13f + 0.8f) + 0.04f * Mathf.Sin(ang * 19f - 0.5f);
-                    float normR = r / Mathf.Max(0.2f, ray);
-                    float sootAlpha = Mathf.Clamp01(1f - normR);
-                    sootAlpha = Mathf.Pow(sootAlpha, 1.18f);
-
-                    float pitMask = Mathf.Clamp01(1f - r / 0.30f);
-                    float rimMask = Mathf.Exp(-Mathf.Pow((r - 0.40f) / 0.14f, 2f));
-                    float coreEmber = Mathf.Clamp01(1f - r / 0.18f) * Mathf.Clamp01(Mathf.Sin(ang * 9f + r * 28f));
-
-                    // Authentic dark recessed charred asphalt crater (NO glowing orange neon ring)
-                    float cr = Mathf.Lerp(32f, 11f, pitMask);
-                    float cg = Mathf.Lerp(26f, 10f, pitMask);
-                    float cb = Mathf.Lerp(22f, 9f, pitMask);
-                    cr = Mathf.Lerp(cr, 48f, rimMask * 0.45f);
-                    cg = Mathf.Lerp(cg, 42f, rimMask * 0.45f);
-                    cb = Mathf.Lerp(cb, 37f, rimMask * 0.45f);
-                    // Subtle muted dark-ember flecks deep inside the pit
-                    cr = Mathf.Lerp(cr, 115f, coreEmber * 0.38f);
-                    cg = Mathf.Lerp(cg, 38f, coreEmber * 0.38f);
-                    cb = Mathf.Lerp(cb, 14f, coreEmber * 0.38f);
-
-                    float alpha = Mathf.Max(pitMask * 0.96f, sootAlpha * 0.92f);
-                    pixels[y * size + x] = new Color32(
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(cr), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(cg), 0, 255),
-                        (byte)Mathf.Clamp(Mathf.RoundToInt(cb), 0, 255),
-                        (byte)Mathf.RoundToInt(Mathf.Clamp01(alpha) * 255f));
-                }
-            }
-            s_scorchTex.SetPixels32(pixels);
-            s_scorchTex.Apply();
-
-            Shader shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            s_scorchMat = new Material(shader) { name = "Proc_BlastScorch", mainTexture = s_scorchTex };
+            Shader shader = Shader.Find("MobileTacticalFPS/StylizedLowPolyTerrain")
+                ?? Shader.Find("Universal Render Pipeline/Lit")
+                ?? Shader.Find("Universal Render Pipeline/Unlit");
+            s_scorchMat = new Material(shader) { name = "Proc_BlastScorch" };
+            if (s_scorchMat.HasProperty("_BaseColor")) s_scorchMat.SetColor("_BaseColor", Color.white);
+            if (s_scorchMat.HasProperty("_Smoothness")) s_scorchMat.SetFloat("_Smoothness", 0.06f);
+            if (s_scorchMat.HasProperty("_ShadowTint")) s_scorchMat.SetColor("_ShadowTint", new Color(0.24f, 0.18f, 0.20f, 1f));
+            if (s_scorchMat.HasProperty("_RimStrength")) s_scorchMat.SetFloat("_RimStrength", 0.05f);
             return s_scorchMat;
         }
     }
