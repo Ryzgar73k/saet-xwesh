@@ -1546,8 +1546,12 @@ namespace MobileTacticalFPS.Tests
 
             Assert.IsNotNull(mission);
             Assert.AreEqual("rpg7", switcher.CurrentWeapon.WeaponId);
+            int startReserve = switcher.CurrentWeapon.Data.startingReserveAmmo;
+            float projSpeed = switcher.CurrentWeapon.Data.projectileSpeed;
+            float projDrop = switcher.CurrentWeapon.Data.projectileGravityDrop;
             Assert.AreEqual(1, weaponCtrl.CurrentAmmo);
-            Assert.AreEqual(5, weaponCtrl.CurrentReserveAmmo);
+            Assert.AreEqual(startReserve, weaponCtrl.CurrentReserveAmmo);
+            Assert.GreaterOrEqual(startReserve, 5);
             Assert.IsTrue(weaponCtrl.HasLimitedAntiArmorWeapon());
 
             ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
@@ -1558,12 +1562,12 @@ namespace MobileTacticalFPS.Tests
             // Position player with clean line of sight on ridge front
             CharacterController cc = camCtrl.GetComponent<CharacterController>();
             cc.enabled = false;
-            camCtrl.transform.position = new Vector3(0f, 4.0f, 2.8f);
+            camCtrl.transform.position = new Vector3(0f, 4.02f, 2.8f);
             cc.enabled = true;
             yield return new WaitForSeconds(0.15f);
 
             // 1. Fire RPG #1 at Hummer_01 (1 hit knockout)
-            AimWithLead(camCtrl, h1.transform.position + Vector3.up * 0.8f, h1.transform.forward * 5.0f, 60f, 1.0f);
+            AimWithLead(camCtrl, h1.transform.position + Vector3.up * 0.8f, h1.transform.forward * h1.CurrentCruiseSpeed, projSpeed, projDrop);
             yield return null;
             Assert.IsTrue(weaponCtrl.TryFirePublic(), "RPG-7 should fire rocket #1.");
             Assert.GreaterOrEqual(RocketProjectile.ActiveCount, 1);
@@ -1579,11 +1583,11 @@ namespace MobileTacticalFPS.Tests
             // Wait for auto-reload (1.9s)
             yield return new WaitForSeconds(2.1f);
             Assert.AreEqual(1, weaponCtrl.CurrentAmmo);
-            Assert.AreEqual(4, weaponCtrl.CurrentReserveAmmo);
+            Assert.AreEqual(startReserve - 1, weaponCtrl.CurrentReserveAmmo);
 
             // 2. Fire RPG #2 at Tank_01 (must survive 1st hit)
             float tankHpBefore = tank.CurrentHealth;
-            AimWithLead(camCtrl, tank.transform.position + Vector3.up * 1.0f, tank.transform.forward * 4.4f, 60f, 1.0f);
+            AimWithLead(camCtrl, tank.transform.position + Vector3.up * 1.0f, tank.transform.forward * tank.CurrentCruiseSpeed, projSpeed, projDrop);
             yield return null;
             Assert.IsTrue(weaponCtrl.TryFirePublic(), "RPG-7 should fire rocket #2 at Tank.");
 
@@ -1598,7 +1602,7 @@ namespace MobileTacticalFPS.Tests
 
             // Wait for reload and fire RPG #3 at Tank_01 (2nd hit knocks out)
             yield return new WaitForSeconds(2.1f);
-            AimWithLead(camCtrl, tank.transform.position + Vector3.up * 1.0f, tank.transform.forward * 4.4f, 60f, 1.0f);
+            AimWithLead(camCtrl, tank.transform.position + Vector3.up * 1.0f, tank.transform.forward * tank.CurrentCruiseSpeed, projSpeed, projDrop);
             yield return null;
             Assert.IsTrue(weaponCtrl.TryFirePublic(), "RPG-7 should fire rocket #3 at Tank.");
 
@@ -1609,6 +1613,39 @@ namespace MobileTacticalFPS.Tests
                 yield return null;
             }
             Assert.IsTrue(tank.IsHitByBlast, "Tank should be knocked out on 2nd RPG hit.");
+        }
+
+        [UnityTest]
+        public IEnumerator Level02_StylizedEnvironmentAndRpgCrater_VerifyCleanly()
+        {
+            AsyncOperation load = SceneManager.LoadSceneAsync("Level02_RpgConvoy", LoadSceneMode.Single);
+            Assert.IsNotNull(load);
+            while (!load.isDone) yield return null;
+            yield return null;
+
+            GameObject terrain = GameObject.Find("Terrain_Continuous");
+            Assert.IsNotNull(terrain, "Level 02 must use stylized Terrain_Continuous.");
+            Assert.AreEqual("MobileTacticalFPS/StylizedLowPolyTerrain",
+                terrain.GetComponent<MeshRenderer>().sharedMaterial.shader.name);
+            Assert.IsNotNull(RenderSettings.skybox);
+            Assert.AreEqual("MobileTacticalFPS/DesertSkybox", RenderSettings.skybox.shader.name);
+            Assert.IsNotNull(Object.FindAnyObjectByType<MobileTacticalFPS.VFX.SlowCloudDrift>());
+            Assert.IsNotNull(GameObject.Find("OverlookRidge_Slab"));
+            Assert.IsNotNull(GameObject.Find("Valley_Watchtower"));
+
+            foreach (Renderer r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (!r) continue;
+                foreach (Material m in r.sharedMaterials)
+                    Assert.IsTrue(m && m.shader && m.shader.name != "Hidden/InternalErrorShader",
+                        $"Broken shader on {r.name}");
+            }
+
+            // Detonating a rocket near road must spawn a clean 3D low-poly crater (BlastScorch_*).
+            GameObject scorch = MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastScorch(new Vector3(0f, 0.2f, 28f), 4f);
+            Assert.IsNotNull(scorch);
+            Assert.IsTrue(scorch.activeSelf);
+            Assert.Less(scorch.transform.position.y, 0.35f, "Level 02 blast crater must sit flush on valley road.");
         }
 
         [UnityTest]

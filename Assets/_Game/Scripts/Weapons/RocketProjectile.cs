@@ -162,6 +162,11 @@ namespace MobileTacticalFPS.Weapons
             {
                 if (!renderer || !renderer.enabled)
                     continue;
+                if (renderer is ParticleSystemRenderer || renderer is TrailRenderer || renderer is LineRenderer)
+                    continue;
+                string rName = renderer.name;
+                if (rName.StartsWith("Headlight_") || rName.StartsWith("Taillight_"))
+                    continue;
 
                 if (!found)
                 {

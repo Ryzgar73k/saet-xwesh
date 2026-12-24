@@ -891,8 +891,8 @@ namespace MobileTacticalFPS.Editor
                 Vector3 dir = pts[Mathf.Min(i + 1, pts.Count - 1)] - pts[Mathf.Max(i - 1, 0)];
                 Vector3 side = new Vector3(-dir.z, 0f, dir.x).normalized * width * 0.5f;
                 Vector3 pL = pts[i] - side, pR = pts[i] + side;
-                v[i * 2] = new Vector3(pL.x, heightFn(pL.x, pL.z) + 0.06f, pL.z);
-                v[i * 2 + 1] = new Vector3(pR.x, heightFn(pR.x, pR.z) + 0.06f, pR.z);
+                v[i * 2] = new Vector3(pL.x, heightFn(pL.x, pL.z) + 0.14f, pL.z);
+                v[i * 2 + 1] = new Vector3(pR.x, heightFn(pR.x, pR.z) + 0.14f, pR.z);
                 uvs[i * 2] = new Vector2(0f, d * 0.16f);
                 uvs[i * 2 + 1] = new Vector2(1f, d * 0.16f);
                 if (i == pts.Count - 1) continue;
@@ -968,7 +968,7 @@ namespace MobileTacticalFPS.Editor
                 float len = dir.magnitude;
                 if (len < 0.01f) continue;
                 GameObject seg = DecorativeBox(parent, $"{name}_{s}", mid, Quaternion.LookRotation(dir),
-                    new Vector3(0.045f, 0.045f, len + 0.03f), mat);
+                    new Vector3(0.068f, 0.068f, len + 0.05f), mat);
                 seg.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
             }
         }
