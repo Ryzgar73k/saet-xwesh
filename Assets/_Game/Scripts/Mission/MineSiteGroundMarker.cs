@@ -55,11 +55,34 @@ namespace MobileTacticalFPS.Mission
             bool filled = _mines.IsSiteFilled(site, siteRadius);
             int state = spent ? 3 : filled ? 2 :
                 _mines.PlantedMineCount + 1 == siteNumber ? 1 : 0;
+
+            if (state == 3)
+            {
+                if (_renderer.enabled) _renderer.enabled = false;
+                _lastState = state;
+                return;
+            }
+            if (!_renderer.enabled) _renderer.enabled = true;
+
+            if (state == 1)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 4.2f);
+                float alpha = Mathf.Lerp(0.72f, 0.98f, pulse);
+                float hdr = Mathf.Lerp(0.92f, 1.35f, pulse);
+                Color activeColor = new Color(1f * hdr, 0.72f * hdr, 0.15f * hdr, alpha);
+                _renderer.GetPropertyBlock(_properties);
+                _properties.SetColor("_BaseColor", activeColor);
+                _properties.SetColor("_Color", activeColor);
+                _renderer.SetPropertyBlock(_properties);
+                _lastState = state;
+                return;
+            }
+
             if (state == _lastState) return;
             _lastState = state;
-            Color color = state == 3 ? new Color(0.22f, 0.25f, 0.26f) :
-                state == 2 ? new Color(0.22f, 0.82f, 0.48f) :
-                state == 1 ? new Color(1f, 0.75f, 0.14f) : new Color(0.42f, 0.45f, 0.48f);
+            Color color = state == 2
+                ? new Color(0.22f, 0.95f, 0.52f, 0.88f)
+                : new Color(0.50f, 0.56f, 0.62f, 0.52f);
             _renderer.GetPropertyBlock(_properties);
             _properties.SetColor("_BaseColor", color);
             _properties.SetColor("_Color", color);

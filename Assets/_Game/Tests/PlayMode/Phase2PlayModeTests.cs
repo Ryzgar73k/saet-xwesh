@@ -1789,6 +1789,32 @@ namespace MobileTacticalFPS.Tests
             Assert.IsFalse(encounter.IsAlarmed, "Silent stealth takedown must not raise the shared alarm.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_Vfx_BlastShockwaveAndMineRingMarkerWorkCleanly()
+        {
+            yield return LoadLevel01();
+            yield return null;
+
+            GameObject marker1 = GameObject.Find("MineSite_GroundMarker_1");
+            Assert.IsNotNull(marker1, "MineSite_GroundMarker_1 must exist.");
+            Assert.IsNotNull(marker1.GetComponent<MineSiteGroundMarker>(), "Marker must have MineSiteGroundMarker.");
+            Assert.IsNull(marker1.GetComponent<Collider>(), "MineSite_GroundMarker_1 must be collider-free.");
+
+            GameObject shockwave = MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastShockwave(new Vector3(20f, 0.2f, 18f), 10f);
+            Assert.IsNotNull(shockwave, "SpawnBlastShockwave must return a GameObject.");
+            Light flash = shockwave.GetComponent<Light>();
+            Assert.IsNotNull(flash, "BlastShockwave must have a flash Point Light.");
+            Assert.AreEqual(LightShadows.None, flash.shadows, "BlastShockwave flash light must be shadowless.");
+
+            yield return new WaitForSeconds(0.48f);
+            Assert.IsTrue(shockwave == null, "BlastShockwave must self-destroy cleanly after its animation.");
+
+            GameObject scorch = MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastScorch(new Vector3(20f, 0.2f, 18f), 3.6f);
+            Assert.IsNotNull(scorch, "SpawnBlastScorch must return a decal object.");
+            Assert.IsTrue(scorch.activeSelf, "SpawnBlastScorch decal must be active.");
+            Assert.IsNull(scorch.GetComponent<Collider>(), "BlastScorch decal must be collider-free.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

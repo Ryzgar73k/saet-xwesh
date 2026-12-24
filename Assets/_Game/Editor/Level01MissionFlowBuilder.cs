@@ -334,27 +334,145 @@ namespace MobileTacticalFPS.Editor
 
         private static void CreateMineSiteMarker(Transform parent, Transform site, int number, Material material)
         {
-            GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            disc.name = "MineSite_GroundMarker_" + number;
-            disc.transform.SetParent(parent, false);
-            disc.transform.position = new Vector3(site.position.x, 0.055f, site.position.z);
-            disc.transform.localScale = new Vector3(2.5f, 0.015f, 2.5f);
-            UnityEngine.Object.DestroyImmediate(disc.GetComponent<Collider>());
-            disc.GetComponent<MeshRenderer>().sharedMaterial = material;
-            MineSiteGroundMarker state = disc.AddComponent<MineSiteGroundMarker>();
+            const string meshPath = "Assets/_Game/Generated/L01_MineSiteRing.asset";
+            if (!AssetDatabase.IsValidFolder("Assets/_Game/Generated"))
+                AssetDatabase.CreateFolder("Assets/_Game", "Generated");
+            Mesh ringMesh = BuildMineSiteRingMesh();
+            Mesh existingMesh = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            if (existingMesh)
+            {
+                EditorUtility.CopySerialized(ringMesh, existingMesh);
+                EditorUtility.SetDirty(existingMesh);
+                UnityEngine.Object.DestroyImmediate(ringMesh);
+                ringMesh = existingMesh;
+            }
+            else
+            {
+                AssetDatabase.CreateAsset(ringMesh, meshPath);
+            }
+
+            const string matPath = "Assets/_Game/Materials/Level01/L01_MineSiteRing.mat";
+            if (!AssetDatabase.IsValidFolder("Assets/_Game/Materials/Level01"))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            Material ringMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            if (!ringMat)
+            {
+                ringMat = new Material(unlitShader) { name = "L01_MineSiteRing" };
+                AssetDatabase.CreateAsset(ringMat, matPath);
+            }
+            else if (ringMat.shader != unlitShader)
+            {
+                ringMat.shader = unlitShader;
+            }
+            if (ringMat.HasProperty("_Surface"))
+            {
+                ringMat.SetFloat("_Surface", 1f);
+                ringMat.SetFloat("_Blend", 0f);
+                ringMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                ringMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                ringMat.SetFloat("_ZWrite", 0f);
+                ringMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                ringMat.SetOverrideTag("RenderType", "Transparent");
+                ringMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+            if (ringMat.HasProperty("_BaseColor")) ringMat.SetColor("_BaseColor", new Color(1f, 0.78f, 0.16f, 0.85f));
+            if (ringMat.HasProperty("_Color")) ringMat.SetColor("_Color", new Color(1f, 0.78f, 0.16f, 0.85f));
+            if (ringMat.HasProperty("_Cull")) ringMat.SetFloat("_Cull", 0f);
+            EditorUtility.SetDirty(ringMat);
+
+            GameObject ring = new GameObject("MineSite_GroundMarker_" + number, typeof(MeshFilter), typeof(MeshRenderer));
+            ring.transform.SetParent(parent, false);
+            ring.transform.position = new Vector3(
+                site.position.x,
+                Level01FullRebuildBuilder.GroundHeight(site.position.x, site.position.z) + 0.065f,
+                site.position.z);
+            ring.GetComponent<MeshFilter>().sharedMesh = ringMesh;
+            MeshRenderer mr = ring.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = ringMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            MineSiteGroundMarker state = ring.AddComponent<MineSiteGroundMarker>();
 
             GameObject label = new GameObject("SiteNumber", typeof(TextMeshPro));
             label.transform.SetParent(parent, false);
-            label.transform.position = site.position + Vector3.up * 0.14f;
+            label.transform.position = new Vector3(
+                site.position.x,
+                Level01FullRebuildBuilder.GroundHeight(site.position.x, site.position.z) + 0.09f,
+                site.position.z);
             label.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             label.transform.localScale = Vector3.one * 0.8f;
             TextMeshPro text = label.GetComponent<TextMeshPro>();
             text.font = TMPro.TMP_Settings.defaultFontAsset;
-            text.fontSize = 3f;
+            text.fontSize = 8.5f;
+            text.fontStyle = FontStyles.Bold;
             text.alignment = TextAlignmentOptions.Center;
-            text.color = Color.black;
+            text.rectTransform.sizeDelta = new Vector2(2f, 2f);
+            text.color = new Color(1f, 0.96f, 0.84f, 1f);
+            text.outlineWidth = 0.28f;
+            text.outlineColor = new Color(0f, 0f, 0f, 0.95f);
             text.text = number.ToString();
             state.Configure(site, number, label);
+        }
+
+        private static Mesh BuildMineSiteRingMesh()
+        {
+            const int segments = 36;
+            var verts = new System.Collections.Generic.List<Vector3>();
+            var uvs = new System.Collections.Generic.List<Vector2>();
+            var tris = new System.Collections.Generic.List<int>();
+
+            void AddAnnulus(float innerR, float outerR)
+            {
+                int baseIdx = verts.Count;
+                for (int i = 0; i <= segments; i++)
+                {
+                    float t = i / (float)segments;
+                    float a = t * Mathf.PI * 2f;
+                    float c = Mathf.Cos(a);
+                    float s = Mathf.Sin(a);
+                    verts.Add(new Vector3(c * innerR, 0f, s * innerR));
+                    verts.Add(new Vector3(c * outerR, 0f, s * outerR));
+                    uvs.Add(new Vector2(t, 0f));
+                    uvs.Add(new Vector2(t, 1f));
+                    if (i < segments)
+                    {
+                        int v0 = baseIdx + i * 2;
+                        tris.Add(v0); tris.Add(v0 + 2); tris.Add(v0 + 1);
+                        tris.Add(v0 + 1); tris.Add(v0 + 2); tris.Add(v0 + 3);
+                    }
+                }
+            }
+
+            void AddTick(float angleRad, float rStart, float rEnd, float halfWidth)
+            {
+                Vector3 dir = new Vector3(Mathf.Cos(angleRad), 0f, Mathf.Sin(angleRad));
+                Vector3 perp = new Vector3(-dir.z, 0f, dir.x) * halfWidth;
+                int baseIdx = verts.Count;
+                verts.Add(dir * rStart - perp);
+                verts.Add(dir * rStart + perp);
+                verts.Add(dir * rEnd - perp);
+                verts.Add(dir * rEnd + perp);
+                uvs.Add(new Vector2(0f, 0f));
+                uvs.Add(new Vector2(1f, 0f));
+                uvs.Add(new Vector2(0f, 1f));
+                uvs.Add(new Vector2(1f, 1f));
+                tris.Add(baseIdx); tris.Add(baseIdx + 2); tris.Add(baseIdx + 1);
+                tris.Add(baseIdx + 1); tris.Add(baseIdx + 2); tris.Add(baseIdx + 3);
+            }
+
+            AddAnnulus(1.05f, 1.25f);
+            AddAnnulus(0.62f, 0.70f);
+            for (int k = 0; k < 4; k++)
+                AddTick(k * Mathf.PI * 0.5f, 0.72f, 1.04f, 0.055f);
+
+            Mesh mesh = new Mesh { name = "L01_MineSiteRing" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         private static AudioClip Voice(string fileName)

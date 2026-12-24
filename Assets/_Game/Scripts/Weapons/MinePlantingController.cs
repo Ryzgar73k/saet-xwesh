@@ -626,6 +626,7 @@ namespace MobileTacticalFPS.Weapons
             if (explosionVfxPrefab)
                 Instantiate(explosionVfxPrefab, centre + Vector3.up * 0.25f, Quaternion.identity);
             MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastScorch(centre, 3.6f);
+            MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastShockwave(centre, Mathf.Max(9f, blastRadius * 1.15f));
 
             if (playAudio && AudioManager.Instance && AudioManager.Instance.ExplosionClip)
             {
