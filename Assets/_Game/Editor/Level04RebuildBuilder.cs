@@ -1,5 +1,7 @@
 #if UNITY_EDITOR
 using System;
+using FpsGame.Gameplay;
+using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
@@ -211,12 +213,36 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildPropFoundation(root.transform, "Valley_RadioPad", 16f, 26f, 12f, 4.8f, 7.8f, GroundHeight, trimMat);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Valley_Radio", StylizedLevelKit.Radiostation001, 16f, 26f, 12f, GroundHeight, true, 1f, -0.04f);
 
-            // Perimeter watchtower with blinking red aviation beacon (addSentry: false preserves TotalTargets == 1)
-            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Valley_Watchtower", "A",
+            // Perimeter watchtower with afternoon searchlight sweep, blinking aviation beacon and sentry
+            // (WatchtowerSentry implements IDamageable only, not IMissionTarget, so TotalTargets stays 1)
+            GameObject watchtower = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Valley_Watchtower", "A",
                 68f, 52f, 235f, GroundHeight,
-                addSearchlight: false, range: 0f, spotAngle: 0f, intensity: 0f,
-                traverseSpeed: 0f, endDwell: 0f, startPhase: 0f, scanXZ: null,
-                addSentry: false, sentryLocalFace: Vector3.forward);
+                addSearchlight: true, range: 95f, spotAngle: 20f, intensity: 28f,
+                traverseSpeed: 7.5f, endDwell: 1.6f, startPhase: 0.4f,
+                scanXZ: new[]
+                {
+                    new Vector2(18f, 30f),
+                    new Vector2(40f, 42f),
+                    new Vector2(54f, 46f)
+                },
+                addSentry: true, sentryLocalFace: Vector3.forward);
+            WatchtowerSentry sentry = watchtower ? watchtower.GetComponentInChildren<WatchtowerSentry>(true) : null;
+            if (sentry)
+            {
+                sentry.ConfigureCombat(hp: 65f, range: 95f, dmg: 4.5f, reaction: 1.0f,
+                    burstCd: 2.8f, shots: 2, spread: 4.8f, autonomous: true);
+                SerializedObject sentrySo = new SerializedObject(sentry);
+                sentrySo.FindProperty("maxHealth").floatValue = 65f;
+                sentrySo.FindProperty("fireRange").floatValue = 95f;
+                sentrySo.FindProperty("damagePerShot").floatValue = 4.5f;
+                sentrySo.FindProperty("reactionDelay").floatValue = 1.0f;
+                sentrySo.FindProperty("burstCooldown").floatValue = 2.8f;
+                sentrySo.FindProperty("shotsPerBurst").intValue = 2;
+                sentrySo.FindProperty("shotSpreadDegrees").floatValue = 4.8f;
+                sentrySo.FindProperty("autonomousWithoutEncounter").boolValue = true;
+                sentrySo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(sentry);
+            }
 
             // Unbroken utility powerline across the canyon floor (well below helicopter y=22.7..27.8m)
             Vector2[] poles = {
@@ -294,8 +320,9 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
             StylizedLevelKit.BuildPerimeterBounds(root.transform, -7.8f, 7.8f, -6.0f, 5.0f, 18f);
 
-            // 8. Snap Player cleanly onto the ridge pad facing north across the canyon
+            // 8. Snap Player cleanly onto the ridge pad facing north across the canyon and balance maxHealth
             PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
+            HealthComponent playerHp = null;
             if (player)
             {
                 CharacterController cc = player.GetComponent<CharacterController>();
@@ -303,17 +330,80 @@ namespace MobileTacticalFPS.Editor
                 player.transform.SetPositionAndRotation(new Vector3(0f, padTopY + 0.04f, -0.5f), Quaternion.identity);
                 if (cc) cc.enabled = true;
                 EditorUtility.SetDirty(player.transform);
+
+                playerHp = player.GetComponent<HealthComponent>();
+                if (playerHp)
+                {
+                    SerializedObject hpSo = new SerializedObject(playerHp);
+                    hpSo.FindProperty("maxHealth").floatValue = 125f;
+                    hpSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(playerHp);
+                }
             }
 
-            // Place Target_Helicopter_001 on its airborne loop pose in EditMode so it never sits inside the ridge pad
+            // Place Target_Helicopter_001 on its airborne loop pose and persist telegraphed air attack combat fields
             AirTarget heli = UnityEngine.Object.FindAnyObjectByType<AirTarget>();
             if (heli)
             {
                 heli.transform.SetPositionAndRotation(new Vector3(14.6f, 24.5f, 64f), Quaternion.Euler(0f, 120f, 0f));
+                const string heliThreatBanner = "HELİKOPTER SALDIRIYA GEÇİYOR · SİPER AL";
+                heli.ConfigureAirCombat(
+                    enableAirAttack: true,
+                    interval: 6.5f,
+                    telegraphSec: 1.4f,
+                    damage: 5.5f,
+                    burstShots: 3,
+                    suppressionThreshold: 25f,
+                    range: 190f,
+                    threatBanner: heliThreatBanner);
+                SerializedObject heliSo = new SerializedObject(heli);
+                heliSo.FindProperty("enableSplineOrLoopAirAttack").boolValue = true;
+                heliSo.FindProperty("airAttackInterval").floatValue = 6.5f;
+                heliSo.FindProperty("airTelegraphDuration").floatValue = 1.4f;
+                heliSo.FindProperty("airAttackDamage").floatValue = 5.5f;
+                heliSo.FindProperty("airAttackBurstShots").intValue = 3;
+                heliSo.FindProperty("airAttackSuppressionThreshold").floatValue = 25f;
+                heliSo.FindProperty("airAttackRange").floatValue = 190f;
+                heliSo.FindProperty("airAttackThreatBanner").stringValue = heliThreatBanner;
+                heliSo.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(heli.transform);
+                EditorUtility.SetDirty(heli);
             }
+
+            // 9. Wire Level 04 MissionSequenceController + MissionPresentationController & Turkish voice briefing
+            var (seq, pres, _) = MissionFlowKit.SetupSequenceAndHud(scene, "MissionFlow_L04", out _);
+            MissionPhase[] phases =
+            {
+                new MissionPhase
+                {
+                    objective = "KIZIL KANYONU VE HELİKOPTERİ GÖZLE",
+                    kind = MissionPhaseKind.Observe,
+                    location = player ? player.transform : null,
+                    observationTarget = heli ? heli.transform : null,
+                    cameraFocusSeconds = 2.3f,
+                    holdSeconds = 0.25f,
+                    lockUntilRadioEnds = true,
+                    autoAdvanceAfterFocus = true,
+                    radioClip = MissionFlowKit.LoadVoice("level04_observe.wav"),
+                    radioSubtitle = "Komuta: Kızıl kanyonu tara. Saldırı helikopteri ve vadi kulesi tespit edildi.",
+                    subtitleSeconds = 6.0f
+                },
+                new MissionPhase
+                {
+                    objective = "SALDIRI HELİKOPTERİNİ DÜŞÜR",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = heli ? new MonoBehaviour[] { heli } : Array.Empty<MonoBehaviour>(),
+                    radioClip = MissionFlowKit.LoadVoice("level04_engage.wav"),
+                    radioSubtitle = "Helikopter devriyede. Yavaşlama penceresinde roketle veya tüfekle vur.",
+                    subtitleSeconds = 5.5f
+                }
+            };
+            seq.Configure(phases);
+            EditorUtility.SetDirty(seq);
+            EditorUtility.SetDirty(pres);
+
             MissionManager mm = UnityEngine.Object.FindAnyObjectByType<MissionManager>();
-            Debug.Log($"[Level04Rebuild] Summary: heli={(heli ? $"{heli.name} hp={heli.MaxHealth} pos={heli.transform.position}" : "none")}, mission={(mm ? mm.name : "none")}");
+            Debug.Log($"[Level04Rebuild] Summary: heli={(heli ? $"{heli.name} hp={heli.MaxHealth} pos={heli.transform.position}" : "none")}, sentry={(sentry ? $"{sentry.name} hp={sentry.MaxHealth} sl={(sentry.Searchlight ? "ok" : "missing")}" : "none")}, playerHp={(playerHp ? playerHp.MaxHealth.ToString("0") : "none")}, phases={phases.Length}, mission={(mm ? mm.name : "none")}");
             EditorSceneManager.MarkSceneDirty(scene);
         }
     }
