@@ -194,7 +194,7 @@ namespace FpsGame.Gameplay
             colOverLife.enabled = true;
             Gradient g = new Gradient();
             g.SetKeys(
-                new[] { new GradientColorKey(new Color(0.66f, 0.57f, 0.46f), 0f), new GradientColorKey(new Color(0.52f, 0.46f, 0.40f), 1f) },
+                new[] { new GradientColorKey(new Color(0.78f, 0.65f, 0.48f), 0f), new GradientColorKey(new Color(0.58f, 0.50f, 0.44f), 1f) },
                 new[] { new GradientAlphaKey(0.28f, 0f), new GradientAlphaKey(0f, 1f) });
             colOverLife.color = g;
             var r = go.GetComponent<ParticleSystemRenderer>();
@@ -213,7 +213,9 @@ namespace FpsGame.Gameplay
             if (!_dustPlume) return;
             var emission = _dustPlume.emission;
             bool moving = !IsHitByBlast && !HasEscaped && !_routeComplete && !_departureHeld && Time.time >= _departureAt && _currentSpeedScale > 0.05f;
-            emission.rateOverTime = moving ? Mathf.Lerp(4f, 12f, Mathf.Clamp01(_currentSpeedScale)) : 0f;
+            float speedFactor = Mathf.Clamp01(_currentSpeedScale * Mathf.Lerp(0.5f, 1.35f, Mathf.InverseLerp(1f, 3.5f, _alarmSpeedMultiplier)));
+            float maxRate = _alarmSpeedMultiplier > 2.0f ? 22f : 12f;
+            emission.rateOverTime = moving ? Mathf.Lerp(4f, maxRate, speedFactor) : 0f;
         }
 
         private void OnDestroy()
@@ -249,8 +251,9 @@ namespace FpsGame.Gameplay
             }
             bool moving = !_departureHeld && Time.time >= _departureAt && !_routeComplete && _currentSpeedScale > 0.05f;
             float speedNorm = moving ? Mathf.Clamp01(_currentSpeedScale) : 0f;
-            _engineAudio.pitch = Mathf.Lerp(0.82f, 1.18f, speedNorm);
-            _engineAudio.volume = MobileTacticalFPS.Audio.AudioSettings.SfxVolume * (moving ? 0.25f : 0.10f);
+            float panicBoost = Mathf.InverseLerp(1f, 3.5f, _alarmSpeedMultiplier);
+            _engineAudio.pitch = Mathf.Lerp(0.82f, 1.45f, Mathf.Clamp01(speedNorm * 0.65f + panicBoost * 0.55f));
+            _engineAudio.volume = MobileTacticalFPS.Audio.AudioSettings.SfxVolume * (moving ? Mathf.Lerp(0.25f, 0.36f, panicBoost) : 0.10f);
         }
 
         private void StopEngineAudio()
@@ -262,14 +265,38 @@ namespace FpsGame.Gameplay
         private float _departureAt;
         private float _routeSpeedScale = 1f;
         private float _alarmSpeedMultiplier = 1f;
+        private float _targetAlarmSpeedMultiplier = 1f;
 
         public float AlarmSpeedMultiplier => _alarmSpeedMultiplier;
+        public float TargetAlarmSpeedMultiplier => _targetAlarmSpeedMultiplier;
+        public bool IsInPanicEscape { get; private set; }
         public float BaseCruiseSpeed => Mathf.Max(0f, moveSpeed) * _routeSpeedScale;
         public float CurrentCruiseSpeed => EffectiveMoveSpeed() * _currentSpeedScale;
 
         public void SetAlarmSpeedMultiplier(float multiplier)
         {
-            _alarmSpeedMultiplier = Mathf.Max(0.1f, multiplier);
+            float clamped = Mathf.Max(0.1f, multiplier);
+            if (IsInPanicEscape && clamped < _targetAlarmSpeedMultiplier)
+                clamped = _targetAlarmSpeedMultiplier;
+            _targetAlarmSpeedMultiplier = clamped;
+            if (clamped > _alarmSpeedMultiplier)
+            {
+                // Immediate tactile kick so alarmed convoy surges forward, then ramps smoothly to full panic speed.
+                _alarmSpeedMultiplier = Mathf.Max(_alarmSpeedMultiplier, Mathf.Lerp(1f, clamped, 0.55f));
+            }
+            else if (!IsInPanicEscape)
+            {
+                _alarmSpeedMultiplier = clamped;
+            }
+        }
+
+        public void EnterPanicEscape(float panicMultiplier = 3.5f)
+        {
+            if (IsHitByBlast || HasEscaped) return;
+            IsInPanicEscape = true;
+            _targetAlarmSpeedMultiplier = Mathf.Max(_targetAlarmSpeedMultiplier, panicMultiplier);
+            _alarmSpeedMultiplier = Mathf.Max(_alarmSpeedMultiplier, 2.2f);
+            ReleaseDeparture(0f);
         }
 
         public void HoldDeparture()
@@ -518,6 +545,9 @@ namespace FpsGame.Gameplay
         {
             if (!splinePath || splinePath.Spline == null || splinePath.Spline.Count < 2)
                 return;
+
+            // Smoothly ramp alarm/panic multiplier toward target while moving along spline.
+            _alarmSpeedMultiplier = Mathf.MoveTowards(_alarmSpeedMultiplier, _targetAlarmSpeedMultiplier, 2.2f * deltaTime);
 
             // Compute live traffic speed scale BEFORE advancing _splineT so stopped vehicles truly halt
             float targetSpeedScale = ComputeLiveTrafficSpeedScale(deltaTime);

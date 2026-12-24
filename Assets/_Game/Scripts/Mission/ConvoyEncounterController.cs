@@ -28,12 +28,13 @@ namespace MobileTacticalFPS.Mission
         [SerializeField, Min(0.2f)] private float suspicionSeconds = 1.4f;
         [SerializeField, Min(0.2f)] private float searchlightSecondsToAlarm = 1.4f;
         [SerializeField, Min(0f)] private float suspicionDecayPerSecond = 0.45f;
-        [SerializeField, Range(1f, 3f)] private float alarmSpeedMultiplier = 1.45f;
+        [SerializeField, Range(1f, 4.5f)] private float alarmSpeedMultiplier = 2.40f;
         [SerializeField, Min(1f)] private float guardShotDamage = 28f;
         [SerializeField, Min(0.1f)] private float guardShotInterval = 0.7f;
         [SerializeField] private bool showVisionArcs = true;
         [SerializeField] private AudioClip alarmSpottedClip;
         [SerializeField] private AudioClip alarmEarlyClip;
+        [SerializeField] private AlarmReinforcementController reinforcementController;
 
         private MissionSequenceController _sequence;
         private MissionPresentationController _presentation;
@@ -102,7 +103,7 @@ namespace MobileTacticalFPS.Mission
         public void ConfigureAlarm(float speedMultiplier, float secondsToSpot,
             float secondsUnderSearchlight, AudioClip spottedClip, AudioClip earlyClip)
         {
-            alarmSpeedMultiplier = Mathf.Clamp(speedMultiplier, 1f, 3f);
+            alarmSpeedMultiplier = Mathf.Clamp(speedMultiplier, 1f, 4.5f);
             suspicionSeconds = Mathf.Max(0.2f, secondsToSpot);
             searchlightSecondsToAlarm = Mathf.Max(0.2f, secondsUnderSearchlight);
             alarmSpottedClip = spottedClip;
@@ -128,6 +129,9 @@ namespace MobileTacticalFPS.Mission
             exposedSecondsToFire = Mathf.Max(0.2f, exposureSeconds);
         }
 
+        public void ConfigureReinforcements(AlarmReinforcementController controller) =>
+            reinforcementController = controller;
+
         private void Awake()
         {
             _sequence = GetComponent<MissionSequenceController>();
@@ -145,6 +149,7 @@ namespace MobileTacticalFPS.Mission
                     {
                         vehicle.HoldDeparture();
                         vehicle.OnAttacked += OnVehicleAttacked;
+                        vehicle.OnBlastHit += OnVehicleDestroyed;
                     }
             if (showVisionArcs) CreateVisionArcs();
             if (_hud) _hud.SetStealthState(false, 0f, false);
@@ -156,7 +161,11 @@ namespace MobileTacticalFPS.Mission
             EnemySoldierAI.OnPlayerSpotted -= OnSoldierSpotted;
             if (vehicles != null)
                 foreach (ConvoyVehicle vehicle in vehicles)
-                    if (vehicle) vehicle.OnAttacked -= OnVehicleAttacked;
+                    if (vehicle)
+                    {
+                        vehicle.OnAttacked -= OnVehicleAttacked;
+                        vehicle.OnBlastHit -= OnVehicleDestroyed;
+                    }
             if (_arcMaterial) Destroy(_arcMaterial);
             if (_convoyTracerMat) { Destroy(_convoyTracerMat); _convoyTracerMat = null; }
         }
@@ -166,6 +175,22 @@ namespace MobileTacticalFPS.Mission
             if (!_sequence || _sequence.IsTargetPhase) return;
             if (AllVehiclesDefeated() || _sequence.PhaseIndex >= 6) return;
             _attackedEarly = true;
+        }
+
+        private void OnVehicleDestroyed(ConvoyVehicle destroyed)
+        {
+            if (!_mission || _mission.State != MissionState.InProgress || vehicles == null) return;
+            bool anySurvivor = false;
+            foreach (ConvoyVehicle v in vehicles)
+            {
+                if (!v || v == destroyed || v.IsDefeated || v.HasEscaped) continue;
+                anySurvivor = true;
+                v.EnterPanicEscape(3.5f);
+            }
+            if (anySurvivor && _sequence && _sequence.PhaseIndex == 5)
+            {
+                _presentation?.ShowThreat(1f, "SAĞ KALAN ARAÇ PANİKLE KAÇIYOR!", 4.5f);
+            }
         }
 
         private void OnSoldierSpotted(EnemySoldierAI soldier, Vector3 playerPosition)
@@ -396,6 +421,10 @@ namespace MobileTacticalFPS.Mission
             }
             _convoyReleased = true;
             AlertExistingSoldiers();
+            if (!reinforcementController)
+                reinforcementController = GetComponent<AlarmReinforcementController>();
+            if (reinforcementController && _player)
+                reinforcementController.DeployReinforcements(_player.transform.position);
             AudioClip clip = early ? alarmEarlyClip : alarmSpottedClip;
             string subtitle = early
                 ? "Komuta: Erken saldırı! Konvoy hızlandı. Mayınları hemen tamamla!"
@@ -485,11 +514,29 @@ namespace MobileTacticalFPS.Mission
             if (!_hud) return;
             bool alerted = _alarmed || hostile;
             float meter = alerted ? 1f : _detection;
-            string label = alerted
-                ? "ALARMDA"
-                : _detection >= 0.75f
-                    ? "ŞÜPHELİ"
-                    : _detection >= 0.25f ? "GİZLİ (ŞÜPHE)" : "GİZLİ";
+            string label;
+            if (alerted)
+            {
+                bool escaping = false;
+                if (vehicles != null)
+                    foreach (ConvoyVehicle v in vehicles)
+                        if (v && !v.IsDefeated && v.IsInPanicEscape) { escaping = true; break; }
+                label = escaping ? "ALARM · KONVOY KAÇIYOR" : "ALARM · TAKVİYE AKTİF";
+            }
+            else if (_detection >= 0.25f)
+            {
+                label = "ŞÜPHELİ · SİPERE GİR";
+            }
+            else if (_player)
+            {
+                float pz = _player.transform.position.z;
+                bool inCover = pz < 6.5f || (pz < 12f && _player.IsCrouching);
+                label = inCover ? "GİZLİ · SİPERDE" : "GİZLİ · AÇIKTA";
+            }
+            else
+            {
+                label = "GİZLİ";
+            }
             _hud.SetStealthState(true, meter, alerted, label);
         }
 

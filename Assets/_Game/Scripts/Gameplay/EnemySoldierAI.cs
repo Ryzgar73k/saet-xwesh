@@ -114,6 +114,8 @@ namespace MobileTacticalFPS.Gameplay
         private bool _alerted;
         private Vector3 _lastKnownPlayerPos;
         private float _lastKnownPosUpdatedAt;
+        private float _lastSawPlayerAt = -999f;
+        private float _alertMemorySeconds = 14f;
         private float _deathAnimProgress = 1f;
         private bool _isCollapsing;
         private Vector3 _deathFallLocalAxis = Vector3.right;
@@ -590,6 +592,7 @@ namespace MobileTacticalFPS.Gameplay
                     OnPlayerSpotted?.Invoke(this, _playerTransform.position);
                 _wasSeeingPlayer = true;
                 _alerted = true;
+                _lastSawPlayerAt = Time.time;
                 _lastKnownPlayerPos = _playerTransform.position;
 
                 if (dist <= preferredAttackRange)
@@ -735,10 +738,11 @@ namespace MobileTacticalFPS.Gameplay
                 }
                 else if (_playerTransform)
                 {
-                    // Realistic tactical search / radio update: refresh when reaching the stale
-                    // position or every 3.5 s so alerted soldiers never freeze at an old spot.
+                    // Realistic tactical search / radio update: maintain heightened memory for 14s
+                    // (refresh every 1.8s while memory is hot, 3.5s afterwards) so guards stay relentless.
                     float distToLast = Vector3.Distance(transform.position, _lastKnownPlayerPos);
-                    if (distToLast <= 3.0f || Time.time - _lastKnownPosUpdatedAt >= 3.5f)
+                    float refreshInterval = (Time.time - _lastSawPlayerAt <= _alertMemorySeconds) ? 1.8f : 3.5f;
+                    if (distToLast <= 3.0f || Time.time - _lastKnownPosUpdatedAt >= refreshInterval)
                     {
                         _lastKnownPlayerPos = _playerTransform.position;
                         _lastKnownPosUpdatedAt = Time.time;

@@ -72,7 +72,7 @@ namespace MobileTacticalFPS.Editor
             // All previous spatial passes are retired together. System objects stay intact.
             foreach (string name in new[] { "Environment", "TacticalEnv_Overhaul", "VisualStandard_L01",
                          "RoadDetail", "L01_Blockout", "MissionFlow_L01", "L01_Infantry",
-                         "L01_ExtractionInfantry" })
+                         "L01_ExtractionInfantry", "L01_AlarmReinforcements" })
             {
                 foreach (GameObject old in scene.GetRootGameObjects())
                     if (old && old.name == name) UnityEngine.Object.DestroyImmediate(old);
@@ -81,30 +81,23 @@ namespace MobileTacticalFPS.Editor
             GameObject root = new GameObject(RootName);
             SceneManager.MoveGameObjectToScene(root, scene);
             UpgradeSoldierPrefab();
-            Material ground = LevelMaterial("Ground", new Color(0.88f, 0.82f, 0.72f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.08f, 0.45f);
-            Material road = LevelMaterial("Road", new Color(0.58f, 0.60f, 0.62f),
-                "Assets/_Game/Textures/Asphalt_Albedo.png", "Assets/_Game/Textures/Asphalt_Normal.png", 0.16f, 0.65f);
-            Material cover = LevelMaterial("Cover", new Color(0.62f, 0.63f, 0.61f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.08f, 0.35f, new Vector2(2f, 1f));
-            Material path = LevelMaterial("Path", new Color(0.95f, 0.85f, 0.66f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.06f, 0.30f);
-            Material markings = LevelMaterial("Markings", new Color(0.95f, 0.80f, 0.36f));
-            Material concreteTrim = LevelMaterial("ConcreteTrim", new Color(0.46f, 0.48f, 0.50f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.14f, 0.28f, new Vector2(3f, 1f));
-            Material darkSteel = LevelMaterial("DarkSteel", new Color(0.20f, 0.22f, 0.25f),
-                null, null, 0.44f, 0.2f);
-            darkSteel.SetFloat("_Metallic", 0.78f);
-            EditorUtility.SetDirty(darkSteel);
+            Material ground = StylizedTerrainMaterial();
+            Material road = StylizedFlatMaterial("Road", new Color(0.24f, 0.26f, 0.30f), 0.18f);
+            Material cover = StylizedFlatMaterial("Cover", new Color(0.68f, 0.67f, 0.63f), 0.12f);
+            Material path = StylizedFlatMaterial("Path", new Color(0.76f, 0.65f, 0.50f), 0.06f);
+            Material markings = StylizedFlatMaterial("Markings", new Color(0.96f, 0.78f, 0.30f), 0.12f);
+            Material concreteTrim = StylizedFlatMaterial("ConcreteTrim", new Color(0.46f, 0.48f, 0.51f), 0.16f);
+            Material darkSteel = StylizedFlatMaterial("DarkSteel", new Color(0.22f, 0.25f, 0.29f), 0.38f, 0.62f);
             BuildTerrain(root.transform, ground);
             BuildRoad(root.transform, road);
-            BuildRoadWeathering(root.transform);
             BuildTrail(root.transform, path);
             BuildRoadMarkings(root.transform, markings);
+            BuildHighwayDetails(root.transform, darkSteel, concreteTrim);
             BuildLandmarks(root.transform, cover, concreteTrim, darkSteel);
             BuildPerimeterBounds(root.transform);
             BuildDressing(root.transform);
             BuildHorizonMountains(root.transform);
+            BuildStylizedSkyClouds(root.transform);
             BuildAmbience(root.transform);
             ConfigureLighting(root.transform);
             BuildCampLanterns(root.transform);
@@ -113,13 +106,68 @@ namespace MobileTacticalFPS.Editor
             ConfigurePlayer(player);
             GameObject infantry = BuildInfantry(scene);
             GameObject extractionInfantry = BuildExtractionInfantry(scene);
+            GameObject[] reinforcements = BuildAlarmReinforcements(scene);
 
             NavMeshSurface surface = root.AddComponent<NavMeshSurface>();
             surface.collectObjects = CollectObjects.Children;
             surface.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
             surface.BuildNavMesh();
-            Level01MissionFlowBuilder.BuildIntoScene(scene, infantry, extractionInfantry);
+            Level01MissionFlowBuilder.BuildIntoScene(scene, infantry, extractionInfantry, reinforcements);
             EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static Material StylizedFlatMaterial(string name, Color color,
+            float smoothness = 0.10f, float metallic = 0f)
+        {
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            string path = MaterialFolder + "/L01_" + name + ".mat";
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (!shader) throw new InvalidOperationException("URP/Lit shader is missing.");
+            Material result = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!result)
+            {
+                result = new Material(shader) { name = "L01_" + name };
+                AssetDatabase.CreateAsset(result, path);
+            }
+            else if (result.shader != shader)
+            {
+                result.shader = shader;
+            }
+            result.SetTexture("_BaseMap", null);
+            result.SetTexture("_BumpMap", null);
+            result.DisableKeyword("_NORMALMAP");
+            result.SetColor("_BaseColor", color);
+            result.SetFloat("_Smoothness", smoothness);
+            result.SetFloat("_Metallic", metallic);
+            EditorUtility.SetDirty(result);
+            return result;
+        }
+
+        private static Material StylizedTerrainMaterial()
+        {
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            string path = MaterialFolder + "/L01_Ground.mat";
+            Shader shader = Shader.Find("MobileTacticalFPS/StylizedLowPolyTerrain");
+            if (!shader) throw new InvalidOperationException("StylizedLowPolyTerrain shader is missing.");
+            Material result = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!result)
+            {
+                result = new Material(shader) { name = "L01_Ground" };
+                AssetDatabase.CreateAsset(result, path);
+            }
+            else if (result.shader != shader)
+            {
+                result.shader = shader;
+            }
+            result.SetColor("_BaseColor", Color.white);
+            result.SetFloat("_Smoothness", 0.08f);
+            result.SetColor("_ShadowTint", new Color(0.26f, 0.19f, 0.23f, 1f));
+            result.SetColor("_RimColor", new Color(1.0f, 0.76f, 0.48f, 1f));
+            result.SetFloat("_RimStrength", 0.12f);
+            EditorUtility.SetDirty(result);
+            return result;
         }
 
         private static Material LevelMaterial(string name, Color color,
@@ -260,7 +308,11 @@ namespace MobileTacticalFPS.Editor
             ridges += RidgeBump(x, z, 116f, 34f, 24f, 18f, 7.5f, 15f)
                 + RidgeBump(x, z, 118f, 6f, 22f, 16f, 6.8f, -10f);
 
-            return Mathf.Max(0f, (relief + ridges) * cleared);
+            // Subtle geological canyon terraces + directional faceting on raised ridges (keeps pads flat).
+            float ridgeMask = Mathf.Clamp01((ridges - 1.8f) / 3.2f);
+            float strataStep = -0.32f * Mathf.Sin(ridges * 1.45f) * ridgeMask;
+            float cragNoise = 0.42f * Mathf.Sin(x * 0.17f - z * 0.13f) * Mathf.Clamp01((ridges - 2.2f) / 4.0f);
+            return Mathf.Max(0f, (relief + ridges + strataStep + cragNoise) * cleared);
         }
 
         public static Vector3 OnGround(Vector3 point, float lift = 0.1f) =>
@@ -268,32 +320,49 @@ namespace MobileTacticalFPS.Editor
 
         private static void BuildTerrain(Transform parent, Material material)
         {
-            const int nx = 132, nz = 124;
-            const float minX = -184f, minZ = -96f, step = 2.5f;
-            Vector3[] vertices = new Vector3[(nx + 1) * (nz + 1)];
-            Vector2[] uvs = new Vector2[(nx + 1) * (nz + 1)];
-            int[] triangles = new int[nx * nz * 6];
+            // Faceted flat-shaded low-poly grid (94x88x2 = 16,544 tris -> 49,632 unshared verts < 65535).
+            const int nx = 94, nz = 88;
+            const float minX = -184f, minZ = -96f, step = 3.5f;
+            Vector3[] grid = new Vector3[(nx + 1) * (nz + 1)];
             for (int z = 0; z <= nz; z++)
                 for (int x = 0; x <= nx; x++)
                 {
                     float px = minX + x * step, pz = minZ + z * step;
-                    int idx = z * (nx + 1) + x;
-                    vertices[idx] = new Vector3(px, GroundHeight(px, pz), pz);
-                    uvs[idx] = new Vector2(px * 0.08f, pz * 0.08f);
+                    grid[z * (nx + 1) + x] = new Vector3(px, GroundHeight(px, pz), pz);
                 }
+
+            int triCount = nx * nz * 2;
+            int vertCount = triCount * 3;
+            Vector3[] vertices = new Vector3[vertCount];
+            Vector3[] normals = new Vector3[vertCount];
+            Color[] colors = new Color[vertCount];
+            Vector2[] uvs = new Vector2[vertCount];
+            int[] triangles = new int[vertCount];
+
+            Color sand = new Color(0.85f, 0.64f, 0.39f);
+            Color terracotta = new Color(0.64f, 0.37f, 0.24f);
+            Color rockSlate = new Color(0.42f, 0.32f, 0.27f);
+            Color highRidge = new Color(0.76f, 0.51f, 0.33f);
+
             int cursor = 0;
+            int triIdx = 0;
             for (int z = 0; z < nz; z++)
                 for (int x = 0; x < nx; x++)
                 {
                     int a = z * (nx + 1) + x, b = a + 1, c = a + nx + 1, d = c + 1;
-                    triangles[cursor++] = a; triangles[cursor++] = c; triangles[cursor++] = b;
-                    triangles[cursor++] = b; triangles[cursor++] = c; triangles[cursor++] = d;
+                    EmitTerrainTriangle(grid[a], grid[c], grid[b], ref cursor, ref triIdx,
+                        vertices, normals, colors, uvs, triangles, sand, terracotta, rockSlate, highRidge);
+                    EmitTerrainTriangle(grid[b], grid[c], grid[d], ref cursor, ref triIdx,
+                        vertices, normals, colors, uvs, triangles, sand, terracotta, rockSlate, highRidge);
                 }
+
             Mesh mesh = new Mesh { name = "L01_PlayableTerrain" };
             mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.colors = colors;
             mesh.uv = uvs;
             mesh.triangles = triangles;
-            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
             mesh = SaveMesh(mesh, "L01_PlayableTerrain");
             GameObject go = new GameObject("Terrain_Continuous", typeof(MeshFilter), typeof(MeshRenderer), typeof(MeshCollider));
             go.transform.SetParent(parent, false);
@@ -302,10 +371,54 @@ namespace MobileTacticalFPS.Editor
             go.GetComponent<MeshCollider>().sharedMesh = mesh;
         }
 
+        private static void EmitTerrainTriangle(Vector3 p0, Vector3 p1, Vector3 p2,
+            ref int cursor, ref int triIdx,
+            Vector3[] vertices, Vector3[] normals, Color[] colors, Vector2[] uvs, int[] triangles,
+            Color sand, Color terracotta, Color rockSlate, Color highRidge)
+        {
+            Vector3 faceNormal = Vector3.Cross(p1 - p0, p2 - p0).normalized;
+            if (faceNormal.y < 0f) faceNormal = -faceNormal;
+            Vector3 centroid = (p0 + p1 + p2) * (1f / 3f);
+
+            float slope = 1f - Mathf.Clamp01(faceNormal.y);
+            Color col = Color.Lerp(sand, terracotta, Mathf.SmoothStep(0.05f, 0.22f, slope));
+            col = Color.Lerp(col, rockSlate, Mathf.SmoothStep(0.20f, 0.42f, slope));
+            float ridgeBlend = Mathf.SmoothStep(4.0f, 10.5f, centroid.y) * (1f - Mathf.SmoothStep(0.24f, 0.45f, slope));
+            col = Color.Lerp(col, highRidge, ridgeBlend * 0.72f);
+
+            // Subtle horizontal sandstone strata banding on canyon slopes.
+            float strata = Mathf.Sin(centroid.y * 2.6f) * 0.032f * Mathf.SmoothStep(0.10f, 0.28f, slope);
+            col.r += strata;
+            col.g += strata * 0.75f;
+            col.b += strata * 0.45f;
+
+            // Deterministic per-triangle brightness variation (±0.030) for crisp stylized facets.
+            uint h = (uint)(triIdx * 747796405 + 2891336453);
+            h = ((h >> ((int)(h >> 28) + 4)) ^ h) * 277803737u;
+            h = (h >> 22) ^ h;
+            float jitter = ((h & 0xFFFFu) / 65535f * 2f - 1f) * 0.030f;
+            col.r = Mathf.Clamp01(col.r + jitter);
+            col.g = Mathf.Clamp01(col.g + jitter);
+            col.b = Mathf.Clamp01(col.b + jitter);
+            col.a = 1f;
+
+            vertices[cursor] = p0; vertices[cursor + 1] = p1; vertices[cursor + 2] = p2;
+            normals[cursor] = faceNormal; normals[cursor + 1] = faceNormal; normals[cursor + 2] = faceNormal;
+            colors[cursor] = col; colors[cursor + 1] = col; colors[cursor + 2] = col;
+            uvs[cursor] = new Vector2(p0.x * 0.08f, p0.z * 0.08f);
+            uvs[cursor + 1] = new Vector2(p1.x * 0.08f, p1.z * 0.08f);
+            uvs[cursor + 2] = new Vector2(p2.x * 0.08f, p2.z * 0.08f);
+            triangles[cursor] = cursor;
+            triangles[cursor + 1] = cursor + 1;
+            triangles[cursor + 2] = cursor + 2;
+            cursor += 3;
+            triIdx++;
+        }
+
         private static void BuildRoad(Transform parent, Material material)
         {
-            // Smooth curve at the west bend so vehicles turn naturally instead of snapping 90 degrees.
-            Vector3[] center = { new Vector3(-42f, 0f, 190f), new Vector3(-42f, 0f, 150f),
+            // Smooth curve at the west bend, subdivided cleanly (<=4m segments) so ribbons never dip into terrain.
+            Vector3[] rawCenter = { new Vector3(-42f, 0f, 190f), new Vector3(-42f, 0f, 150f),
                 new Vector3(-42f, 0f, 110f), new Vector3(-42f, 0f, 70f),
                 new Vector3(-42f, 0f, 36f), new Vector3(-41f, 0f, 26f),
                 new Vector3(-36f, 0f, 20f), new Vector3(-28f, 0f, 18f),
@@ -313,6 +426,15 @@ namespace MobileTacticalFPS.Editor
                 new Vector3(28f, 0f, 18f), new Vector3(55f, 0f, 18f),
                 new Vector3(85f, 0f, 18f), new Vector3(98f, 0f, 19.5f),
                 new Vector3(110f, 0f, 23f) };
+            var centerList = new System.Collections.Generic.List<Vector3>();
+            for (int i = 0; i < rawCenter.Length - 1; i++)
+            {
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(rawCenter[i], rawCenter[i + 1]) / 4f));
+                for (int j = 0; j < steps; j++)
+                    centerList.Add(Vector3.Lerp(rawCenter[i], rawCenter[i + 1], j / (float)steps));
+            }
+            centerList.Add(rawCenter[rawCenter.Length - 1]);
+            Vector3[] center = centerList.ToArray();
             Vector3[] v = new Vector3[center.Length * 2];
             Vector2[] uvs = new Vector2[center.Length * 2];
             int[] t = new int[(center.Length - 1) * 6];
@@ -322,8 +444,8 @@ namespace MobileTacticalFPS.Editor
                 if (i > 0) distAlong += Vector3.Distance(center[i - 1], center[i]);
                 Vector3 direction = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
                 Vector3 side = new Vector3(-direction.z, 0f, direction.x).normalized * 4.6f;
-                v[i * 2] = OnGround(center[i] - side, 0.045f);
-                v[i * 2 + 1] = OnGround(center[i] + side, 0.045f);
+                v[i * 2] = OnGround(center[i] - side, 0.06f);
+                v[i * 2 + 1] = OnGround(center[i] + side, 0.06f);
                 uvs[i * 2] = new Vector2(0f, distAlong * 0.14f);
                 uvs[i * 2 + 1] = new Vector2(1f, distAlong * 0.14f);
                 if (i == center.Length - 1) continue;
@@ -337,12 +459,12 @@ namespace MobileTacticalFPS.Editor
             GameObject go = new GameObject("Road_WestBend_To_KillZone", typeof(MeshFilter), typeof(MeshRenderer));
             go.transform.SetParent(parent, false);
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            go.GetComponent<MeshRenderer>().sharedMaterial = material;
+            MeshRenderer roadMr = go.GetComponent<MeshRenderer>();
+            roadMr.sharedMaterial = material;
+            roadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-            // Blended gravel road shoulder underneath the asphalt ribbon (±6.2m vs ±4.6m)
-            Material shoulderMat = LevelMaterial("RoadShoulder", new Color(0.56f, 0.50f, 0.43f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png",
-                0.06f, 0.55f, new Vector2(2f, 2f));
+            // Blended clean stylized shoulder ribbon underneath the asphalt (±6.2m vs ±4.6m)
+            Material shoulderMat = StylizedFlatMaterial("RoadShoulder", new Color(0.68f, 0.58f, 0.46f), 0.06f);
             Vector3[] sv = new Vector3[center.Length * 2];
             Vector2[] suvs = new Vector2[center.Length * 2];
             float sDist = 0f;
@@ -351,8 +473,14 @@ namespace MobileTacticalFPS.Editor
                 if (i > 0) sDist += Vector3.Distance(center[i - 1], center[i]);
                 Vector3 direction = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
                 Vector3 side = new Vector3(-direction.z, 0f, direction.x).normalized * 6.2f;
-                sv[i * 2] = OnGround(center[i] - side, 0.025f);
-                sv[i * 2 + 1] = OnGround(center[i] + side, 0.025f);
+                // Keep shoulder strictly below adjacent asphalt vertices so curve shoulders never poke through.
+                float maxShoulderY = Mathf.Min(v[i * 2].y, v[i * 2 + 1].y) - 0.03f;
+                Vector3 leftS = OnGround(center[i] - side, 0.015f);
+                Vector3 rightS = OnGround(center[i] + side, 0.015f);
+                leftS.y = Mathf.Min(leftS.y, maxShoulderY);
+                rightS.y = Mathf.Min(rightS.y, maxShoulderY);
+                sv[i * 2] = leftS;
+                sv[i * 2 + 1] = rightS;
                 suvs[i * 2] = new Vector2(0f, sDist * 0.14f);
                 suvs[i * 2 + 1] = new Vector2(1f, sDist * 0.14f);
             }
@@ -362,94 +490,49 @@ namespace MobileTacticalFPS.Editor
             GameObject shoulderGo = new GameObject("Road_GravelShoulder", typeof(MeshFilter), typeof(MeshRenderer));
             shoulderGo.transform.SetParent(parent, false);
             shoulderGo.GetComponent<MeshFilter>().sharedMesh = shoulderMesh;
-            shoulderGo.GetComponent<MeshRenderer>().sharedMaterial = shoulderMat;
+            MeshRenderer shMr = shoulderGo.GetComponent<MeshRenderer>();
+            shMr.sharedMaterial = shoulderMat;
+            shMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             GameObjectUtility.SetStaticEditorFlags(shoulderGo, StaticEditorFlags.BatchingStatic);
+
+            // Crisp painted off-white road edge lines (no stipple decals!)
+            Material edgeLineMat = StylizedFlatMaterial("RoadEdgeLine", new Color(0.84f, 0.80f, 0.72f), 0.12f);
+            BuildRoadEdgeLine(parent, "Road_EdgeLine_L", center, -4.22f, 0.14f, 0.082f, edgeLineMat);
+            BuildRoadEdgeLine(parent, "Road_EdgeLine_R", center, 4.22f, 0.14f, 0.082f, edgeLineMat);
         }
 
-        private static void BuildRoadWeathering(Transform parent)
+        private static void BuildRoadEdgeLine(Transform parent, string name, Vector3[] center,
+            float lateralOffset, float width, float lift, Material mat)
         {
-            GameObject tempQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Mesh quadMesh = tempQuad.GetComponent<MeshFilter>().sharedMesh;
-            UnityEngine.Object.DestroyImmediate(tempQuad);
-
-            Material crackMat = TransparentDecalMaterial("RoadCrackDecal", "Assets/_Game/Textures/Decal_Crack.png", new Color(0.18f, 0.16f, 0.15f, 0.36f));
-            Material trackMat = TransparentDecalMaterial("RoadTireTrackDecal", "Assets/_Game/Textures/Decal_TireTrack.png", new Color(0.14f, 0.13f, 0.12f, 0.32f));
-
-            GameObject group = new GameObject("Road_Weathering");
-            group.transform.SetParent(parent, false);
-
-            if (trackMat)
+            Vector3[] v = new Vector3[center.Length * 2];
+            Vector2[] uvs = new Vector2[center.Length * 2];
+            int[] t = new int[(center.Length - 1) * 6];
+            float halfW = width * 0.5f;
+            float distAlong = 0f;
+            for (int i = 0; i < center.Length; i++)
             {
-                for (int i = 0; i < 6; i++)
-                {
-                    float x = -18f + i * 16f;
-                    AddFlatDecal(group.transform, $"Road_TireTrack_{i}", quadMesh, trackMat,
-                        x, 18f, 0.056f, 14f, 4.8f, 90f);
-                }
+                if (i > 0) distAlong += Vector3.Distance(center[i - 1], center[i]);
+                Vector3 direction = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
+                Vector3 sideUnit = new Vector3(-direction.z, 0f, direction.x).normalized;
+                Vector3 p = center[i] + sideUnit * lateralOffset;
+                v[i * 2] = OnGround(p - sideUnit * halfW, lift);
+                v[i * 2 + 1] = OnGround(p + sideUnit * halfW, lift);
+                uvs[i * 2] = new Vector2(0f, distAlong * 0.14f);
+                uvs[i * 2 + 1] = new Vector2(1f, distAlong * 0.14f);
+                if (i == center.Length - 1) continue;
+                int k = i * 6, a = i * 2;
+                t[k] = a; t[k + 1] = a + 1; t[k + 2] = a + 2;
+                t[k + 3] = a + 1; t[k + 4] = a + 3; t[k + 5] = a + 2;
             }
-            if (crackMat)
-            {
-                float[] crackXs = { -22f, -6f, 10f, 29f, 48f, 66f };
-                float[] crackZs = { 16.4f, 19.6f, 17.5f, 19.2f, 16.8f, 18.8f };
-                for (int i = 0; i < crackXs.Length; i++)
-                {
-                    AddFlatDecal(group.transform, $"Road_Crack_{i}", quadMesh, crackMat,
-                        crackXs[i], crackZs[i], 0.058f, 4.2f, 4.2f, i * 47f);
-                }
-            }
-        }
-
-        private static Material TransparentDecalMaterial(string name, string texturePath, Color tint)
-        {
-            Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
-            if (!tex) return null;
-            if (!AssetDatabase.IsValidFolder(MaterialFolder))
-                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
-            string path = MaterialFolder + "/L01_" + name + ".mat";
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (!mat)
-            {
-                mat = new Material(shader) { name = "L01_" + name };
-                AssetDatabase.CreateAsset(mat, path);
-            }
-            else if (mat.shader != shader)
-            {
-                mat.shader = shader;
-            }
-            if (mat.HasProperty("_Surface"))
-            {
-                mat.SetFloat("_Surface", 1f);
-                mat.SetFloat("_Blend", 0f);
-                mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                mat.SetFloat("_ZWrite", 0f);
-                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                mat.SetOverrideTag("RenderType", "Transparent");
-                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 10;
-            }
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
-            if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
-            EditorUtility.SetDirty(mat);
-            return mat;
-        }
-
-        private static void AddFlatDecal(Transform parent, string name, Mesh quadMesh, Material mat,
-            float x, float z, float lift, float width, float length, float yaw)
-        {
+            Mesh mesh = new Mesh { name = "L01_" + name };
+            mesh.vertices = v; mesh.uv = uvs; mesh.triangles = t; mesh.RecalculateNormals();
+            mesh = SaveMesh(mesh, "L01_" + name);
             GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
             go.transform.SetParent(parent, false);
-            go.transform.SetPositionAndRotation(
-                new Vector3(x, GroundHeight(x, z) + lift, z),
-                Quaternion.Euler(90f, yaw, 0f));
-            go.transform.localScale = new Vector3(width, length, 1f);
-            go.GetComponent<MeshFilter>().sharedMesh = quadMesh;
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
             MeshRenderer mr = go.GetComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = true;
             GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
         }
 
@@ -474,14 +557,31 @@ namespace MobileTacticalFPS.Editor
         private static void BuildStrip(Transform parent, string name, Vector3[] line,
             float width, Material material)
         {
-            var points = new System.Collections.Generic.List<Vector3>();
-            for (int i = 0; i < line.Length - 1; i++)
+            // Two Chaikin corner-smoothing passes produce organic curved desert paths (endpoints fixed).
+            var smooth = new System.Collections.Generic.List<Vector3>(line);
+            for (int pass = 0; pass < 2; pass++)
             {
-                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(line[i], line[i + 1]) / 3f));
-                for (int j = 0; j < steps; j++)
-                    points.Add(Vector3.Lerp(line[i], line[i + 1], j / (float)steps));
+                if (smooth.Count < 3) break;
+                var next = new System.Collections.Generic.List<Vector3>(smooth.Count * 2);
+                next.Add(smooth[0]);
+                for (int i = 0; i < smooth.Count - 1; i++)
+                {
+                    Vector3 p0 = smooth[i];
+                    Vector3 p1 = smooth[i + 1];
+                    next.Add(Vector3.Lerp(p0, p1, 0.25f));
+                    next.Add(Vector3.Lerp(p0, p1, 0.75f));
+                }
+                next.Add(smooth[smooth.Count - 1]);
+                smooth = next;
             }
-            points.Add(line[line.Length - 1]);
+            var points = new System.Collections.Generic.List<Vector3>();
+            for (int i = 0; i < smooth.Count - 1; i++)
+            {
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(smooth[i], smooth[i + 1]) / 2.5f));
+                for (int j = 0; j < steps; j++)
+                    points.Add(Vector3.Lerp(smooth[i], smooth[i + 1], j / (float)steps));
+            }
+            points.Add(smooth[smooth.Count - 1]);
             Vector3[] vertices = new Vector3[points.Count * 2];
             Vector2[] uvs = new Vector2[points.Count * 2];
             int[] triangles = new int[(points.Count - 1) * 6];
@@ -491,8 +591,8 @@ namespace MobileTacticalFPS.Editor
                 if (i > 0) distAlong += Vector3.Distance(points[i - 1], points[i]);
                 Vector3 delta = points[Mathf.Min(i + 1, points.Count - 1)] - points[Mathf.Max(i - 1, 0)];
                 Vector3 side = new Vector3(-delta.z, 0f, delta.x).normalized * width * 0.5f;
-                vertices[i * 2] = OnGround(points[i] - side, 0.055f);
-                vertices[i * 2 + 1] = OnGround(points[i] + side, 0.055f);
+                vertices[i * 2] = OnGround(points[i] - side, 0.065f);
+                vertices[i * 2 + 1] = OnGround(points[i] + side, 0.065f);
                 uvs[i * 2] = new Vector2(0f, distAlong * 0.16f);
                 uvs[i * 2 + 1] = new Vector2(1f, distAlong * 0.16f);
                 if (i == points.Count - 1) continue;
@@ -506,7 +606,9 @@ namespace MobileTacticalFPS.Editor
             GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
             go.transform.SetParent(parent, false);
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            go.GetComponent<MeshRenderer>().sharedMaterial = material;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = material;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         private static void BuildRoadMarkings(Transform parent, Material material)
@@ -516,10 +618,168 @@ namespace MobileTacticalFPS.Editor
                 GameObject dash = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 dash.name = "Road_CenterDash_" + x;
                 dash.transform.SetParent(parent, false);
-                dash.transform.position = new Vector3(x, 0.07f, 18f);
+                dash.transform.position = new Vector3(x, 0.088f, 18f);
                 dash.transform.localScale = new Vector3(3f, 0.015f, 0.18f);
                 UnityEngine.Object.DestroyImmediate(dash.GetComponent<Collider>());
-                dash.GetComponent<MeshRenderer>().sharedMaterial = material;
+                MeshRenderer mr = dash.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = material;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
+        private static void BuildHighwayDetails(Transform parent, Material darkSteel, Material concreteTrim)
+        {
+            GameObject group = new GameObject("Highway_Storytelling");
+            group.transform.SetParent(parent, false);
+            Material wood = StylizedFlatMaterial("WeatheredWood", new Color(0.38f, 0.27f, 0.19f), 0.08f);
+            Material accent = StylizedFlatMaterial("GateAccent", new Color(0.86f, 0.56f, 0.16f), 0.18f);
+            Material dangerRed = StylizedFlatMaterial("DangerCrimson", new Color(0.74f, 0.18f, 0.14f), 0.16f);
+
+            // ONE continuous unbroken powerline from north canyon entrance around the west bend past the east roadblock.
+            Vector2[] mainLine = {
+                new Vector2(-49.5f, 184f), new Vector2(-49.5f, 148f), new Vector2(-49.5f, 112f),
+                new Vector2(-49.5f, 76f),  new Vector2(-49.5f, 42f),  new Vector2(-37f, 25.4f),
+                new Vector2(-12f, 25.4f),  new Vector2(16f, 25.4f),   new Vector2(44f, 25.4f),
+                new Vector2(72f, 25.4f),   new Vector2(100f, 25.4f),  new Vector2(124f, 29f)
+            };
+            BuildContinuousUtilityLine(group.transform, "PowerPole", mainLine, wood, darkSteel,
+                out Vector3[] leftIns, out Vector3[] rightIns);
+
+            // Feeder drop-lines wiring nearby poles straight into watchtowers and east bunker.
+            BuildSaggingCable(group.transform, "Feeder_TowerA",
+                leftIns[4], new Vector3(-57f, GroundHeight(-57f, -2f) + 9.8f, -2f), 1.35f, darkSteel);
+            BuildSaggingCable(group.transform, "Feeder_TowerB",
+                rightIns[9], new Vector3(70f, GroundHeight(70f, 10f) + 9.8f, 10f), 1.05f, darkSteel);
+            BuildSaggingCable(group.transform, "Feeder_Bunker",
+                leftIns[9], new Vector3(62f, GroundHeight(62f, -2f) + 3.7f, -2f), 1.45f, darkSteel);
+
+            // Reflective highway bollards along west bend and north shoulder (collider-free)
+            Vector2[] bollards = {
+                new Vector2(-48.0f, 36f), new Vector2(-47.0f, 28f),
+                new Vector2(-41.5f, 22.5f), new Vector2(-33.5f, 23.8f),
+                new Vector2(-22f, 23.6f), new Vector2(-8f, 23.6f), new Vector2(6f, 23.6f),
+                new Vector2(20f, 23.6f), new Vector2(34f, 23.6f), new Vector2(48f, 23.6f),
+                new Vector2(62f, 23.6f), new Vector2(76f, 23.6f), new Vector2(90f, 23.6f)
+            };
+            for (int i = 0; i < bollards.Length; i++)
+            {
+                Vector2 bp = bollards[i];
+                float gy = GroundHeight(bp.x, bp.y);
+                DecorativeBox(group.transform, $"RoadBollard_{i}_Post",
+                    new Vector3(bp.x, gy + 0.42f, bp.y), Quaternion.identity,
+                    new Vector3(0.12f, 0.92f, 0.12f), darkSteel);
+                DecorativeBox(group.transform, $"RoadBollard_{i}_Reflector",
+                    new Vector3(bp.x, gy + 0.86f, bp.y), Quaternion.identity,
+                    new Vector3(0.14f, 0.16f, 0.14f), accent);
+            }
+
+            // Stone marker posts along south highway edge (z = 12.6, collider-free)
+            for (int mx = -24; mx <= 72; mx += 16)
+            {
+                float gy = GroundHeight(mx, 12.6f);
+                DecorativeBox(group.transform, $"SouthMarker_{mx}",
+                    new Vector3(mx, gy + 0.30f, 12.6f), Quaternion.identity,
+                    new Vector3(0.24f, 0.68f, 0.24f), concreteTrim);
+                DecorativeBox(group.transform, $"SouthMarkerCap_{mx}",
+                    new Vector3(mx, gy + 0.64f, 12.6f), Quaternion.identity,
+                    new Vector3(0.26f, 0.10f, 0.26f), accent);
+            }
+
+            // Tactical danger threshold warning signboards marking the watched killzone boundary
+            BuildDangerSignboard(group.transform, "DangerSign_West", -36f, 11.5f, 15f, darkSteel, accent, dangerRed);
+            BuildDangerSignboard(group.transform, "DangerSign_MidW", -8f, 12.2f, 0f, darkSteel, accent, dangerRed);
+            BuildDangerSignboard(group.transform, "DangerSign_MidE", 36f, 12.2f, 0f, darkSteel, accent, dangerRed);
+            BuildDangerSignboard(group.transform, "DangerSign_East", 58f, 12.2f, -15f, darkSteel, accent, dangerRed);
+
+            // Wooden culvert planks along Dry Creek approach (collider-free, flush with trail)
+            BuildCulvertPlanks(group.transform, "DryCreek_BridgePlanks_A", -112f, -54f, 32f, wood);
+            BuildCulvertPlanks(group.transform, "DryCreek_BridgePlanks_B", -75f, -34f, 26f, wood);
+        }
+
+        private static void BuildContinuousUtilityLine(Transform parent, string prefix, Vector2[] positions,
+            Material wood, Material steel, out Vector3[] leftInsulators, out Vector3[] rightInsulators)
+        {
+            leftInsulators = new Vector3[positions.Length];
+            rightInsulators = new Vector3[positions.Length];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                float x = positions[i].x, z = positions[i].y;
+                float gy = GroundHeight(x, z);
+                Vector2 tangent = i == 0
+                    ? positions[1] - positions[0]
+                    : (i == positions.Length - 1 ? positions[i] - positions[i - 1] : positions[i + 1] - positions[i - 1]);
+                float armYaw = Mathf.Atan2(tangent.x, tangent.y) * Mathf.Rad2Deg;
+                Quaternion armRot = Quaternion.Euler(0f, armYaw, 0f);
+
+                GameObject pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                pole.name = $"{prefix}_{i}";
+                pole.transform.SetParent(parent, false);
+                UnityEngine.Object.DestroyImmediate(pole.GetComponent<Collider>());
+                pole.transform.position = new Vector3(x, gy + 3.3f, z);
+                pole.transform.localScale = new Vector3(0.26f, 3.7f, 0.26f);
+                pole.GetComponent<MeshRenderer>().sharedMaterial = wood;
+                GameObjectUtility.SetStaticEditorFlags(pole, StaticEditorFlags.BatchingStatic);
+
+                Vector3 armCenter = new Vector3(x, gy + 6.6f, z);
+                DecorativeBox(parent, $"{prefix}_{i}_Arm", armCenter, armRot, new Vector3(2.1f, 0.16f, 0.16f), wood);
+
+                Vector3 leftPos = armCenter + armRot * new Vector3(-0.85f, 0.14f, 0f);
+                Vector3 rightPos = armCenter + armRot * new Vector3(0.85f, 0.14f, 0f);
+                DecorativeBox(parent, $"{prefix}_{i}_InsL", leftPos, armRot, new Vector3(0.14f, 0.18f, 0.14f), steel);
+                DecorativeBox(parent, $"{prefix}_{i}_InsR", rightPos, armRot, new Vector3(0.14f, 0.18f, 0.14f), steel);
+                leftInsulators[i] = leftPos + Vector3.up * 0.08f;
+                rightInsulators[i] = rightPos + Vector3.up * 0.08f;
+            }
+            for (int i = 0; i < positions.Length - 1; i++)
+            {
+                BuildSaggingCable(parent, $"{prefix}_CableL_{i}", leftInsulators[i], leftInsulators[i + 1], 0.95f, steel);
+                BuildSaggingCable(parent, $"{prefix}_CableR_{i}", rightInsulators[i], rightInsulators[i + 1], 0.95f, steel);
+            }
+        }
+
+        private static void BuildDangerSignboard(Transform parent, string name, float x, float z, float yaw,
+            Material steel, Material amber, Material crimson)
+        {
+            float gy = GroundHeight(x, z);
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            DecorativeBox(parent, name + "_Post", new Vector3(x, gy + 0.85f, z), rot,
+                new Vector3(0.10f, 1.80f, 0.10f), steel);
+            Vector3 boardPos = new Vector3(x, gy + 1.55f, z);
+            DecorativeBox(parent, name + "_Board", boardPos, rot,
+                new Vector3(0.95f, 0.52f, 0.07f), crimson);
+            DecorativeBox(parent, name + "_ChevronTop", boardPos + rot * new Vector3(0f, 0.12f, -0.045f), rot,
+                new Vector3(0.76f, 0.10f, 0.03f), amber);
+            DecorativeBox(parent, name + "_ChevronBot", boardPos + rot * new Vector3(0f, -0.12f, -0.045f), rot,
+                new Vector3(0.76f, 0.10f, 0.03f), amber);
+        }
+
+        private static void BuildCulvertPlanks(Transform parent, string name, float x, float z, float yaw, Material wood)
+        {
+            float gy = GroundHeight(x, z);
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            for (int i = -2; i <= 2; i++)
+            {
+                Vector3 p = new Vector3(x, gy + 0.072f, z) + rot * new Vector3(0f, 0f, i * 0.52f);
+                DecorativeBox(parent, $"{name}_{i + 2}", p, rot, new Vector3(3.4f, 0.07f, 0.36f), wood);
+            }
+        }
+
+        private static void BuildSaggingCable(Transform parent, string name, Vector3 a, Vector3 b, float sag, Material mat)
+        {
+            const int segs = 6;
+            for (int s = 0; s < segs; s++)
+            {
+                float t0 = s / (float)segs;
+                float t1 = (s + 1) / (float)segs;
+                Vector3 p0 = Vector3.Lerp(a, b, t0) + Vector3.down * (sag * 4f * t0 * (1f - t0));
+                Vector3 p1 = Vector3.Lerp(a, b, t1) + Vector3.down * (sag * 4f * t1 * (1f - t1));
+                Vector3 mid = (p0 + p1) * 0.5f;
+                Vector3 dir = p1 - p0;
+                float len = dir.magnitude;
+                if (len < 0.01f) continue;
+                GameObject seg = DecorativeBox(parent, $"{name}_{s}", mid, Quaternion.LookRotation(dir),
+                    new Vector3(0.045f, 0.045f, len + 0.03f), mat);
+                seg.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
         }
 
@@ -554,8 +814,11 @@ namespace MobileTacticalFPS.Editor
             const string logs = nature + "Trees/PT_Pine_Tree_03_logs.prefab";
             const string stump = nature + "Trees/PT_Pine_Tree_03_stump.prefab";
 
-            // 1. Insertion camp storytelling (Spawn area)
-            Place(parent, "Insertion_FieldTent", military + "Buildings/Tent_002.prefab", -161f, -82f, -30f, true);
+            // 1. Insertion camp storytelling (Spawn area) with grounded concrete slab
+            Material slabMat = StylizedFlatMaterial("ConcreteTrim", new Color(0.46f, 0.48f, 0.51f), 0.16f);
+            BuildPropFoundation(parent, "Insertion_TentPad", -161f, -82f, -30f, 7.0f, 5.2f, slabMat);
+            GameObject spawnTent = Place(parent, "Insertion_FieldTent", military + "Buildings/Tent_002.prefab", -161f, -82f, -30f, true);
+            SnapObjectBottomToGround(spawnTent, 0.04f);
             Place(parent, "Insertion_SupplyCrate", military + "Decorations/Box_003.prefab", -156f, -77f, 12f, true);
             Place(parent, "Insertion_CrateB", military + "Decorations/Box_005.prefab", -154f, -81f, -18f, true);
             Place(parent, "Insertion_Barrel", military + "Decorations/Barrel_005.prefab", -159f, -75f, 40f, true);
@@ -592,13 +855,17 @@ namespace MobileTacticalFPS.Editor
             Place(parent, "TowerB_Barrel", military + "Decorations/Barrel_005.prefab", 73.5f, 6.5f, 18f, true);
             Place(parent, "TowerB_Crate", military + "Decorations/Box_003.prefab", 66.5f, 6.5f, -20f, true);
 
-            // 3. Extraction camp storytelling
-            Place(parent, "Extraction_FieldTent", military + "Buildings/Tent_010.prefab", 109f, -57f, -20f, true);
-            Place(parent, "Extraction_RadioStation", military + "Buildings/Radiostation_001.prefab", 135f, -54f, -20f, true);
+            // 3. Extraction camp storytelling with grounded concrete pads & clean crates
+            BuildPropFoundation(parent, "Extraction_TentPad", 109f, -57f, -20f, 7.0f, 5.2f, slabMat);
+            GameObject extTent = Place(parent, "Extraction_FieldTent", military + "Buildings/Tent_010.prefab", 109f, -57f, -20f, true);
+            SnapObjectBottomToGround(extTent, 0.04f);
+            BuildPropFoundation(parent, "Extraction_RadioPad", 135f, -54f, -20f, 6.4f, 4.6f, slabMat);
+            GameObject radio = Place(parent, "Extraction_RadioStation", military + "Buildings/Radiostation_001.prefab", 135f, -54f, -20f, true);
+            SnapObjectBottomToGround(radio, 0.04f);
             Place(parent, "Extraction_Barrier", military + "Decorations/Barrier_006.prefab", 119.5f, -53.2f, 35f, true);
             Place(parent, "Extraction_BarrierB", military + "Decorations/Barrier_008.prefab", 129f, -41f, -15f, true);
             Place(parent, "Extraction_Hedgehog", military + "Decorations/Hedgehog_001.prefab", 126f, -53f, 20f, true);
-            Place(parent, "Extraction_Crate22", military + "Decorations/Box_022.prefab", 118f, -56f, 10f, true);
+            Place(parent, "Extraction_Crate22", military + "Decorations/Box_003.prefab", 118f, -56f, 10f, true);
             Place(parent, "Extraction_Barrel", military + "Decorations/Barrel_005.prefab", 128f, -50f, 45f, true);
             Place(parent, "Extraction_Tires", military + "Decorations/Tires_001.prefab", 114f, -53f, 8f, false);
             GameObject gen = Place(parent, "East_Generator", military + "Vehicles/Generator_004.prefab", 82f, -12.5f, 45f, true);
@@ -687,6 +954,68 @@ namespace MobileTacticalFPS.Editor
                          new Vector2(93f,-59f), new Vector2(119f,-24f) })
                 Place(parent, "RockCluster", riverPile, p.x, p.y, p.x * 11f, true, 1.15f);
 
+            // 7b. Upper-crest rock crags breaking smooth ridge domes (collider-free silhouette dressing)
+            var crestRocks = new (string name, float x, float z, Vector3 s, float y, float tilt)[]
+            {
+                ("NorthCrest_Rock_0", -32f, 44f, new Vector3(3.4f, 1.9f, 2.8f), 15f, 6f),
+                ("NorthCrest_Rock_1", -20f, 48f, new Vector3(3.8f, 2.3f, 3.0f), -42f, -5f),
+                ("NorthCrest_Rock_2", -8f, 46f, new Vector3(3.3f, 2.0f, 2.7f), 78f, 7f),
+                ("NorthCrest_Rock_3", 2f, 50f, new Vector3(4.1f, 2.6f, 3.2f), 120f, -6f),
+                ("NorthCrest_Rock_4", 14f, 47f, new Vector3(3.6f, 2.1f, 2.9f), -18f, 5f),
+                ("NorthCrest_Rock_5", 24f, 51f, new Vector3(4.2f, 2.5f, 3.1f), 55f, -7f),
+                ("NorthCrest_Rock_6", 34f, 45f, new Vector3(3.5f, 2.2f, 2.8f), 140f, 6f),
+                ("NorthCrest_Rock_7", 42f, 43f, new Vector3(3.2f, 1.8f, 2.6f), -65f, -4f),
+                ("EastCrest_Rock_0", 113f, 31f, new Vector3(3.6f, 2.2f, 3.0f), 22f, 5f),
+                ("EastCrest_Rock_1", 119f, 25f, new Vector3(3.9f, 2.4f, 3.1f), -48f, -6f),
+                ("EastCrest_Rock_2", 117f, 10f, new Vector3(3.4f, 2.0f, 2.8f), 95f, 6f),
+                ("EastCrest_Rock_3", 124f, 15f, new Vector3(3.7f, 2.3f, 2.9f), 15f, -5f),
+            };
+            for (int i = 0; i < crestRocks.Length; i++)
+            {
+                var cr = crestRocks[i];
+                GameObject rock = Place(parent, cr.name, rockA, cr.x, cr.z, cr.y, false, 1f);
+                rock.transform.localScale = Vector3.Scale(rock.transform.localScale, cr.s);
+                rock.transform.SetPositionAndRotation(OnGround(new Vector3(cr.x, 0f, cr.z), -0.35f),
+                    Quaternion.Euler(cr.tilt, cr.y, cr.tilt * 0.5f));
+                ApplyStylizedRockMaterial(rock, i % 3);
+            }
+
+            // 7c. Sparse stylized desert cacti along outer creek foothills & slopes (unified arid olive-sage palette)
+            string cactusA = military + "Decorations/Cactus_001.prefab";
+            string cactusB = military + "Decorations/Cactus_002.prefab";
+            Vector2[] cactusSpots = {
+                new Vector2(-153f, -58f), new Vector2(-136f, -76f), new Vector2(-119f, -44f),
+                new Vector2(-101f, -60f), new Vector2(-92f, -24f), new Vector2(-74f, -48f),
+                new Vector2(-62f, -15f), new Vector2(-34f, -29f), new Vector2(-12f, -24f),
+                new Vector2(18f, -22f), new Vector2(44f, -29f), new Vector2(81f, 32f),
+                new Vector2(101f, -56f), new Vector2(131f, -31f)
+            };
+            for (int i = 0; i < cactusSpots.Length; i++)
+            {
+                Vector2 cp = cactusSpots[i];
+                float scale = 0.85f + (i % 4) * 0.12f;
+                GameObject cactus = Place(parent, "DesertCactus_" + i, i % 2 == 0 ? cactusA : cactusB, cp.x, cp.y, i * 63f, false, scale);
+                ApplyStylizedFoliageMaterial(cactus, "sage");
+            }
+
+            // 7d. Rich arid scree & scrub clusters framing approach, ambush & extraction corridors (collider-free)
+            Vector2[] clusterSpots = {
+                new Vector2(-135f, -57f), new Vector2(-116f, -62f), new Vector2(-100f, -37f),
+                new Vector2(-84f, -44f),  new Vector2(-64f, -18f),  new Vector2(-56f, -14f),
+                new Vector2(-36f, -11f),  new Vector2(-18f, -6f),   new Vector2(6f, -9f),
+                new Vector2(36f, -11f),   new Vector2(68f, -26f),   new Vector2(94f, -29f),
+                new Vector2(114f, -37f)
+            };
+            for (int i = 0; i < clusterSpots.Length; i++)
+                PlaceDesertCluster(parent, i, clusterSpots[i].x, clusterSpots[i].y, genericRock, riverPile, deadShrub, grass03, grass08);
+
+            // Wooden supply pallets near Insertion and Bunker for lived-in tactical storytelling (collider-free)
+            Material palletWood = StylizedFlatMaterial("WeatheredWood", new Color(0.38f, 0.27f, 0.19f), 0.08f);
+            DecorativeBox(parent, "Insertion_Pallet", new Vector3(-155.5f, GroundHeight(-155.5f, -79f) + 0.08f, -79f),
+                Quaternion.Euler(0f, 18f, 0f), new Vector3(1.6f, 0.14f, 1.2f), palletWood);
+            DecorativeBox(parent, "Bunker_Pallet", new Vector3(58.8f, GroundHeight(58.8f, -7.8f) + 0.08f, -7.8f),
+                Quaternion.Euler(0f, -14f, 0f), new Vector3(1.5f, 0.14f, 1.15f), palletWood);
+
             // 8. East roadblock & rockslide (natural road termination at x=96..112; avoid neon Barrier_004!)
             Place(parent, "Roadblock_Hedgehog_A", military + "Decorations/Hedgehog_001.prefab", 97f, 17f, 15f, true);
             Place(parent, "Roadblock_Hedgehog_B", military + "Decorations/Hedgehog_001.prefab", 100f, 21f, -35f, true);
@@ -719,6 +1048,7 @@ namespace MobileTacticalFPS.Editor
                 string tPath = nature + "Trees/PT_Pine_Tree_03_dead.prefab";
                 float s = 0.85f + (i % 5) * 0.1f;
                 GameObject tree = Place(parent, "DeadPine_" + i, tPath, p.x, p.y, p.x * 17f, false, s);
+                ApplyStylizedFoliageMaterial(tree, "wood");
                 tree.transform.position += Vector3.down * 0.35f;
                 CapsuleCollider trunk = tree.AddComponent<CapsuleCollider>();
                 trunk.center = new Vector3(0f, 2.4f, 0f);
@@ -739,12 +1069,14 @@ namespace MobileTacticalFPS.Editor
             for (int i = 0; i < shrubSpots.Length; i++)
             {
                 Vector2 p = shrubSpots[i];
-                string sPath = (i % 3 == 0) ? deadShrub : (i % 3 == 1 ? grass03 : grass08);
-                Place(parent, "DryFoliage_" + i, sPath, p.x, p.y, i * 47f, false, 0.9f + (i % 3) * 0.2f);
+                bool isDeadShrub = (i % 3 == 0);
+                string sPath = isDeadShrub ? deadShrub : (i % 3 == 1 ? grass03 : grass08);
+                GameObject fol = Place(parent, "DryFoliage_" + i, sPath, p.x, p.y, i * 47f, false, 0.9f + (i % 3) * 0.2f);
+                ApplyStylizedFoliageMaterial(fol, isDeadShrub ? "wood" : "grass");
             }
-            Place(parent, "Creek_Logs", logs, -104f, -35f, -30f, false);
-            Place(parent, "Creek_Stump", stump, -69f, -20f, 18f, false);
-            Place(parent, "East_Stump", stump, 98f, -49f, 40f, false);
+            ApplyStylizedFoliageMaterial(Place(parent, "Creek_Logs", logs, -104f, -35f, -30f, false), "wood");
+            ApplyStylizedFoliageMaterial(Place(parent, "Creek_Stump", stump, -69f, -20f, 18f, false), "wood");
+            ApplyStylizedFoliageMaterial(Place(parent, "East_Stump", stump, 98f, -49f, 40f, false), "wood");
 
             // 11. Military cover dressing around key landmarks (keeping parapet sightline clear!)
             DressCoverProps(parent, military);
@@ -752,30 +1084,134 @@ namespace MobileTacticalFPS.Editor
 
         private static void BuildHorizonMountains(Transform parent)
         {
-            // Two continuous, low, organic desert-ridge rings fading into the pre-dawn fog.
-            // Replaces pointy cartoon pyramid prefabs with realistic wide canyon mesas.
-            Material innerMat = LevelMaterial("DistantMountain_Inner", new Color(0.26f, 0.27f, 0.34f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", null, 0.04f, 0.2f, new Vector2(8f, 2f));
-            Material outerMat = LevelMaterial("DistantMountain_Outer", new Color(0.22f, 0.24f, 0.32f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", null, 0.03f, 0.15f, new Vector2(10f, 2f));
+            // Three concentric 2-tier faceted low-poly mountain ranges harmonized with warm desert dawn.
+            Material nearMat = StylizedFlatMaterial("DistantMountain_Near", new Color(0.48f, 0.34f, 0.34f), 0.04f);
+            Material midMat = StylizedFlatMaterial("DistantMountain_Inner", new Color(0.36f, 0.28f, 0.36f), 0.04f);
+            Material farMat = StylizedFlatMaterial("DistantMountain_Outer", new Color(0.26f, 0.24f, 0.35f), 0.03f);
 
             GameObject group = new GameObject("Horizon_Mountains");
             group.transform.SetParent(parent, false);
 
             Vector2 center = new Vector2(-15f, 10f);
-            BuildRidgeRing(group.transform, "Horizon_RidgeInner", center, 215f, 18f, 14f, 28f, 1.3f, innerMat, 96);
-            BuildRidgeRing(group.transform, "Horizon_RidgeOuter", center, 275f, 26f, 26f, 46f, 2.9f, outerMat, 96);
+            BuildRidgeRing(group.transform, "Horizon_RidgeNear", center, 195f, 16f, 12f, 26f, 0.7f, nearMat, 84);
+            BuildRidgeRing(group.transform, "Horizon_RidgeInner", center, 255f, 24f, 26f, 50f, 1.9f, midMat, 84);
+            BuildRidgeRing(group.transform, "Horizon_RidgeOuter", center, 325f, 32f, 44f, 78f, 3.2f, farMat, 96);
+        }
+
+        private static void BuildStylizedSkyClouds(Transform parent)
+        {
+            // 16 faceted low-poly 3D cloud clusters drifting gently across the stylized graphic sky (fog-exempt).
+            Mesh cloudMesh = SaveMesh(BuildFacetedCloudClusterMesh(), "L01_SkyCloudMesh");
+            Shader cloudShader = Shader.Find("MobileTacticalFPS/StylizedCloud");
+            string cloudMatPath = MaterialFolder + "/L01_SkyCloud.mat";
+            Material cloudMat = AssetDatabase.LoadAssetAtPath<Material>(cloudMatPath);
+            if (cloudShader)
+            {
+                if (!cloudMat)
+                {
+                    cloudMat = new Material(cloudShader) { name = "L01_SkyCloud" };
+                    AssetDatabase.CreateAsset(cloudMat, cloudMatPath);
+                }
+                else if (cloudMat.shader != cloudShader)
+                {
+                    cloudMat.shader = cloudShader;
+                }
+                cloudMat.SetColor("_TopColor", new Color(0.98f, 0.80f, 0.66f, 1f));
+                cloudMat.SetColor("_BottomColor", new Color(0.68f, 0.46f, 0.48f, 1f));
+                EditorUtility.SetDirty(cloudMat);
+            }
+            else
+            {
+                cloudMat = UnlitColorMaterial("SkyCloud", new Color(0.95f, 0.74f, 0.60f, 1f));
+            }
+            GameObject root = new GameObject("Stylized_SkyClouds");
+            root.transform.SetParent(parent, false);
+            root.AddComponent<MobileTacticalFPS.VFX.SlowCloudDrift>();
+
+            Vector2 center = new Vector2(-15f, 10f);
+            const int count = 16;
+            for (int i = 0; i < count; i++)
+            {
+                float a = (i / (float)count) * Mathf.PI * 2f + 0.19f * (i % 3);
+                float radius = 155f + (i % 4) * 38f;
+                float y = 78f + (i % 3) * 16f;
+                Vector3 pos = new Vector3(center.x + Mathf.Cos(a) * radius, y, center.y + Mathf.Sin(a) * radius);
+                GameObject c = new GameObject($"SkyCloud_{i}", typeof(MeshFilter), typeof(MeshRenderer));
+                c.transform.SetParent(root.transform, false);
+                c.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, a * Mathf.Rad2Deg + 90f, 0f));
+                float sx = 1.15f + (i % 3) * 0.45f;
+                float sy = 0.75f + (i % 2) * 0.25f;
+                float sz = 0.90f + ((i + 1) % 3) * 0.22f;
+                c.transform.localScale = new Vector3(sx, sy, sz);
+                c.GetComponent<MeshFilter>().sharedMesh = cloudMesh;
+                MeshRenderer mr = c.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = cloudMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                mr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+                mr.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
+            }
+        }
+
+        private static Mesh BuildFacetedCloudClusterMesh()
+        {
+            var verts = new System.Collections.Generic.List<Vector3>();
+            var norms = new System.Collections.Generic.List<Vector3>();
+            var tris = new System.Collections.Generic.List<int>();
+
+            void AddPuff(Vector3 offset, Vector3 scale)
+            {
+                // Low-poly 8-segment octa-sphere with flat-shaded unshared facets.
+                const int segs = 8;
+                Vector3 top = offset + new Vector3(0f, scale.y, 0f);
+                Vector3 bot = offset + new Vector3(0f, -scale.y * 0.45f, 0f);
+                Vector3[] mid = new Vector3[segs];
+                for (int i = 0; i < segs; i++)
+                {
+                    float ang = (i / (float)segs) * Mathf.PI * 2f;
+                    float wob = 1f + 0.14f * Mathf.Sin(ang * 3f + offset.x);
+                    mid[i] = offset + new Vector3(Mathf.Cos(ang) * scale.x * wob, scale.y * 0.08f, Mathf.Sin(ang) * scale.z * wob);
+                }
+                for (int i = 0; i < segs; i++)
+                {
+                    Vector3 m0 = mid[i];
+                    Vector3 m1 = mid[(i + 1) % segs];
+                    AddTri(m0, top, m1);
+                    AddTri(m0, m1, bot);
+                }
+            }
+
+            void AddTri(Vector3 a, Vector3 b, Vector3 c)
+            {
+                Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+                int s = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                norms.Add(n); norms.Add(n); norms.Add(n);
+                tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
+            }
+
+            AddPuff(new Vector3(0f, 1.5f, 0f), new Vector3(13f, 6.2f, 8.2f));
+            AddPuff(new Vector3(-11f, -0.5f, 1.5f), new Vector3(9.5f, 4.4f, 6.8f));
+            AddPuff(new Vector3(11.5f, -0.2f, -1.0f), new Vector3(10.2f, 4.8f, 7.0f));
+            AddPuff(new Vector3(4.5f, 3.2f, 2.2f), new Vector3(7.4f, 5.2f, 6.0f));
+
+            Mesh mesh = new Mesh { name = "L01_SkyCloudMesh" };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         private static void BuildRidgeRing(Transform parent, string name, Vector2 center,
             float baseRadius, float radiusVar, float minHeight, float maxHeight, float phase,
             Material mat, int segments)
         {
-            // Cylindrical skirt + rolling ridge crest + broad back slope so the ring is opaque from any angle
-            int ringVerts = segments + 1;
-            Vector3[] verts = new Vector3[ringVerts * 2];
-            Vector2[] uvs = new Vector2[verts.Length];
-            int[] tris = new int[segments * 6];
+            // 2-tier 3D faceted mountain skirt (base -> mid-slope -> jagged peak crest) facing inward.
+            int ringPoints = segments + 1;
+            Vector3[] baseRing = new Vector3[ringPoints];
+            Vector3[] midRing = new Vector3[ringPoints];
+            Vector3[] crestRing = new Vector3[ringPoints];
 
             for (int i = 0; i <= segments; i++)
             {
@@ -786,43 +1222,43 @@ namespace MobileTacticalFPS.Editor
                                    + Mathf.Cos(a * 11f + phase * 0.7f) * 0.25f;
                 float rBase = baseRadius + radialWobble * radiusVar;
 
-                // Broad, natural desert plateau/mesa silhouette (clamped harmonics avoid sharp spikes)
-                float hNoise = 0.5f
-                             + 0.24f * Mathf.Sin(a * 4f + phase * 0.9f)
-                             + 0.16f * Mathf.Sin(a * 9f + phase * 1.7f)
-                             + 0.11f * Mathf.Cos(a * 15f - phase * 0.6f)
-                             + 0.06f * Mathf.Sin(a * 23f + phase * 2.3f);
-                // Flatten peak tops slightly for authentic arid ridge character
-                float plateau = Mathf.Pow(Mathf.Clamp01(hNoise), 0.85f);
-                float h = Mathf.Lerp(minHeight, maxHeight, plateau);
+                // Blend sharp ridged mountain peaks with broad mesa swells for crisp 3D silhouettes.
+                float sharpPeak = 0.55f * (1f - Mathf.Abs(Mathf.Sin(a * 5f + phase * 0.8f)))
+                                + 0.30f * (1f - Mathf.Abs(Mathf.Sin(a * 11f - phase * 1.3f)))
+                                + 0.15f * (1f - Mathf.Abs(Mathf.Sin(a * 19f + phase * 2.1f)));
+                float broadWave = 0.5f + 0.30f * Mathf.Sin(a * 3f + phase) + 0.20f * Mathf.Cos(a * 7f - phase * 0.6f);
+                float hNorm = Mathf.Clamp01(Mathf.Lerp(broadWave, sharpPeak, 0.58f));
+                float h = Mathf.Lerp(minHeight, maxHeight, hNorm);
 
+                float midWobble = 0.5f + 0.5f * Mathf.Sin(a * 9f + phase * 1.5f);
                 float cos = Mathf.Cos(a);
                 float sin = Mathf.Sin(a);
-                float bx = center.x + cos * (rBase - 18f);
-                float bz = center.y + sin * (rBase - 18f);
-                float tx = center.x + cos * rBase;
-                float tz = center.y + sin * rBase;
+                baseRing[i] = new Vector3(center.x + cos * (rBase - 24f), -14f, center.y + sin * (rBase - 24f));
+                midRing[i] = new Vector3(center.x + cos * (rBase - 10f - midWobble * 4f), h * 0.48f, center.y + sin * (rBase - 10f - midWobble * 4f));
+                crestRing[i] = new Vector3(center.x + cos * (rBase + 8f), h, center.y + sin * (rBase + 8f));
+            }
 
-                verts[i * 2] = new Vector3(bx, -10f, bz);
-                verts[i * 2 + 1] = new Vector3(tx, h, tz);
-                uvs[i * 2] = new Vector2(u * 12f, 0f);
-                uvs[i * 2 + 1] = new Vector2(u * 12f, 1f);
+            int vertCount = segments * 12;
+            Vector3[] verts = new Vector3[vertCount];
+            Vector3[] norms = new Vector3[vertCount];
+            Vector2[] uvs = new Vector2[vertCount];
+            int[] tris = new int[vertCount];
+            int cursor = 0;
 
-                if (i < segments)
-                {
-                    int k = i * 6;
-                    int v0 = i * 2;
-                    // Face inward toward the playable valley (left-handed Unity winding)
-                    tris[k] = v0; tris[k + 1] = v0 + 2; tris[k + 2] = v0 + 1;
-                    tris[k + 3] = v0 + 1; tris[k + 4] = v0 + 2; tris[k + 5] = v0 + 3;
-                }
+            for (int i = 0; i < segments; i++)
+            {
+                // Preserve inward-facing left-handed Unity winding on both lower and upper tiers.
+                EmitFlatTri(baseRing[i], baseRing[i + 1], midRing[i], ref cursor, verts, norms, uvs, tris);
+                EmitFlatTri(midRing[i], baseRing[i + 1], midRing[i + 1], ref cursor, verts, norms, uvs, tris);
+                EmitFlatTri(midRing[i], midRing[i + 1], crestRing[i], ref cursor, verts, norms, uvs, tris);
+                EmitFlatTri(crestRing[i], midRing[i + 1], crestRing[i + 1], ref cursor, verts, norms, uvs, tris);
             }
 
             Mesh mesh = new Mesh { name = "L01_" + name };
             mesh.vertices = verts;
+            mesh.normals = norms;
             mesh.uv = uvs;
             mesh.triangles = tris;
-            mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             mesh = SaveMesh(mesh, "L01_" + name);
 
@@ -836,6 +1272,17 @@ namespace MobileTacticalFPS.Editor
             GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
         }
 
+        private static void EmitFlatTri(Vector3 a, Vector3 b, Vector3 c, ref int cursor,
+            Vector3[] verts, Vector3[] norms, Vector2[] uvs, int[] tris)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+            verts[cursor] = a; verts[cursor + 1] = b; verts[cursor + 2] = c;
+            norms[cursor] = n; norms[cursor + 1] = n; norms[cursor + 2] = n;
+            uvs[cursor] = Vector2.zero; uvs[cursor + 1] = Vector2.right; uvs[cursor + 2] = Vector2.up;
+            tris[cursor] = cursor; tris[cursor + 1] = cursor + 1; tris[cursor + 2] = cursor + 2;
+            cursor += 3;
+        }
+
         private static void DressCoverProps(Transform parent, string military)
         {
             string b06 = military + "Decorations/Barrier_006.prefab";
@@ -843,11 +1290,11 @@ namespace MobileTacticalFPS.Editor
             string b08 = military + "Decorations/Barrier_008.prefab";
             string box03 = military + "Decorations/Box_003.prefab";
             string box05 = military + "Decorations/Box_005.prefab";
-            string box22 = military + "Decorations/Box_022.prefab";
             string barrel = military + "Decorations/Barrel_005.prefab";
             string tires = military + "Decorations/Tires_001.prefab";
             string mortar = military + "Decorations/Mortar_001.prefab";
             string hedgehog = military + "Decorations/Hedgehog_001.prefab";
+            string mg04 = military + "Vehicles/Machine_gun_004.prefab";
 
             // Observation point dressing (keep >=1m clear of concrete walls & pilasters)
             Place(parent, "Lookout_Barrier", b06, -45.5f, -3.1f, 0f, false);
@@ -885,10 +1332,22 @@ namespace MobileTacticalFPS.Editor
 
             Place(parent, "Bunker_Barrier_A", b06, 55.5f, 0.8f, -20f, false);
             Place(parent, "Bunker_Barrier_B", b08, 68.2f, -4.5f, -20f, false);
-            Place(parent, "Bunker_Crate", box22, 59.5f, -6.6f, 12f, false);
-            Place(parent, "Bunker_Barrel", barrel, 64.8f, -6.4f, 35f, false);
+            Place(parent, "Bunker_Crate", box05, 59.5f, -6.6f, 12f, false);
+            Place(parent, "Bunker_Barrel", barrel, 57.6f, -6.4f, 35f, false);
             Place(parent, "Bunker_Mortar", mortar, 54.5f, -5.8f, 145f, false);
             Place(parent, "Bunker_Hedgehog", hedgehog, 56f, 2.8f, -15f, true);
+            // Rooftop MG mounted cleanly atop EastExit_Bunker roof (collider-free, keeps firing slit clear)
+            Quaternion bRot = Quaternion.Euler(0f, -20f, 0f);
+            GameObject mgPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(mg04);
+            if (mgPrefab)
+            {
+                GameObject mg = (GameObject)PrefabUtility.InstantiatePrefab(mgPrefab, parent);
+                mg.name = "Bunker_RoofMG";
+                foreach (Collider c in mg.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.DestroyImmediate(c);
+                Vector3 mgPos = new Vector3(62f, bGround + 3.68f, -2f) + bRot * new Vector3(-1.35f, 0f, -0.85f);
+                mg.transform.SetPositionAndRotation(mgPos, Quaternion.Euler(0f, -60f, 0f));
+                GameObjectUtility.SetStaticEditorFlags(mg, StaticEditorFlags.BatchingStatic);
+            }
 
             // Extraction lane micro-cover & checkpoint gate dressing
             Place(parent, "EastCoverA_Sandbag", b07, 55.5f, -12.2f, -25f, false);
@@ -898,7 +1357,7 @@ namespace MobileTacticalFPS.Editor
             Place(parent, "Gate_Hedgehog_L", hedgehog, 124f, -52.5f, 10f, true);
             Place(parent, "Gate_Hedgehog_R", hedgehog, 124f, -39.5f, -25f, true);
             Place(parent, "Gate_Barrel_L", barrel, 122.0f, -51.4f, 30f, false);
-            Place(parent, "Gate_Crate_R", box22, 126.2f, -41.0f, 15f, false);
+            Place(parent, "Gate_Crate_R", box05, 126.2f, -41.0f, 15f, false);
         }
 
         private static void BuildTowerPlinth(Transform tower, Transform parent, float x, float z, float size)
@@ -939,9 +1398,102 @@ namespace MobileTacticalFPS.Editor
                 Quaternion.Euler(0f, yaw, 0f));
             foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
                 UnityEngine.Object.DestroyImmediate(collider);
+            if (name == "RockCluster")
+                ApplyStylizedRockMaterial(obj, Mathf.Abs(Mathf.RoundToInt(x * 3f + z * 5f)) % 3);
             if (solid) FitBoxCollider(obj);
             GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
             return obj;
+        }
+
+        private static void BuildPropFoundation(Transform parent, string name, float x, float z, float yaw,
+            float width, float depth, Material mat)
+        {
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            float centerH = GroundHeight(x, z);
+            float minH = centerH;
+            float hx = width * 0.5f, hz = depth * 0.5f;
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    Vector3 corner = rot * new Vector3(sx * hx, 0f, sz * hz);
+                    minH = Mathf.Min(minH, GroundHeight(x + corner.x, z + corner.z));
+                }
+            float topY = centerH + 0.08f;
+            float bottomY = minH - 0.85f;
+            float height = Mathf.Max(0.4f, topY - bottomY);
+            DecorativeBox(parent, name, new Vector3(x, bottomY + height * 0.5f, z), rot,
+                new Vector3(width, height, depth), mat);
+        }
+
+        private static void SnapObjectBottomToGround(GameObject obj, float sinkOffset = -0.04f)
+        {
+            if (!obj) return;
+            Renderer[] renderers = obj.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return;
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++)
+                bounds.Encapsulate(renderers[i].bounds);
+            float groundY = GroundHeight(bounds.center.x, bounds.center.z);
+            float delta = (groundY + sinkOffset) - bounds.min.y;
+            obj.transform.position += Vector3.up * delta;
+        }
+
+        private static void ApplyStylizedRockMaterial(GameObject obj, int variant = 0)
+        {
+            Material rockMat = (variant % 3) switch
+            {
+                1 => StylizedFlatMaterial("StylizedRockWarm", new Color(0.62f, 0.44f, 0.31f), 0.08f),
+                2 => StylizedFlatMaterial("StylizedRockDark", new Color(0.42f, 0.33f, 0.29f), 0.08f),
+                _ => StylizedFlatMaterial("StylizedRock", new Color(0.54f, 0.39f, 0.30f), 0.08f),
+            };
+            foreach (MeshRenderer mr in obj.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var mats = mr.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++) mats[i] = rockMat;
+                mr.sharedMaterials = mats;
+            }
+        }
+
+        private static void ApplyStylizedFoliageMaterial(GameObject obj, string kind)
+        {
+            if (!obj) return;
+            Material mat = kind switch
+            {
+                "sage" => StylizedFlatMaterial("StylizedDesertSage", new Color(0.40f, 0.41f, 0.26f), 0.08f),
+                "grass" => StylizedFlatMaterial("StylizedDryGrass", new Color(0.64f, 0.52f, 0.30f), 0.06f),
+                _ => StylizedFlatMaterial("StylizedDeadWood", new Color(0.38f, 0.29f, 0.21f), 0.06f),
+            };
+            foreach (MeshRenderer mr in obj.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var mats = mr.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++) mats[i] = mat;
+                mr.sharedMaterials = mats;
+            }
+        }
+
+        private static void PlaceDesertCluster(Transform parent, int idx, float x, float z,
+            string rockPath, string pilePath, string deadShrubPath, string grassA, string grassB)
+        {
+            float baseYaw = idx * 47f;
+            GameObject main = Place(parent, $"DesertCluster_{idx}_Main", rockPath, x, z, baseYaw, false, 0.72f + (idx % 3) * 0.14f);
+            main.transform.position += Vector3.down * 0.24f;
+            ApplyStylizedRockMaterial(main, idx % 3);
+
+            GameObject subA = Place(parent, $"DesertCluster_{idx}_ScreeA", pilePath, x + 1.45f, z - 0.85f, baseYaw + 65f, false, 0.42f);
+            subA.transform.position += Vector3.down * 0.12f;
+            ApplyStylizedRockMaterial(subA, (idx + 1) % 3);
+
+            GameObject subB = Place(parent, $"DesertCluster_{idx}_ScreeB", rockPath, x - 1.35f, z + 0.95f, baseYaw - 42f, false, 0.36f);
+            subB.transform.position += Vector3.down * 0.16f;
+            ApplyStylizedRockMaterial(subB, (idx + 2) % 3);
+
+            GameObject tuftA = Place(parent, $"DesertCluster_{idx}_TuftA", idx % 2 == 0 ? grassA : grassB,
+                x + 0.95f, z + 1.15f, baseYaw + 20f, false, 0.85f);
+            ApplyStylizedFoliageMaterial(tuftA, "grass");
+
+            GameObject tuftB = Place(parent, $"DesertCluster_{idx}_TuftB", idx % 3 == 0 ? deadShrubPath : grassB,
+                x - 1.05f, z - 1.05f, baseYaw - 55f, false, 0.78f);
+            ApplyStylizedFoliageMaterial(tuftB, idx % 3 == 0 ? "wood" : "grass");
         }
 
         private static GameObject PlaceRock(Transform parent, string name, string path, float x, float z,
@@ -968,6 +1520,7 @@ namespace MobileTacticalFPS.Editor
             }
             foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
                 UnityEngine.Object.DestroyImmediate(collider);
+            ApplyStylizedRockMaterial(obj, Mathf.Abs(Mathf.RoundToInt(x * 3f + z * 5f)) % 3);
             if (solid) FitBoxCollider(obj);
             GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
             return obj;
@@ -1021,24 +1574,24 @@ namespace MobileTacticalFPS.Editor
 
         private static void ConfigureLighting(Transform parent)
         {
-            // Misty pre-dawn ambience: tense restricted visibility where searchlights, headlights and silhouettes pop.
+            // Warm arid stylized desert dawn: golden-peach sun balanced by warm dusty-umber shadows (ZERO icy snow tint!).
             Light sun = GameObject.Find("Directional Light")?.GetComponent<Light>();
             if (sun)
             {
-                sun.transform.rotation = Quaternion.Euler(11f, 206f, 0f);
-                sun.color = new Color(0.96f, 0.74f, 0.60f);
-                sun.intensity = 1.12f;
+                sun.transform.rotation = Quaternion.Euler(16f, 206f, 0f);
+                sun.color = new Color(1.0f, 0.78f, 0.52f);
+                sun.intensity = 1.45f;
                 sun.shadows = LightShadows.Soft;
             }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.26f, 0.29f, 0.38f);
-            RenderSettings.fogStartDistance = 34f;
-            RenderSettings.fogEndDistance = 140f;
+            RenderSettings.fogColor = new Color(0.40f, 0.32f, 0.34f);
+            RenderSettings.fogStartDistance = 44f;
+            RenderSettings.fogEndDistance = 165f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.30f, 0.36f, 0.50f);
-            RenderSettings.ambientEquatorColor = new Color(0.38f, 0.34f, 0.36f);
-            RenderSettings.ambientGroundColor = new Color(0.22f, 0.20f, 0.22f);
+            RenderSettings.ambientSkyColor = new Color(0.44f, 0.38f, 0.48f);
+            RenderSettings.ambientEquatorColor = new Color(0.54f, 0.40f, 0.36f);
+            RenderSettings.ambientGroundColor = new Color(0.30f, 0.22f, 0.20f);
 
             Shader skyShader = Shader.Find("MobileTacticalFPS/DesertSkybox");
             if (skyShader)
@@ -1050,26 +1603,26 @@ namespace MobileTacticalFPS.Editor
                     skyMat = new Material(skyShader) { name = "L01_DawnSkybox" };
                     AssetDatabase.CreateAsset(skyMat, skyPath);
                 }
-                skyMat.SetColor("_ZenithColor", new Color(0.06f, 0.10f, 0.22f, 1f));
-                skyMat.SetColor("_HorizonColor", new Color(0.44f, 0.35f, 0.40f, 1f));
-                skyMat.SetColor("_GroundColor", new Color(0.20f, 0.22f, 0.29f, 1f));
-                skyMat.SetColor("_SunColor", new Color(1f, 0.74f, 0.52f, 1f));
-                skyMat.SetColor("_CloudColor", new Color(0.56f, 0.45f, 0.48f, 1f));
+                skyMat.SetColor("_ZenithColor", new Color(0.12f, 0.14f, 0.30f, 1f));
+                skyMat.SetColor("_HorizonColor", new Color(0.86f, 0.56f, 0.38f, 1f));
+                skyMat.SetColor("_GroundColor", new Color(0.40f, 0.28f, 0.26f, 1f));
+                skyMat.SetColor("_SunColor", new Color(1.0f, 0.86f, 0.56f, 1f));
+                skyMat.SetColor("_CloudColor", new Color(0.94f, 0.72f, 0.58f, 1f));
                 if (sun)
                 {
                     Vector3 sunDir = -sun.transform.forward;
                     skyMat.SetVector("_SunDirection", new Vector4(sunDir.x, sunDir.y, sunDir.z, 0f));
                 }
-                skyMat.SetFloat("_SunSize", 0.00025f);
-                skyMat.SetFloat("_SunGlow", 0.55f);
-                skyMat.SetFloat("_Exposure", 0.80f);
+                skyMat.SetFloat("_SunSize", 0.0024f);
+                skyMat.SetFloat("_SunGlow", 0.85f);
+                skyMat.SetFloat("_Exposure", 0.92f);
                 skyMat.SetFloat("_CloudCover", 0.44f);
                 skyMat.SetFloat("_CloudOpacity", 0.55f);
                 EditorUtility.SetDirty(skyMat);
                 RenderSettings.skybox = skyMat;
             }
 
-            // Global Post-Processing Volume for ACES tonemapping + moody pre-dawn bloom & contrast.
+            // Global Post-Processing Volume for ACES tonemapping + warm desert dawn contrast.
             string profilePath = MaterialFolder + "/L01_PostProcessProfile.asset";
             var profile = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.VolumeProfile>(profilePath);
             if (!profile)
@@ -1083,17 +1636,17 @@ namespace MobileTacticalFPS.Editor
             tonemapping.mode.value = UnityEngine.Rendering.Universal.TonemappingMode.ACES;
             if (!profile.TryGet(out UnityEngine.Rendering.Universal.Bloom bloom))
                 bloom = profile.Add<UnityEngine.Rendering.Universal.Bloom>(true);
-            bloom.intensity.overrideState = true; bloom.intensity.value = 0.42f;
-            bloom.threshold.overrideState = true; bloom.threshold.value = 0.95f;
+            bloom.intensity.overrideState = true; bloom.intensity.value = 0.34f;
+            bloom.threshold.overrideState = true; bloom.threshold.value = 1.0f;
             if (!profile.TryGet(out UnityEngine.Rendering.Universal.Vignette vignette))
                 vignette = profile.Add<UnityEngine.Rendering.Universal.Vignette>(true);
-            vignette.intensity.overrideState = true; vignette.intensity.value = 0.26f;
-            vignette.smoothness.overrideState = true; vignette.smoothness.value = 0.38f;
+            vignette.intensity.overrideState = true; vignette.intensity.value = 0.20f;
+            vignette.smoothness.overrideState = true; vignette.smoothness.value = 0.42f;
             if (!profile.TryGet(out UnityEngine.Rendering.Universal.ColorAdjustments colorAdj))
                 colorAdj = profile.Add<UnityEngine.Rendering.Universal.ColorAdjustments>(true);
-            colorAdj.postExposure.overrideState = true; colorAdj.postExposure.value = 0.18f;
-            colorAdj.contrast.overrideState = true; colorAdj.contrast.value = 10f;
-            colorAdj.saturation.overrideState = true; colorAdj.saturation.value = -5f;
+            colorAdj.postExposure.overrideState = true; colorAdj.postExposure.value = 0.12f;
+            colorAdj.contrast.overrideState = true; colorAdj.contrast.value = 13f;
+            colorAdj.saturation.overrideState = true; colorAdj.saturation.value = 12f;
             EditorUtility.SetDirty(profile);
 
             GameObject volGo = new GameObject("Level01_PostProcessVolume", typeof(UnityEngine.Rendering.Volume));
@@ -1292,10 +1845,64 @@ namespace MobileTacticalFPS.Editor
 
             TowerSearchlight sweep = pivot.AddComponent<TowerSearchlight>();
             sweep.Configure(spot, targets, traverseSpeed, endDwell, startPhase, beamRenderer);
+            BuildWatchtowerSentry(tower, sweep, key);
             EditorUtility.SetDirty(pivot);
             EditorUtility.SetDirty(lightObject);
             EditorUtility.SetDirty(beam);
             EditorUtility.SetDirty(targetRoot);
+        }
+
+        private static void BuildWatchtowerSentry(Transform tower, TowerSearchlight searchlight, string key)
+        {
+            if (!tower) return;
+            // Wooden balcony deck surface sits ~8.90m above tower base; walkway midpoint inside railing is ~1.70m.
+            Vector3 localFace = key == "A" ? Vector3.right : Vector3.forward;
+            Vector3 outwardDir = (tower.rotation * localFace).normalized;
+            Vector3 worldPos = tower.position + Vector3.up * 8.90f + outwardDir * 1.70f;
+
+            GameObject sentryGo = new GameObject("Tower_Sentry_" + key);
+            sentryGo.transform.SetParent(tower, false);
+            sentryGo.transform.position = worldPos;
+            sentryGo.transform.rotation = Quaternion.LookRotation(outwardDir, Vector3.up);
+
+            CapsuleCollider col = sentryGo.AddComponent<CapsuleCollider>();
+            col.center = new Vector3(0f, 0.90f, 0f);
+            col.radius = 0.34f;
+            col.height = 1.80f;
+
+            GameObject visual = new GameObject("VisualRoot");
+            visual.transform.SetParent(sentryGo.transform, false);
+
+            Material uniform = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Uniform.mat");
+            Material vest = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Vest.mat");
+            Material helmet = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Helmet.mat");
+            Material steel = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_DarkSteel.mat");
+
+            AddSentryPart(visual.transform, "Leg_L", new Vector3(-0.12f, 0.42f, 0f), new Vector3(0.16f, 0.84f, 0.18f), uniform);
+            AddSentryPart(visual.transform, "Leg_R", new Vector3(0.12f, 0.42f, 0f), new Vector3(0.16f, 0.84f, 0.18f), uniform);
+            AddSentryPart(visual.transform, "Torso", new Vector3(0f, 1.08f, 0f), new Vector3(0.46f, 0.56f, 0.28f), uniform);
+            AddSentryPart(visual.transform, "Vest", new Vector3(0f, 1.10f, 0f), new Vector3(0.50f, 0.42f, 0.32f), vest);
+            AddSentryPart(visual.transform, "Shoulder_L", new Vector3(-0.30f, 1.28f, 0f), new Vector3(0.16f, 0.14f, 0.22f), vest);
+            AddSentryPart(visual.transform, "Shoulder_R", new Vector3(0.30f, 1.28f, 0f), new Vector3(0.16f, 0.14f, 0.22f), vest);
+            AddSentryPart(visual.transform, "Head", new Vector3(0f, 1.44f, 0f), new Vector3(0.24f, 0.24f, 0.24f), uniform);
+            AddSentryPart(visual.transform, "Helmet", new Vector3(0f, 1.54f, -0.01f), new Vector3(0.31f, 0.18f, 0.32f), helmet);
+            AddSentryPart(visual.transform, "HelmetBrim", new Vector3(0f, 1.50f, 0.13f), new Vector3(0.25f, 0.04f, 0.10f), helmet);
+            AddSentryPart(visual.transform, "Rifle", new Vector3(0.22f, 1.16f, 0.36f), new Vector3(0.08f, 0.12f, 0.72f), steel);
+
+            WatchtowerSentry sentry = sentryGo.AddComponent<WatchtowerSentry>();
+            sentry.Configure(searchlight, visual.transform);
+            EditorUtility.SetDirty(sentryGo);
+        }
+
+        private static void AddSentryPart(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            UnityEngine.Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            if (mat) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
         private static Material SearchlightBeamMaterial()
@@ -1479,6 +2086,19 @@ namespace MobileTacticalFPS.Editor
                 new Vector3(26.5f, 2.8f, 1.5f), cover);
             DressConcreteWall(parent, "Ambush_SouthShelter", new Vector3(-0.75f, 0f, 7f),
                 new Vector3(26.5f, 2.8f, 1.5f), 0f, trim, steel, false, false);
+            // West end-cap architectural dressing (seen directly from Lookout; strictly x <= -14.0, collider-free)
+            {
+                float wBase = GroundHeight(-14.0f, 7.0f);
+                Material gateAccent = StylizedFlatMaterial("GateAccent", new Color(0.76f, 0.58f, 0.22f), 0.18f);
+                DecorativeBox(parent, "Ambush_WestCap_Buttress", new Vector3(-14.18f, wBase + 1.15f, 7.0f),
+                    Quaternion.identity, new Vector3(0.32f, 2.5f, 1.05f), trim);
+                DecorativeBox(parent, "Ambush_WestCap_StencilSteel", new Vector3(-14.35f, wBase + 2.05f, 7.0f),
+                    Quaternion.identity, new Vector3(0.05f, 0.26f, 1.50f), steel);
+                DecorativeBox(parent, "Ambush_WestCap_StencilAmber", new Vector3(-14.38f, wBase + 2.05f, 7.0f),
+                    Quaternion.identity, new Vector3(0.04f, 0.10f, 1.42f), gateAccent);
+                DecorativeBox(parent, "Ambush_WestCap_JunctionBox", new Vector3(-14.38f, wBase + 1.45f, 7.0f),
+                    Quaternion.identity, new Vector3(0.18f, 0.42f, 0.34f), steel);
+            }
 
             Block(parent, "Ambush_DetonationParapet", new Vector3(23.25f, 0f, 7f),
                 new Vector3(21.5f, 1.83f, 1.5f), cover);
@@ -1659,6 +2279,10 @@ namespace MobileTacticalFPS.Editor
             // Overhead steel checkpoint beam spanning z = -50..-42
             DecorativeBox(group, "Gate_OverheadBeam", new Vector3(124f, baseH + 3.25f, -46f),
                 Quaternion.identity, new Vector3(0.75f, 0.45f, 9.2f), steelMat);
+            // Subtle olive-amber tactical accent strip along the checkpoint gantry
+            Material gateAccent = StylizedFlatMaterial("GateAccent", new Color(0.76f, 0.58f, 0.22f), 0.18f);
+            DecorativeBox(group, "Gate_AccentStrip", new Vector3(123.6f, baseH + 3.25f, -46f),
+                Quaternion.identity, new Vector3(0.06f, 0.12f, 8.6f), gateAccent);
             // Concrete caps on both gate pillars
             DecorativeBox(group, "Gate_CapL", new Vector3(124f, baseH + 2.86f, -50f),
                 Quaternion.identity, new Vector3(1.45f, 0.22f, 1.45f), trimMat);
@@ -1689,18 +2313,21 @@ namespace MobileTacticalFPS.Editor
 
         private static void UpgradeSoldierPrefab()
         {
+            Material uniformMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Uniform.mat");
+            Material vestMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Vest.mat");
+            Material helmetMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Helmet.mat");
+            Material visorMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Visor.mat");
+            if (uniformMat) { uniformMat.SetColor("_BaseColor", new Color(0.44f, 0.42f, 0.31f, 1f)); uniformMat.SetFloat("_Smoothness", 0.14f); EditorUtility.SetDirty(uniformMat); }
+            if (vestMat) { vestMat.SetColor("_BaseColor", new Color(0.20f, 0.22f, 0.26f, 1f)); vestMat.SetFloat("_Smoothness", 0.18f); EditorUtility.SetDirty(vestMat); }
+            if (helmetMat) { helmetMat.SetColor("_BaseColor", new Color(0.27f, 0.31f, 0.25f, 1f)); helmetMat.SetFloat("_Smoothness", 0.16f); EditorUtility.SetDirty(helmetMat); }
+            if (visorMat) { visorMat.SetColor("_BaseColor", new Color(0.14f, 0.16f, 0.20f, 1f)); visorMat.SetFloat("_Smoothness", 0.45f); EditorUtility.SetDirty(visorMat); }
+
             GameObject contents = PrefabUtility.LoadPrefabContents(SoldierPrefab);
             if (!contents) return;
             try
             {
                 Transform visualRoot = contents.transform.Find("VisualRoot");
                 if (!visualRoot || visualRoot.Find("SilhouetteV2")) return;
-
-                Material uniformMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Uniform.mat");
-                Material vestMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Vest.mat");
-                Material helmetMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Helmet.mat");
-                if (uniformMat) { uniformMat.SetColor("_BaseColor", new Color(0.32f, 0.31f, 0.25f, 1f)); EditorUtility.SetDirty(uniformMat); }
-                if (helmetMat) { helmetMat.SetColor("_BaseColor", new Color(0.24f, 0.27f, 0.22f, 1f)); EditorUtility.SetDirty(helmetMat); }
 
                 GameObject tempSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 Mesh sphereMesh = tempSphere.GetComponent<MeshFilter>().sharedMesh;
@@ -2002,6 +2629,7 @@ namespace MobileTacticalFPS.Editor
                 GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
                 soldier.name = "Counterattack_" + (i + 1);
                 soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f), Quaternion.Euler(0f, 250f, 0f));
+                TuneSoldierForMobileLevel1(soldier.GetComponent<EnemySoldierAI>(), 90f, 5.5f, 1.45f);
                 AssignPatrol(soldier.GetComponent<EnemySoldierAI>(),
                     Waypoint(root.transform, soldier.name + "_PatrolA", patrols[i][0].x, patrols[i][0].y),
                     Waypoint(root.transform, soldier.name + "_PatrolB", patrols[i][1].x, patrols[i][1].y));
@@ -2028,6 +2656,7 @@ namespace MobileTacticalFPS.Editor
                 soldier.name = "ExtractionGuard_" + (i + 1);
                 soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f),
                     Quaternion.Euler(0f, 245f, 0f));
+                TuneSoldierForMobileLevel1(soldier.GetComponent<EnemySoldierAI>(), 90f, 5.5f, 1.45f);
                 AssignPatrol(soldier.GetComponent<EnemySoldierAI>(),
                     Waypoint(root.transform, soldier.name + "_PatrolA", patrols[i][0].x, patrols[i][0].y),
                     Waypoint(root.transform, soldier.name + "_PatrolB", patrols[i][1].x, patrols[i][1].y));
@@ -2037,6 +2666,43 @@ namespace MobileTacticalFPS.Editor
             // they always use real perception but are only mission targets in their phase.
             extractionGroup.ConfigureAlarmResponse(false);
             return root;
+        }
+
+        private static GameObject[] BuildAlarmReinforcements(Scene scene)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SoldierPrefab);
+            if (!prefab) throw new InvalidOperationException("Enemy soldier prefab missing.");
+            GameObject root = new GameObject("L01_AlarmReinforcements");
+            SceneManager.MoveGameObjectToScene(root, scene);
+            Vector3[] positions = { new Vector3(96f, 0f, -28f), new Vector3(102f, 0f, -32f) };
+            GameObject[] list = new GameObject[positions.Length];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                GameObject soldier = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
+                soldier.name = "AlarmReinforcement_" + (i + 1);
+                soldier.transform.SetPositionAndRotation(OnGround(positions[i], 0.08f), Quaternion.Euler(0f, 250f, 0f));
+                EnemySoldierAI ai = soldier.GetComponent<EnemySoldierAI>();
+                TuneSoldierForMobileLevel1(ai, 75f, 5.5f, 1.65f);
+                if (ai) ai.SetAlarmGroupId("L01_Reinforcements");
+                // Inactive during clean stealth so patrol target count stays 4; AlarmReinforcementController wakes them on alarm.
+                soldier.SetActive(false);
+                list[i] = soldier;
+            }
+            return list;
+        }
+
+        private static void TuneSoldierForMobileLevel1(EnemySoldierAI soldier, float maxHp, float dmgPerShot, float burstCd)
+        {
+            if (!soldier) return;
+            SerializedObject so = new SerializedObject(soldier);
+            SerializedProperty hp = so.FindProperty("maxHealth");
+            if (hp != null) hp.floatValue = maxHp;
+            SerializedProperty dmg = so.FindProperty("damagePerShot");
+            if (dmg != null) dmg.floatValue = dmgPerShot;
+            SerializedProperty cd = so.FindProperty("burstCooldown");
+            if (cd != null) cd.floatValue = burstCd;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(soldier);
         }
     }
 }

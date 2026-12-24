@@ -54,6 +54,14 @@ namespace MobileTacticalFPS.Player
         [SerializeField, Min(0f)] private float maxTraumaPitchDegrees = 1.6f;
         [SerializeField, Min(0f)] private float maxTraumaYawDegrees = 1.1f;
 
+        [Header("Movement & Fire Feel")]
+        [SerializeField, Range(0f, 4f)] private float maxStrafeTiltDegrees = 1.15f;
+        [SerializeField, Min(1f)] private float strafeTiltSpeed = 10f;
+        [SerializeField, Min(0f)] private float walkBobAmplitude = 0.022f;
+        [SerializeField, Min(0f)] private float sprintBobAmplitude = 0.036f;
+        [SerializeField, Min(1f)] private float walkBobFrequency = 9.5f;
+        [SerializeField, Min(1f)] private float sprintBobFrequency = 13.5f;
+
         // ── private state ──────────────────────────────────────────────────────────
         private IPlayerInputSource _inputSource;
         private float _yaw;
@@ -109,6 +117,12 @@ namespace MobileTacticalFPS.Player
         private bool  _hitStopActive;
         private Coroutine _hitStopRoutine;
 
+        // ── movement & fire feel ───────────────────────────────────────────────────
+        private float _currentStrafeTilt;
+        private float _headBobPhase;
+        private float _headBobOffset;
+        private float _fireFovKick;
+
         // ── public read-only state ─────────────────────────────────────────────────
         public CameraViewMode CurrentMode        { get; private set; }
         public LevelCameraPolicy Policy          => cameraPolicy;
@@ -118,6 +132,8 @@ namespace MobileTacticalFPS.Player
         public float Yaw                         => _yaw;
         public float Pitch                       => _pitch;
         public float CurrentTrauma               => _trauma;
+        public float CurrentFireFovKick          => _fireFovKick;
+        public float CurrentStrafeTilt           => _currentStrafeTilt;
         public bool IsExternallyControlled       => _externalMount != null;
         public bool IsMissionFocusActive          => _missionFocus && Time.time < _missionFocusUntil;
 
@@ -205,6 +221,7 @@ namespace MobileTacticalFPS.Player
             }
 
             UpdateSoftMagnetism(Time.deltaTime, lookInput);
+            UpdateStrafeTilt(Time.deltaTime, missionFocusActive);
             UpdateEyeHeight(Time.deltaTime);
             UpdateRecoilAndShake(Time.deltaTime);
             ApplyPivotRotation();
@@ -339,6 +356,13 @@ namespace MobileTacticalFPS.Player
             float dip = Mathf.Lerp(0.055f, 0.16f, f);
             _landingDipOffset = Mathf.Max(_landingDipOffset, dip);
             AddTrauma(Mathf.Lerp(0.06f, 0.16f, f));
+        }
+
+        /// <summary>Adds a brief outward FOV punch on gunfire that decays rapidly.</summary>
+        public void TriggerFireFovKick(float degrees)
+        {
+            if (degrees > 0f)
+                _fireFovKick = Mathf.Min(3.5f, _fireFovKick + degrees);
         }
 
         /// <summary>Adds decaying squared-trauma shake (0..1 clamped). Decays in unscaled time.</summary>
@@ -545,6 +569,15 @@ namespace MobileTacticalFPS.Player
                 CameraModeChanged?.Invoke(CurrentMode);
         }
 
+        private void UpdateStrafeTilt(float deltaTime, bool missionFocusActive)
+        {
+            float targetTilt = (!missionFocusActive && CurrentMode == CameraViewMode.FirstPerson
+                && !_adsActive && playerMotor && playerMotor.IsGrounded && _inputSource != null)
+                ? -_inputSource.Move.x * maxStrafeTiltDegrees
+                : 0f;
+            _currentStrafeTilt = Mathf.Lerp(_currentStrafeTilt, targetTilt, 1f - Mathf.Exp(-strafeTiltSpeed * deltaTime));
+        }
+
         private void UpdateEyeHeight(float deltaTime)
         {
             if (!cameraPivot)
@@ -555,8 +588,23 @@ namespace MobileTacticalFPS.Player
             _currentEyeHeight  = Mathf.Lerp(_currentEyeHeight, targetHeight, 1f - Mathf.Exp(-eyeHeightLerpSpeed * deltaTime));
             _landingDipOffset  = Mathf.SmoothDamp(_landingDipOffset, 0f, ref _landingDipVelocity, 0.09f, Mathf.Infinity, deltaTime);
 
+            float targetBob = 0f;
+            if (CurrentMode == CameraViewMode.FirstPerson && playerMotor && playerMotor.IsGrounded && playerMotor.PlanarSpeed > 0.35f)
+            {
+                bool sprinting = playerMotor.IsSprinting;
+                _headBobPhase += deltaTime * (sprinting ? sprintBobFrequency : walkBobFrequency);
+                targetBob = Mathf.Sin(_headBobPhase)
+                    * (sprinting ? sprintBobAmplitude : walkBobAmplitude)
+                    * (_adsActive ? 0.15f : 1f);
+            }
+            else
+            {
+                _headBobPhase = 0f;
+            }
+            _headBobOffset = Mathf.Lerp(_headBobOffset, targetBob, 1f - Mathf.Exp(-14f * deltaTime));
+
             Vector3 lp = cameraPivot.localPosition;
-            lp.y = _currentEyeHeight - _landingDipOffset;
+            lp.y = _currentEyeHeight - _landingDipOffset + _headBobOffset;
             cameraPivot.localPosition = lp;
         }
 
@@ -594,7 +642,7 @@ namespace MobileTacticalFPS.Player
 
             transform.rotation = Quaternion.Euler(0f, effectiveYaw, 0f);
             if (cameraPivot)
-                cameraPivot.localRotation = Quaternion.Euler(effectivePitch, 0f, 0f);
+                cameraPivot.localRotation = Quaternion.Euler(effectivePitch, 0f, _currentStrafeTilt);
         }
 
         private Vector3 ComputeShakeOffset()
@@ -670,9 +718,12 @@ namespace MobileTacticalFPS.Player
             if (!activeCamera)
                 return;
 
+            _fireFovKick = Mathf.MoveTowards(_fireFovKick, 0f, 14f * deltaTime);
+
             float targetFov = _targetFovOverride > 0f
                 ? _targetFovOverride
                 : defaultFov + (playerMotor && playerMotor.IsSprinting ? sprintFovBoost : 0f);
+            targetFov += _adsActive ? _fireFovKick * 0.55f : _fireFovKick;
 
             activeCamera.fieldOfView = Mathf.Lerp(
                 activeCamera.fieldOfView,

@@ -425,7 +425,12 @@ namespace MobileTacticalFPS.Tests
                 "The stealth HUD must be owned and shown by the convoy encounter controller.");
 
             float baseSpeed = h1.BaseCruiseSpeed;
-            Assert.AreEqual(4, Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length);
+            AlarmReinforcementController reinf = Object.FindAnyObjectByType<AlarmReinforcementController>();
+            Assert.IsNotNull(reinf, "AlarmReinforcementController must be wired on Level 01.");
+            Assert.IsFalse(reinf.ReinforcementsDeployed, "Reinforcements must stay inactive during clean stealth.");
+            Assert.AreEqual(2, reinf.ConfiguredCount, "Two eastern alarm reinforcements must be configured.");
+            Assert.AreEqual(4, Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length,
+                "Only the 4 resident patrol soldiers may be active before alarm.");
 
             // The player opens fire on the convoy during mine preparation with the real
             // AK-74 input path from a clear line of sight outside the road exposure zone.
@@ -461,8 +466,8 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(guard1);
             Assert.IsTrue(guard1.enabled && !guard1.IsAlerted,
                 "Extraction sentries stay at their post with real perception but never join the shared alarm.");
-            Assert.AreEqual(4, Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length,
-                "Alarm must not spawn new soldiers.");
+            Assert.AreEqual(2, reinf.ConfiguredCount,
+                "Two eastern reinforcements must be configured to deploy on alarm.");
 
             Vector3 before = h1.transform.position;
             Vector3 counterBefore = counter1.transform.position;
@@ -476,6 +481,8 @@ namespace MobileTacticalFPS.Tests
             yield return WalkMineRouteUnderAlarm(player, camCtrl, mineCtrl, switcher);
             Assert.AreEqual(0, mineCtrl.RemainingMines, "Real fire input must plant all three mines under alarm.");
             Assert.AreEqual(3, mineCtrl.PlantedMineCount);
+            Assert.IsTrue(reinf.ReinforcementsDeployed, "Alarm must deploy eastern reinforcements.");
+            Assert.AreEqual(2, reinf.DeployedCount, "Both eastern alarm reinforcements must deploy.");
             Assert.AreNotEqual(MissionState.Failed, mission.State, "The player must survive the armed mine run.");
             Assert.IsTrue(Vector3.Distance(player.transform.position, new Vector3(CoverX, player.transform.position.y, CoverZ)) < 4f,
                 "The player must really have walked to the detonation cover, not been teleported.");
@@ -559,7 +566,8 @@ namespace MobileTacticalFPS.Tests
             }, 8f, 45f);
             yield return DefeatSoldiersWithRealWeapon(player, camCtrl, "ExtractionGuard_", 35f);
             yield return WaitForPhase(seq, 8, 2f);
-            Assert.AreEqual(8, seq.PhaseIndex, "Real AK-74 fire must clear the extraction sentries.");
+            Assert.AreEqual(8, seq.PhaseIndex,
+                $"Real AK-74 fire must clear the extraction sentries. state={mission.State} fail='{mission.FailureReason}'");
             Assert.AreEqual(MissionState.InProgress, mission.State);
 
             yield return WalkRealRoute(player, camCtrl, new[]
@@ -2024,6 +2032,123 @@ namespace MobileTacticalFPS.Tests
                 yield return null;
             }
             Assert.AreEqual(3, seq.PhaseIndex, "Walking east along the covered staging path while looking at mine lane must complete observation.");
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_ConvoyPanic_AlarmAndSurvivorBlast_AccelerateDramatically()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            ConvoyVehicle h2 = GameObject.Find("Convoy_Hummer_02")?.GetComponent<ConvoyVehicle>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            Assert.IsNotNull(h1);
+            Assert.IsNotNull(h2);
+            Assert.IsNotNull(encounter);
+
+            // Trigger alarm via SetAlarmSpeedMultiplier -> immediate surge >= 1.7x ramping toward 2.4x.
+            h1.SetAlarmSpeedMultiplier(2.40f);
+            Assert.GreaterOrEqual(h1.AlarmSpeedMultiplier, 1.7f, "Alarm must produce an immediate panic speed surge.");
+            Assert.AreEqual(2.40f, h1.TargetAlarmSpeedMultiplier, 0.01f);
+
+            // Destroying one vehicle must send surviving convoy vehicles into high-speed panic escape.
+            h1.ApplyBlastImpulse(h1.transform.position, 8f, 6f, 6f);
+            yield return null;
+            Assert.IsTrue(h2.IsInPanicEscape, "Surviving vehicle must enter panic escape when a convoy vehicle explodes.");
+            Assert.GreaterOrEqual(h2.TargetAlarmSpeedMultiplier, 3.4f, "Panic escape speed multiplier must reach ~3.5x.");
+            Assert.GreaterOrEqual(h2.AlarmSpeedMultiplier, 2.2f);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_WatchtowerSentry_FiresWhenExposed_AndDeathDisablesSearchlight()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            WatchtowerSentry sentryB = GameObject.Find("Tower_Sentry_B")?.GetComponent<WatchtowerSentry>();
+            TowerSearchlight towerB = FindTower("KillZone_Watchtower");
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            Assert.IsNotNull(sentryB, "KillZone_Watchtower must have Tower_Sentry_B.");
+            Assert.IsNotNull(towerB);
+            Assert.IsNotNull(player);
+            Assert.IsFalse(towerB.IsDisabled);
+
+            // Place player on open road below Tower B and provoke sentry directly.
+            PlaceOnGround(player, 48f, 18f);
+            sentryB.TakeDamage(new DamageInfo { Amount = 5f, Type = DamageType.Bullet, HitPoint = sentryB.transform.position + Vector3.up * 0.8f });
+            float waited = 0f;
+            while (sentryB.ShotsFiredCount == 0 && waited < 3.0f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+            Assert.Greater(sentryB.ShotsFiredCount, 0, "Provoked watchtower sentry must fire at an exposed player.");
+
+            // Killing the sentry must collapse it and disable the tower searchlight cleanly.
+            sentryB.TakeDamage(new DamageInfo { Amount = 120f, Type = DamageType.Bullet, HitPoint = sentryB.transform.position + Vector3.up * 1.5f });
+            yield return null;
+            Assert.IsTrue(sentryB.IsDead);
+            Assert.IsTrue(towerB.IsDisabled, "Killing a watchtower sentry must disable its searchlight.");
+            Assert.IsFalse(towerB.SpotLight.enabled);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_StealthVsAlarm_CleanStealthNoReinforcements_AlarmDeploysReinforcements()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            yield return null;
+
+            MissionManager mission = Object.FindAnyObjectByType<MissionManager>();
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            AlarmReinforcementController reinf = Object.FindAnyObjectByType<AlarmReinforcementController>();
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            TowerSearchlight towerA = FindTower("Observation_RelayTower");
+            TowerSearchlight towerB = FindTower("KillZone_Watchtower");
+
+            Assert.IsNotNull(mission);
+            Assert.IsNotNull(seq);
+            Assert.IsNotNull(player);
+            Assert.IsNotNull(camCtrl);
+            Assert.IsNotNull(encounter);
+            Assert.IsNotNull(reinf);
+            Assert.IsNotNull(h1);
+            Assert.IsNotNull(towerA);
+            Assert.IsNotNull(towerB);
+
+            yield return AdvanceToPlanting(seq, player, camCtrl, h1);
+            Assert.AreEqual(7, mission.TotalTargets, "Clean stealth target count must remain 7.");
+            Assert.AreEqual(2, reinf.ConfiguredCount);
+            Assert.IsFalse(reinf.ReinforcementsDeployed);
+            Assert.AreEqual(0, reinf.DeployedCount);
+            Assert.AreEqual(4, Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length,
+                "Only 4 patrol soldiers should be active during clean stealth.");
+            Assert.IsTrue(towerA.HasGroundPoolRing, "Tower A searchlight must project a ground pool ring.");
+            Assert.IsTrue(towerB.HasGroundPoolRing, "Tower B searchlight must project a ground pool ring.");
+
+            // Trigger alarm via real rifle shot on the lead convoy vehicle.
+            PlaceOnGround(player, -48f, 40f);
+            yield return null;
+            yield return EquipSlot(player, 3);
+            yield return null;
+            yield return FireAimAtWorld(player, camCtrl, h1.transform.position + Vector3.up * 1.0f);
+
+            float waited = 0f;
+            while (!reinf.ReinforcementsDeployed && waited < 4.5f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+            Assert.IsTrue(encounter.IsAlarmed, "Opening fire on the convoy must trigger alarm.");
+            Assert.IsTrue(reinf.ReinforcementsDeployed, "Alarm must deploy eastern reinforcements after delay.");
+            Assert.AreEqual(2, reinf.DeployedCount);
+            Assert.AreEqual(6, Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length,
+                "After alarm deployment, 4 resident + 2 reinforcement soldiers should be active.");
+            EnemySoldierAI guard1 = GameObject.Find("ExtractionGuard_1")?.GetComponent<EnemySoldierAI>();
+            Assert.IsNotNull(guard1);
+            Assert.IsFalse(guard1.IsAlerted, "Extraction guards must stay unalerted on their post.");
         }
 
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
