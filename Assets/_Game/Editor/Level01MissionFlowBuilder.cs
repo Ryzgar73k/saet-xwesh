@@ -310,7 +310,7 @@ namespace MobileTacticalFPS.Editor
             encounter.ConfigureRoadGates(bendApproachGate, trapExitGate);
             encounter.ConfigureGuard(22f, 0.85f, 1.5f);
             encounter.ConfigureSight(26f, 32f);
-            encounter.ConfigureAlarm(1.45f, 1.4f, 1.4f,
+            encounter.ConfigureAlarm(2.40f, 1.4f, 1.4f,
                 Voice("level01_alarm_spotted.wav"), Voice("level01_alarm_early.wav"));
             EditorUtility.SetDirty(sequence);
             EditorUtility.SetDirty(presentation);

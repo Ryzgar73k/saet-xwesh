@@ -2026,6 +2026,63 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(3, seq.PhaseIndex, "Walking east along the covered staging path while looking at mine lane must complete observation.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_ConvoyPanic_AlarmAndSurvivorBlast_AccelerateDramatically()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            ConvoyVehicle h2 = GameObject.Find("Convoy_Hummer_02")?.GetComponent<ConvoyVehicle>();
+            ConvoyEncounterController encounter = Object.FindAnyObjectByType<ConvoyEncounterController>();
+            Assert.IsNotNull(h1);
+            Assert.IsNotNull(h2);
+            Assert.IsNotNull(encounter);
+
+            // Trigger alarm via SetAlarmSpeedMultiplier -> immediate surge >= 1.7x ramping toward 2.4x.
+            h1.SetAlarmSpeedMultiplier(2.40f);
+            Assert.GreaterOrEqual(h1.AlarmSpeedMultiplier, 1.7f, "Alarm must produce an immediate panic speed surge.");
+            Assert.AreEqual(2.40f, h1.TargetAlarmSpeedMultiplier, 0.01f);
+
+            // Destroying one vehicle must send surviving convoy vehicles into high-speed panic escape.
+            h1.ApplyBlastImpulse(h1.transform.position, 8f, 6f, 6f);
+            yield return null;
+            Assert.IsTrue(h2.IsInPanicEscape, "Surviving vehicle must enter panic escape when a convoy vehicle explodes.");
+            Assert.GreaterOrEqual(h2.TargetAlarmSpeedMultiplier, 3.4f, "Panic escape speed multiplier must reach ~3.5x.");
+            Assert.GreaterOrEqual(h2.AlarmSpeedMultiplier, 2.2f);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_WatchtowerSentry_FiresWhenExposed_AndDeathDisablesSearchlight()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            WatchtowerSentry sentryB = GameObject.Find("Tower_Sentry_B")?.GetComponent<WatchtowerSentry>();
+            TowerSearchlight towerB = FindTower("KillZone_Watchtower");
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            Assert.IsNotNull(sentryB, "KillZone_Watchtower must have Tower_Sentry_B.");
+            Assert.IsNotNull(towerB);
+            Assert.IsNotNull(player);
+            Assert.IsFalse(towerB.IsDisabled);
+
+            // Place player on open road below Tower B and provoke sentry directly.
+            PlaceOnGround(player, 48f, 18f);
+            sentryB.TakeDamage(new DamageInfo { Amount = 5f, Type = DamageType.Bullet, HitPoint = sentryB.transform.position + Vector3.up * 0.8f });
+            float waited = 0f;
+            while (sentryB.ShotsFiredCount == 0 && waited < 3.0f)
+            {
+                waited += Time.deltaTime;
+                yield return null;
+            }
+            Assert.Greater(sentryB.ShotsFiredCount, 0, "Provoked watchtower sentry must fire at an exposed player.");
+
+            // Killing the sentry must collapse it and disable the tower searchlight cleanly.
+            sentryB.TakeDamage(new DamageInfo { Amount = 120f, Type = DamageType.Bullet, HitPoint = sentryB.transform.position + Vector3.up * 1.5f });
+            yield return null;
+            Assert.IsTrue(sentryB.IsDead);
+            Assert.IsTrue(towerB.IsDisabled, "Killing a watchtower sentry must disable its searchlight.");
+            Assert.IsFalse(towerB.SpotLight.enabled);
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

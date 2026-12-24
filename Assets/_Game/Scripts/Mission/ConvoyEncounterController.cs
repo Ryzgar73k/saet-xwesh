@@ -28,7 +28,7 @@ namespace MobileTacticalFPS.Mission
         [SerializeField, Min(0.2f)] private float suspicionSeconds = 1.4f;
         [SerializeField, Min(0.2f)] private float searchlightSecondsToAlarm = 1.4f;
         [SerializeField, Min(0f)] private float suspicionDecayPerSecond = 0.45f;
-        [SerializeField, Range(1f, 3f)] private float alarmSpeedMultiplier = 1.45f;
+        [SerializeField, Range(1f, 4.5f)] private float alarmSpeedMultiplier = 2.40f;
         [SerializeField, Min(1f)] private float guardShotDamage = 28f;
         [SerializeField, Min(0.1f)] private float guardShotInterval = 0.7f;
         [SerializeField] private bool showVisionArcs = true;
@@ -102,7 +102,7 @@ namespace MobileTacticalFPS.Mission
         public void ConfigureAlarm(float speedMultiplier, float secondsToSpot,
             float secondsUnderSearchlight, AudioClip spottedClip, AudioClip earlyClip)
         {
-            alarmSpeedMultiplier = Mathf.Clamp(speedMultiplier, 1f, 3f);
+            alarmSpeedMultiplier = Mathf.Clamp(speedMultiplier, 1f, 4.5f);
             suspicionSeconds = Mathf.Max(0.2f, secondsToSpot);
             searchlightSecondsToAlarm = Mathf.Max(0.2f, secondsUnderSearchlight);
             alarmSpottedClip = spottedClip;
@@ -145,6 +145,7 @@ namespace MobileTacticalFPS.Mission
                     {
                         vehicle.HoldDeparture();
                         vehicle.OnAttacked += OnVehicleAttacked;
+                        vehicle.OnBlastHit += OnVehicleDestroyed;
                     }
             if (showVisionArcs) CreateVisionArcs();
             if (_hud) _hud.SetStealthState(false, 0f, false);
@@ -156,7 +157,11 @@ namespace MobileTacticalFPS.Mission
             EnemySoldierAI.OnPlayerSpotted -= OnSoldierSpotted;
             if (vehicles != null)
                 foreach (ConvoyVehicle vehicle in vehicles)
-                    if (vehicle) vehicle.OnAttacked -= OnVehicleAttacked;
+                    if (vehicle)
+                    {
+                        vehicle.OnAttacked -= OnVehicleAttacked;
+                        vehicle.OnBlastHit -= OnVehicleDestroyed;
+                    }
             if (_arcMaterial) Destroy(_arcMaterial);
             if (_convoyTracerMat) { Destroy(_convoyTracerMat); _convoyTracerMat = null; }
         }
@@ -166,6 +171,22 @@ namespace MobileTacticalFPS.Mission
             if (!_sequence || _sequence.IsTargetPhase) return;
             if (AllVehiclesDefeated() || _sequence.PhaseIndex >= 6) return;
             _attackedEarly = true;
+        }
+
+        private void OnVehicleDestroyed(ConvoyVehicle destroyed)
+        {
+            if (!_mission || _mission.State != MissionState.InProgress || vehicles == null) return;
+            bool anySurvivor = false;
+            foreach (ConvoyVehicle v in vehicles)
+            {
+                if (!v || v == destroyed || v.IsDefeated || v.HasEscaped) continue;
+                anySurvivor = true;
+                v.EnterPanicEscape(3.5f);
+            }
+            if (anySurvivor && _sequence && _sequence.PhaseIndex == 5)
+            {
+                _presentation?.ShowThreat(1f, "SAĞ KALAN ARAÇ PANİKLE KAÇIYOR!", 4.5f);
+            }
         }
 
         private void OnSoldierSpotted(EnemySoldierAI soldier, Vector3 playerPosition)

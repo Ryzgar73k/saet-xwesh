@@ -1844,10 +1844,64 @@ namespace MobileTacticalFPS.Editor
 
             TowerSearchlight sweep = pivot.AddComponent<TowerSearchlight>();
             sweep.Configure(spot, targets, traverseSpeed, endDwell, startPhase, beamRenderer);
+            BuildWatchtowerSentry(tower, sweep, key);
             EditorUtility.SetDirty(pivot);
             EditorUtility.SetDirty(lightObject);
             EditorUtility.SetDirty(beam);
             EditorUtility.SetDirty(targetRoot);
+        }
+
+        private static void BuildWatchtowerSentry(Transform tower, TowerSearchlight searchlight, string key)
+        {
+            if (!tower) return;
+            // Wooden balcony deck surface sits ~8.90m above tower base; walkway midpoint inside railing is ~1.70m.
+            Vector3 localFace = key == "A" ? Vector3.right : Vector3.forward;
+            Vector3 outwardDir = (tower.rotation * localFace).normalized;
+            Vector3 worldPos = tower.position + Vector3.up * 8.90f + outwardDir * 1.70f;
+
+            GameObject sentryGo = new GameObject("Tower_Sentry_" + key);
+            sentryGo.transform.SetParent(tower, false);
+            sentryGo.transform.position = worldPos;
+            sentryGo.transform.rotation = Quaternion.LookRotation(outwardDir, Vector3.up);
+
+            CapsuleCollider col = sentryGo.AddComponent<CapsuleCollider>();
+            col.center = new Vector3(0f, 0.90f, 0f);
+            col.radius = 0.34f;
+            col.height = 1.80f;
+
+            GameObject visual = new GameObject("VisualRoot");
+            visual.transform.SetParent(sentryGo.transform, false);
+
+            Material uniform = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Uniform.mat");
+            Material vest = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Vest.mat");
+            Material helmet = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Helmet.mat");
+            Material steel = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_DarkSteel.mat");
+
+            AddSentryPart(visual.transform, "Leg_L", new Vector3(-0.12f, 0.42f, 0f), new Vector3(0.16f, 0.84f, 0.18f), uniform);
+            AddSentryPart(visual.transform, "Leg_R", new Vector3(0.12f, 0.42f, 0f), new Vector3(0.16f, 0.84f, 0.18f), uniform);
+            AddSentryPart(visual.transform, "Torso", new Vector3(0f, 1.08f, 0f), new Vector3(0.46f, 0.56f, 0.28f), uniform);
+            AddSentryPart(visual.transform, "Vest", new Vector3(0f, 1.10f, 0f), new Vector3(0.50f, 0.42f, 0.32f), vest);
+            AddSentryPart(visual.transform, "Shoulder_L", new Vector3(-0.30f, 1.28f, 0f), new Vector3(0.16f, 0.14f, 0.22f), vest);
+            AddSentryPart(visual.transform, "Shoulder_R", new Vector3(0.30f, 1.28f, 0f), new Vector3(0.16f, 0.14f, 0.22f), vest);
+            AddSentryPart(visual.transform, "Head", new Vector3(0f, 1.44f, 0f), new Vector3(0.24f, 0.24f, 0.24f), uniform);
+            AddSentryPart(visual.transform, "Helmet", new Vector3(0f, 1.54f, -0.01f), new Vector3(0.31f, 0.18f, 0.32f), helmet);
+            AddSentryPart(visual.transform, "HelmetBrim", new Vector3(0f, 1.50f, 0.13f), new Vector3(0.25f, 0.04f, 0.10f), helmet);
+            AddSentryPart(visual.transform, "Rifle", new Vector3(0.22f, 1.16f, 0.36f), new Vector3(0.08f, 0.12f, 0.72f), steel);
+
+            WatchtowerSentry sentry = sentryGo.AddComponent<WatchtowerSentry>();
+            sentry.Configure(searchlight, visual.transform);
+            EditorUtility.SetDirty(sentryGo);
+        }
+
+        private static void AddSentryPart(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            UnityEngine.Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            if (mat) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
         private static Material SearchlightBeamMaterial()

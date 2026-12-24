@@ -39,6 +39,7 @@ namespace FpsGame.Gameplay
         private float _alertLevel;
 
         public float CurrentAlertLevel => _alertLevel;
+        public bool IsDisabled { get; private set; }
 
         public Light SpotLight => spotLight;
         public Renderer BeamRenderer => beamRenderer;
@@ -113,8 +114,17 @@ namespace FpsGame.Gameplay
             }
         }
 
+        public void DisableLight()
+        {
+            IsDisabled = true;
+            _focusRemaining = 0f;
+            if (spotLight) spotLight.enabled = false;
+            if (beamRenderer) beamRenderer.enabled = false;
+        }
+
         private void OnEnable()
         {
+            IsDisabled = false;
             ResetSchedule();
         }
 
@@ -315,7 +325,7 @@ namespace FpsGame.Gameplay
         public bool TryDetect(PlayerMotor player, out float distance)
         {
             distance = 0f;
-            if (!player || !spotLight || !spotLight.enabled || !spotLight.gameObject.activeInHierarchy)
+            if (IsDisabled || !player || !spotLight || !spotLight.enabled || !spotLight.gameObject.activeInHierarchy)
                 return false;
 
             Transform root = player.transform;
@@ -338,7 +348,7 @@ namespace FpsGame.Gameplay
         public bool TryDetect(Vector3 targetPoint, out float distance)
         {
             distance = 0f;
-            if (!spotLight || !spotLight.enabled || !spotLight.gameObject.activeInHierarchy)
+            if (IsDisabled || !spotLight || !spotLight.enabled || !spotLight.gameObject.activeInHierarchy)
                 return false;
             Transform lightTransform = spotLight.transform;
             Vector3 origin = lightTransform.position;

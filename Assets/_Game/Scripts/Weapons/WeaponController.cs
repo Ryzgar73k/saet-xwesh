@@ -719,7 +719,9 @@ namespace MobileTacticalFPS.Weapons
                     bool takesBulletDamage = CanHitscanDamage(damageable as Component);
                     hitDamageable = takesBulletDamage;
                     var soldier = hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>();
-                    bool isHeadshot = soldier && soldier.transform.InverseTransformPoint(hit.point).y >= soldier.HeadshotLocalY;
+                    var towerSentry = hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.WatchtowerSentry>();
+                    bool isHeadshot = (soldier && soldier.transform.InverseTransformPoint(hit.point).y >= soldier.HeadshotLocalY)
+                        || (towerSentry && towerSentry.transform.InverseTransformPoint(hit.point).y >= towerSentry.HeadshotLocalY);
                     DamageInfo dmg = new DamageInfo
                     {
                         Amount    = data.damage,
@@ -736,7 +738,7 @@ namespace MobileTacticalFPS.Weapons
                     damageable.TakeDamage(dmg);
                     if (takesBulletDamage)
                     {
-                        ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, soldier ? ImpactSurface.Flesh : ImpactSurface.Metal);
+                        ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, (soldier || towerSentry) ? ImpactSurface.Flesh : ImpactSurface.Metal);
                         TargetHitConfirmed?.Invoke(dmg);
                         TryShowKillConfirm(hit.collider.gameObject, wasDead, isHeadshot);
                     }
