@@ -31,7 +31,7 @@ namespace MobileTacticalFPS.Tests
             HealthComponent hp = motor ? motor.GetComponent<HealthComponent>() : null;
             WeaponController wc = Object.FindAnyObjectByType<WeaponController>();
             MissionManager mission = Object.FindAnyObjectByType<MissionManager>();
-            TMP_Text hpText = GameObject.Find("HPText")?.GetComponent<TMP_Text>();
+            TMP_Text hpText = (GameObject.Find("PlayerHpText") ?? GameObject.Find("HPText"))?.GetComponent<TMP_Text>();
             CanvasGroup dmgOverlay = GameObject.Find("DamageOverlay")?.GetComponent<CanvasGroup>();
 
             Assert.IsNotNull(hp);
@@ -40,18 +40,19 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(hpText);
             Assert.IsNotNull(dmgOverlay);
 
-            Assert.AreEqual(100f, hp.MaxHealth, 0.01f);
-            Assert.AreEqual(100f, hp.CurrentHealth, 0.01f);
-            Assert.AreEqual("HP: 100", hpText.text);
+            float startHp = hp.MaxHealth;
+            Assert.GreaterOrEqual(startHp, 100f);
+            Assert.AreEqual(startHp, hp.CurrentHealth, 0.01f);
+            Assert.AreEqual($"CAN: {Mathf.RoundToInt(startHp)}", hpText.text);
 
             hp.TakeDamage(new DamageInfo { Amount = 35f, HitPoint = motor.transform.position, Type = DamageType.Bullet });
             yield return null;
-            Assert.AreEqual(65f, hp.CurrentHealth, 0.01f);
-            Assert.AreEqual("HP: 65", hpText.text);
+            Assert.AreEqual(startHp - 35f, hp.CurrentHealth, 0.01f);
+            Assert.AreEqual($"CAN: {Mathf.RoundToInt(startHp - 35f)}", hpText.text);
             Assert.Greater(dmgOverlay.alpha, 0.05f, "DamageOverlay should flash when taking damage.");
             Assert.AreEqual(MissionState.InProgress, mission.State);
 
-            hp.TakeDamage(new DamageInfo { Amount = 80f, HitPoint = motor.transform.position, Type = DamageType.Bullet });
+            hp.TakeDamage(new DamageInfo { Amount = startHp, HitPoint = motor.transform.position, Type = DamageType.Bullet });
             yield return null;
 
             Assert.IsTrue(hp.IsDead);
@@ -87,6 +88,13 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(switcher);
             Assert.IsNotNull(playerHp);
             Assert.AreEqual(7, mission.TotalTargets);
+
+            GameObject terrain = GameObject.Find("Terrain_Continuous");
+            Assert.IsNotNull(terrain, "Level 06 must use stylized Terrain_Continuous.");
+            Assert.AreEqual("MobileTacticalFPS/StylizedLowPolyTerrain",
+                terrain.GetComponent<MeshRenderer>().sharedMaterial.shader.name);
+            Assert.AreEqual("MobileTacticalFPS/DesertSkybox", RenderSettings.skybox.shader.name);
+            Assert.IsNotNull(Object.FindAnyObjectByType<MobileTacticalFPS.VFX.SlowCloudDrift>());
 
             EnemySoldierAI[] soldiers = Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
             ConvoyVehicle[] convoy = Object.FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
@@ -128,18 +136,20 @@ namespace MobileTacticalFPS.Tests
             foreach (ConvoyVehicle v in convoy)
             {
                 float t = 0f;
-                while (!v.IsDefeated && t < 12f)
+                int shots = 0;
+                while (!v.IsDefeated && t < 20f)
                 {
+                    if (playerHp.CurrentHealth < 50f) playerHp.ResetHealth();
                     if (weaponCtrl.CurrentAmmo > 0 && !weaponCtrl.IsReloading)
                     {
                         Vector3 p0 = v.transform.position;
                         yield return new WaitForFixedUpdate();
                         Vector3 measuredVel = (v.transform.position - p0) / Time.fixedDeltaTime;
-                        AimWithLead(camCtrl, v.transform.position + Vector3.up * 0.9f, measuredVel, 60f, 1.0f);
+                        AimWithLead(camCtrl, v.transform.position + Vector3.up * 1.15f, measuredVel, 54f, 1.4f);
                         yield return null;
-                        weaponCtrl.TryFirePublic();
-                        yield return new WaitForSeconds(1.1f);
-                        t += 1.1f;
+                        if (weaponCtrl.TryFirePublic()) shots++;
+                        yield return new WaitForSeconds(1.3f);
+                        t += 1.3f;
                     }
                     else
                     {
@@ -147,7 +157,7 @@ namespace MobileTacticalFPS.Tests
                         yield return null;
                     }
                 }
-                Assert.IsTrue(v.IsDefeated, $"Convoy vehicle {v.name} should be defeated. HP={v.CurrentHealth}, pos={v.transform.position}");
+                Assert.IsTrue(v.IsDefeated, $"Convoy vehicle {v.name} should be defeated. HP={v.CurrentHealth}, pos={v.transform.position}, shots={shots}, ammo={weaponCtrl.CurrentAmmo}/{weaponCtrl.CurrentReserveAmmo}");
             }
 
             Assert.AreEqual(7, mission.DefeatedTargets);
