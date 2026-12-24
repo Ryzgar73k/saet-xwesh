@@ -5,6 +5,8 @@ Shader "MobileTacticalFPS/StylizedLowPolyTerrain"
         _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
         _Smoothness ("Smoothness", Range(0, 1)) = 0.08
         _ShadowTint ("Shadow Floor Tint", Color) = (0.18, 0.22, 0.35, 1)
+        _RimColor ("Warm Rim Tint", Color) = (1.0, 0.78, 0.54, 1)
+        _RimStrength ("Rim Strength", Range(0, 0.5)) = 0.14
     }
 
     SubShader
@@ -45,6 +47,8 @@ Shader "MobileTacticalFPS/StylizedLowPolyTerrain"
                 half4 _BaseColor;
                 half _Smoothness;
                 half4 _ShadowTint;
+                half4 _RimColor;
+                half _RimStrength;
             CBUFFER_END
 
             struct Attributes
@@ -111,6 +115,10 @@ Shader "MobileTacticalFPS/StylizedLowPolyTerrain"
                 half4 col = UniversalFragmentPBR(inputData, surfaceData);
                 // Keep shadowed canyon facets richly tinted slate-blue rather than crushed black.
                 col.rgb = max(col.rgb, albedo * _ShadowTint.rgb * 0.45h);
+                // Subtle warm grazing rim catches upward canyon terraces & ridge crests.
+                half ndotv = saturate(dot(normalWS, inputData.viewDirectionWS));
+                half rim = pow(1.0h - ndotv, 3.0h) * saturate(normalWS.y * 0.75h + 0.25h) * _RimStrength;
+                col.rgb += _RimColor.rgb * rim;
                 col.rgb = MixFog(col.rgb, inputData.fogCoord);
                 return half4(col.rgb, 1.0h);
             }
