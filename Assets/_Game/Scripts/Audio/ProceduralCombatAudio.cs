@@ -31,6 +31,9 @@ namespace MobileTacticalFPS.Audio
         private static AudioClip s_shellPing;
         private static AudioClip s_heartbeat;
         private static AudioClip s_reconPing;
+        private static AudioClip s_radioSquelch;
+        private static AudioClip s_missionSuccess;
+        private static AudioClip s_missionFail;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetCache()
@@ -55,6 +58,9 @@ namespace MobileTacticalFPS.Audio
             DestroyClip(ref s_shellPing);
             DestroyClip(ref s_heartbeat);
             DestroyClip(ref s_reconPing);
+            DestroyClip(ref s_radioSquelch);
+            DestroyClip(ref s_missionSuccess);
+            DestroyClip(ref s_missionFail);
         }
 
         private static void DestroyClip(ref AudioClip clip)
@@ -155,6 +161,18 @@ namespace MobileTacticalFPS.Audio
         {
             if (!AudioManager.Instance) return;
             AudioManager.Instance.PlayUi(GetReconPingClip(), 0.32f);
+        }
+
+        public static void PlayRadioSquelch()
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetRadioSquelchClip(), 0.28f);
+        }
+
+        public static void PlayMissionOutcome(bool won)
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(won ? GetMissionSuccessClip() : GetMissionFailClip(), 0.52f);
         }
 
         // ── Public cached clip getters ──────────────────────────────────────────
@@ -467,6 +485,58 @@ namespace MobileTacticalFPS.Audio
             }
             s_reconPing = MakeClip("Proc_ReconPing", data, false);
             return s_reconPing;
+        }
+
+        public static AudioClip GetRadioSquelchClip()
+        {
+            if (s_radioSquelch) return s_radioSquelch;
+            int n = (int)(SampleRate * 0.09f);
+            float[] data = new float[n];
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Sin(Mathf.Clamp01(t / 0.012f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * 32f);
+                lp = Mathf.Lerp(lp, HashNoise(i + 503), 0.35f);
+                float tone = Mathf.Sin(2f * Mathf.PI * 1920f * t) * 0.25f;
+                data[i] = Mathf.Clamp((lp * 0.72f + tone) * env * 0.85f, -1f, 1f);
+            }
+            s_radioSquelch = MakeClip("Proc_RadioSquelch", data, false);
+            return s_radioSquelch;
+        }
+
+        public static AudioClip GetMissionSuccessClip()
+        {
+            if (s_missionSuccess) return s_missionSuccess;
+            int n = (int)(SampleRate * 0.42f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n1 = t < 0.22f ? Mathf.Sin(2f * Mathf.PI * 523.25f * t) * Mathf.Exp(-t * 10f) * 0.55f : 0f;
+                float t2 = t - 0.14f;
+                float n2 = t2 >= 0f ? Mathf.Sin(2f * Mathf.PI * 783.99f * t2) * Mathf.Exp(-t2 * 7.5f) * 0.65f : 0f;
+                data[i] = Mathf.Clamp(n1 + n2, -1f, 1f);
+            }
+            s_missionSuccess = MakeClip("Proc_MissionSuccess", data, false);
+            return s_missionSuccess;
+        }
+
+        public static AudioClip GetMissionFailClip()
+        {
+            if (s_missionFail) return s_missionFail;
+            int n = (int)(SampleRate * 0.48f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float n1 = t < 0.26f ? Mathf.Sin(2f * Mathf.PI * 220f * t) * Mathf.Exp(-t * 8f) * 0.6f : 0f;
+                float t2 = t - 0.18f;
+                float n2 = t2 >= 0f ? Mathf.Sin(2f * Mathf.PI * 146.83f * t2) * Mathf.Exp(-t2 * 6.5f) * 0.68f : 0f;
+                data[i] = Mathf.Clamp(n1 + n2, -1f, 1f);
+            }
+            s_missionFail = MakeClip("Proc_MissionFail", data, false);
+            return s_missionFail;
         }
 
         // ── Helpers ─────────────────────────────────────────────────────────────

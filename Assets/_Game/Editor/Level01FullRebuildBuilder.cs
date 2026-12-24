@@ -753,17 +753,17 @@ namespace MobileTacticalFPS.Editor
         {
             // Two continuous, low, organic desert-ridge rings fading into the pre-dawn fog.
             // Replaces pointy cartoon pyramid prefabs with realistic wide canyon mesas.
-            Material innerMat = LevelMaterial("DistantMountain_Inner", new Color(0.28f, 0.27f, 0.31f),
+            Material innerMat = LevelMaterial("DistantMountain_Inner", new Color(0.26f, 0.27f, 0.34f),
                 "Assets/_Game/Textures/DesertSand_Albedo.png", null, 0.04f, 0.2f, new Vector2(8f, 2f));
-            Material outerMat = LevelMaterial("DistantMountain_Outer", new Color(0.23f, 0.24f, 0.30f),
+            Material outerMat = LevelMaterial("DistantMountain_Outer", new Color(0.22f, 0.24f, 0.32f),
                 "Assets/_Game/Textures/DesertSand_Albedo.png", null, 0.03f, 0.15f, new Vector2(10f, 2f));
 
             GameObject group = new GameObject("Horizon_Mountains");
             group.transform.SetParent(parent, false);
 
             Vector2 center = new Vector2(-15f, 10f);
-            BuildRidgeRing(group.transform, "Horizon_RidgeInner", center, 215f, 18f, 10f, 22f, 1.3f, innerMat, 96);
-            BuildRidgeRing(group.transform, "Horizon_RidgeOuter", center, 275f, 26f, 22f, 36f, 2.9f, outerMat, 96);
+            BuildRidgeRing(group.transform, "Horizon_RidgeInner", center, 215f, 18f, 14f, 28f, 1.3f, innerMat, 96);
+            BuildRidgeRing(group.transform, "Horizon_RidgeOuter", center, 275f, 26f, 26f, 46f, 2.9f, outerMat, 96);
         }
 
         private static void BuildRidgeRing(Transform parent, string name, Vector2 center,
@@ -811,9 +811,9 @@ namespace MobileTacticalFPS.Editor
                 {
                     int k = i * 6;
                     int v0 = i * 2;
-                    // Face inward toward the playable valley
-                    tris[k] = v0; tris[k + 1] = v0 + 1; tris[k + 2] = v0 + 2;
-                    tris[k + 3] = v0 + 1; tris[k + 4] = v0 + 3; tris[k + 5] = v0 + 2;
+                    // Face inward toward the playable valley (left-handed Unity winding)
+                    tris[k] = v0; tris[k + 1] = v0 + 2; tris[k + 2] = v0 + 1;
+                    tris[k + 3] = v0 + 1; tris[k + 4] = v0 + 2; tris[k + 5] = v0 + 3;
                 }
             }
 

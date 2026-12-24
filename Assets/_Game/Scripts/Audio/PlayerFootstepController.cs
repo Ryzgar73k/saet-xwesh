@@ -16,6 +16,7 @@ namespace MobileTacticalFPS.Audio
         [SerializeField, Min(0.5f)] private float crouchStride = 2.15f;
 
         private PlayerMotor _motor;
+        private CameraModeController _camera;
         private float _distanceAccum;
         private float _airTime;
         private bool _wasGrounded = true;
@@ -23,6 +24,7 @@ namespace MobileTacticalFPS.Audio
         private void Awake()
         {
             _motor = GetComponent<PlayerMotor>();
+            _camera = GetComponent<CameraModeController>();
         }
 
         private void Update()
@@ -33,7 +35,9 @@ namespace MobileTacticalFPS.Audio
             bool grounded = _motor.IsGrounded;
             if (grounded && !_wasGrounded && _airTime > 0.22f)
             {
-                ProceduralCombatAudio.PlayLanding(transform.position, Mathf.Clamp01(_airTime / 0.85f));
+                float factor = Mathf.Clamp01(_airTime / 0.85f);
+                ProceduralCombatAudio.PlayLanding(transform.position, factor);
+                _camera?.TriggerLandingDip(factor);
                 _distanceAccum = 0f;
             }
 

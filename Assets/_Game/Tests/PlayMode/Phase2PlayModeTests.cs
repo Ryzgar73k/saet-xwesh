@@ -1893,6 +1893,27 @@ namespace MobileTacticalFPS.Tests
             Assert.GreaterOrEqual(guard.SuppressiveShotsFiredCount, 0, "Soldier suppression tracking must stay valid without errors.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_Polish_LandingDipAndRadioOutcomeAudioWorkCleanly()
+        {
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetRadioSquelchClip());
+            Assert.Greater(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetRadioSquelchClip().samples, 0);
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetMissionSuccessClip());
+            Assert.Greater(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetMissionSuccessClip().samples, 0);
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetMissionFailClip());
+            Assert.Greater(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetMissionFailClip().samples, 0);
+
+            yield return LoadLevel01();
+            yield return null;
+
+            CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
+            Assert.IsNotNull(camCtrl);
+            camCtrl.TriggerLandingDip(0.8f);
+            Assert.Greater(camCtrl.CurrentLandingDip, 0.05f, "Landing dip must push camera eye height down.");
+            yield return new WaitForSeconds(0.42f);
+            Assert.Less(camCtrl.CurrentLandingDip, 0.015f, "Landing dip must recover smoothly back near zero.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

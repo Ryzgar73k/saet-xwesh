@@ -221,7 +221,11 @@ namespace MobileTacticalFPS.Mission
                 {
                     radioSource.Stop();
                     radioSource.clip = phase.radioClip;
-                    if (phase.radioClip) radioSource.Play();
+                    if (phase.radioClip)
+                    {
+                        MobileTacticalFPS.Audio.ProceduralCombatAudio.PlayRadioSquelch();
+                        radioSource.Play();
+                    }
                 }
                 if (radioSubtitleText) radioSubtitleText.gameObject.SetActive(false);
                 Announce(phase.radioSubtitle,

@@ -59,7 +59,11 @@ namespace MobileTacticalFPS.Player
         private float _yaw;
         private float _pitch;
         private float _currentEyeHeight;
+        private float _landingDipOffset;
+        private float _landingDipVelocity;
         private float _targetFovOverride = -1f;
+
+        public float CurrentLandingDip => _landingDipOffset;
 
         private Vector2 _targetRecoil;
         private Vector2 _currentRecoil;
@@ -328,6 +332,15 @@ namespace MobileTacticalFPS.Player
             _targetRecoil.y += yawKickDegrees;
         }
 
+        /// <summary>Adds a subtle downward camera dip + trauma on landing from a jump or drop.</summary>
+        public void TriggerLandingDip(float fallFactor)
+        {
+            float f = Mathf.Clamp01(fallFactor);
+            float dip = Mathf.Lerp(0.055f, 0.16f, f);
+            _landingDipOffset = Mathf.Max(_landingDipOffset, dip);
+            AddTrauma(Mathf.Lerp(0.06f, 0.16f, f));
+        }
+
         /// <summary>Adds decaying squared-trauma shake (0..1 clamped). Decays in unscaled time.</summary>
         public void AddTrauma(float amount)
         {
@@ -540,9 +553,10 @@ namespace MobileTacticalFPS.Player
             bool  crouching   = playerMotor && playerMotor.IsCrouching;
             float targetHeight = crouching ? crouchEyeHeight : standingEyeHeight;
             _currentEyeHeight  = Mathf.Lerp(_currentEyeHeight, targetHeight, 1f - Mathf.Exp(-eyeHeightLerpSpeed * deltaTime));
+            _landingDipOffset  = Mathf.SmoothDamp(_landingDipOffset, 0f, ref _landingDipVelocity, 0.09f, Mathf.Infinity, deltaTime);
 
             Vector3 lp = cameraPivot.localPosition;
-            lp.y = _currentEyeHeight;
+            lp.y = _currentEyeHeight - _landingDipOffset;
             cameraPivot.localPosition = lp;
         }
 

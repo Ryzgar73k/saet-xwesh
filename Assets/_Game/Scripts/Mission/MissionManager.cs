@@ -397,6 +397,7 @@ namespace MobileTacticalFPS.Mission
                     weaponController.SetExternalLock(true);
                 if (playerMotor)
                     playerMotor.SetMovementLocked(true);
+                ProceduralCombatAudio.PlayMissionOutcome(next == MissionState.Completed);
             }
 
             if (inputSource)

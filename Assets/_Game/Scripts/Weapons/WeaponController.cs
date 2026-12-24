@@ -86,6 +86,7 @@ namespace MobileTacticalFPS.Weapons
         private Material _shellMat;
         private Material _smokeMat;
         private int _shotCountForPing;
+        private float _nextArmorHintAt;
 
         public bool IsMuzzleLightActive => _muzzleLight && _muzzleLight.enabled;
         public float SprintPoseBlend    => _sprintBlend;
@@ -743,6 +744,11 @@ namespace MobileTacticalFPS.Weapons
                     {
                         ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, ImpactSurface.Metal);
                         ProceduralCombatAudio.PlayMetalRicochet(hit.point);
+                        if (Time.time >= _nextArmorHintAt)
+                        {
+                            _nextArmorHintAt = Time.time + 3.5f;
+                            GetHud()?.ShowKillConfirm("ZIRHLI ARAÇ · MAYIN KULLAN");
+                        }
                     }
                 }
                 else
