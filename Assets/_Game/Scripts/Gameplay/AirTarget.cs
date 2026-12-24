@@ -3,6 +3,7 @@ using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
+using MobileTacticalFPS.VFX;
 using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Splines;
@@ -875,6 +876,14 @@ namespace MobileTacticalFPS.Gameplay
             CurrentHealth = Mathf.Max(0f, CurrentHealth - finalDamage);
             Damaged?.Invoke(info);
 
+            if (info.HitPoint.sqrMagnitude > 0.01f)
+                ImpactVfxSpawner.SpawnImpact(info.HitPoint, info.HitNormal.sqrMagnitude > 0.001f ? info.HitNormal : Vector3.up, ImpactSurface.Metal);
+            ProceduralCombatAudio.PlayHitmarker(false, CurrentHealth <= 0f);
+
+            // Start light damage smoke once below 50% HP so wounded aircraft stay readable in the sky.
+            if (CurrentHealth > 0f && CurrentHealth <= maxHealth * 0.5f && !_activeSmoke && wreckSmokeVfxPrefab)
+                _activeSmoke = Instantiate(wreckSmokeVfxPrefab, transform.position, Quaternion.identity, transform);
+
             // Apply damage juke boost for evasive maneuvers
             if (evasionAmplitude > 0.01f)
             {
@@ -948,6 +957,9 @@ namespace MobileTacticalFPS.Gameplay
 
             if (crashExplosionVfxPrefab)
                 Instantiate(crashExplosionVfxPrefab, point + Vector3.up * 0.35f, Quaternion.identity);
+
+            ImpactVfxSpawner.SpawnBlastScorch(point, 3.6f);
+            ImpactVfxSpawner.SpawnBlastShockwave(point, 10f);
 
             if (AudioManager.Instance && AudioManager.Instance.ExplosionClip)
                 AudioManager.Instance.PlayAt(AudioManager.Instance.ExplosionClip, point, 0.95f, 0.06f, 0.85f);

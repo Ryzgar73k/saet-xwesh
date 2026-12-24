@@ -311,7 +311,8 @@ namespace MobileTacticalFPS.Gameplay
             // Compute max stealth detection
             float maxDetection = 0f;
             bool anyAlerted = false;
-            string label = "GİZLİ";
+            bool isCrouching = target && target.GetComponent<PlayerMotor>() is PlayerMotor pm && pm.IsCrouching;
+            string label = isCrouching ? "GİZLİ · SİPERDE" : "GİZLİ · AÇIKTA";
 
             for (int i = 0; i < aliveEnemies.Count; i++)
             {
@@ -327,15 +328,11 @@ namespace MobileTacticalFPS.Gameplay
             // Determine label based on detection level
             if (anyAlerted)
             {
-                label = "ALARMDA";
-            }
-            else if (maxDetection >= 0.75f)
-            {
-                label = "ŞÜPHELİ";
+                label = "ALARM · ÇATIŞMA AKTİF";
             }
             else if (maxDetection >= 0.25f)
             {
-                label = "GİZLİ (ŞÜPHE)";
+                label = "ŞÜPHELİ · SİPERE GİR";
             }
 
             // Update HUD

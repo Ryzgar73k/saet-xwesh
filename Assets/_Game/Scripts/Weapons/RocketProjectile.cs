@@ -3,6 +3,7 @@ using FpsGame.Gameplay;
 using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Player;
+using MobileTacticalFPS.VFX;
 using UnityEngine;
 
 namespace MobileTacticalFPS.Weapons
@@ -259,6 +260,10 @@ namespace MobileTacticalFPS.Weapons
             // 3. VFX, SFX, and Camera Shake
             if (_explosionVfxPrefab)
                 Instantiate(_explosionVfxPrefab, point + normal * 0.1f, Quaternion.identity);
+
+            ImpactVfxSpawner.SpawnBlastShockwave(point, _explosionRadius * 1.15f);
+            if (Physics.Raycast(point + Vector3.up * 0.5f, Vector3.down, 4.0f, _hitMask, QueryTriggerInteraction.Ignore))
+                ImpactVfxSpawner.SpawnBlastScorch(point, Mathf.Clamp(_explosionRadius * 0.6f, 2.4f, 4.5f));
 
             AudioManager audio = AudioManager.Instance;
             AudioClip clip = _explosionClip ? _explosionClip : (audio ? audio.ExplosionClip : null);

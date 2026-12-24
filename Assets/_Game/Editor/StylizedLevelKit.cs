@@ -1,0 +1,1629 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using FpsGame.Gameplay;
+using MobileTacticalFPS.Audio;
+using MobileTacticalFPS.Gameplay;
+using MobileTacticalFPS.VFX;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+
+namespace MobileTacticalFPS.Editor
+{
+    public sealed class StylizedTheme
+    {
+        public string Prefix;
+        public string MaterialFolder;
+
+        // Faceted terrain palette (StylizedLowPolyTerrain.shader)
+        public Color SandColor = new Color(0.85f, 0.64f, 0.39f);
+        public Color SlopeColor = new Color(0.64f, 0.37f, 0.24f);
+        public Color RockSlopeColor = new Color(0.42f, 0.32f, 0.27f);
+        public Color HighRidgeColor = new Color(0.76f, 0.51f, 0.33f);
+        public Color ShadowTint = new Color(0.26f, 0.19f, 0.23f, 1f);
+        public Color RimColor = new Color(1.0f, 0.76f, 0.48f, 1f);
+        public float RimStrength = 0.12f;
+
+        // Sun & Fog & Trilight Ambient
+        public Vector3 SunEuler = new Vector3(16f, 206f, 0f);
+        public Color SunColor = new Color(1.0f, 0.78f, 0.52f);
+        public float SunIntensity = 1.45f;
+        public Color FogColor = new Color(0.40f, 0.32f, 0.34f);
+        public float FogStart = 44f;
+        public float FogEnd = 165f;
+        public Color AmbientSky = new Color(0.44f, 0.38f, 0.48f);
+        public Color AmbientEquator = new Color(0.54f, 0.40f, 0.36f);
+        public Color AmbientGround = new Color(0.30f, 0.22f, 0.20f);
+
+        // DesertSkybox.shader
+        public Color SkyZenith = new Color(0.12f, 0.14f, 0.30f, 1f);
+        public Color SkyHorizon = new Color(0.86f, 0.56f, 0.38f, 1f);
+        public Color SkyGround = new Color(0.40f, 0.28f, 0.26f, 1f);
+        public Color SkySunColor = new Color(1.0f, 0.86f, 0.56f, 1f);
+        public Color SkyCloudTint = new Color(0.94f, 0.72f, 0.58f, 1f);
+        public float SkySunSize = 0.0024f;
+        public float SkySunGlow = 0.85f;
+        public float SkyExposure = 0.92f;
+
+        // 3D Stylized clouds
+        public Color CloudTop = new Color(0.98f, 0.80f, 0.66f, 1f);
+        public Color CloudBottom = new Color(0.68f, 0.46f, 0.48f, 1f);
+
+        // 3-layer horizon ridge silhouettes
+        public Color MountainNear = new Color(0.48f, 0.34f, 0.34f);
+        public Color MountainInner = new Color(0.36f, 0.28f, 0.36f);
+        public Color MountainOuter = new Color(0.26f, 0.24f, 0.35f);
+
+        // Rocks & foliage palette
+        public Color RockA = new Color(0.54f, 0.39f, 0.30f);
+        public Color RockWarm = new Color(0.62f, 0.44f, 0.31f);
+        public Color RockDark = new Color(0.42f, 0.33f, 0.29f);
+        public Color DesertSage = new Color(0.40f, 0.41f, 0.26f);
+        public Color DryGrass = new Color(0.64f, 0.52f, 0.30f);
+        public Color DeadWood = new Color(0.38f, 0.29f, 0.21f);
+
+        // Architecture & road palette
+        public Color RoadColor = new Color(0.24f, 0.26f, 0.30f);
+        public Color RoadShoulder = new Color(0.68f, 0.58f, 0.46f);
+        public Color RoadEdgeLine = new Color(0.84f, 0.80f, 0.72f);
+        public Color PathColor = new Color(0.76f, 0.65f, 0.50f);
+        public Color CoverColor = new Color(0.68f, 0.67f, 0.63f);
+        public Color ConcreteTrim = new Color(0.46f, 0.48f, 0.51f);
+        public Color DarkSteel = new Color(0.22f, 0.25f, 0.29f);
+        public Color Markings = new Color(0.96f, 0.78f, 0.30f);
+        public Color Wood = new Color(0.38f, 0.27f, 0.19f);
+
+        // Global Post-Processing
+        public float BloomIntensity = 0.34f;
+        public float BloomThreshold = 1.0f;
+        public float VignetteIntensity = 0.20f;
+        public float PostExposure = 0.12f;
+        public float Contrast = 13f;
+        public float Saturation = 12f;
+    }
+
+    /// <summary>
+    /// Shared Option A modern stylized low-poly environment builder toolkit (extracted from Level 01 template).
+    /// Always creates per-level materials under Assets/_Game/Materials/Level0X/ and never modifies shared prefab assets.
+    /// </summary>
+    public static class StylizedLevelKit
+    {
+        public const string MeshFolder = "Assets/_Game/Generated";
+        public const string MilitaryPrefabs = "Assets/ThirdParty/Military_Free/Prefabs/";
+        public const string NaturePrefabs = "Assets/Polytope Studio/Lowpoly_Environments/Prefabs/";
+        public const string GenericRock = NaturePrefabs + "Rocks/PT_Generic_Rock_01.prefab";
+        public const string RiverRockPile = NaturePrefabs + "Rocks/PT_River_Rock_Pile_02.prefab";
+        public const string DeadPine = NaturePrefabs + "Trees/PT_Pine_Tree_03_dead.prefab";
+        public const string DeadShrub = NaturePrefabs + "Shrubs/PT_Generic_Shrub_01_dead.prefab";
+        public const string Logs = NaturePrefabs + "Trees/PT_Pine_Tree_03_logs.prefab";
+        public const string Stump = NaturePrefabs + "Trees/PT_Pine_Tree_03_stump.prefab";
+        public const string Grass03 = MilitaryPrefabs + "Decorations/Grass_003.prefab";
+        public const string Grass08 = MilitaryPrefabs + "Decorations/Grass_008.prefab";
+        public const string Cactus01 = MilitaryPrefabs + "Decorations/Cactus_001.prefab";
+        public const string Cactus02 = MilitaryPrefabs + "Decorations/Cactus_002.prefab";
+        public const string Tent002 = MilitaryPrefabs + "Buildings/Tent_002.prefab";
+        public const string Tent010 = MilitaryPrefabs + "Buildings/Tent_010.prefab";
+        public const string Tower003 = MilitaryPrefabs + "Buildings/Tower_003.prefab";
+        public const string Radiostation001 = MilitaryPrefabs + "Buildings/Radiostation_001.prefab";
+        public const string Barrier006 = MilitaryPrefabs + "Decorations/Barrier_006.prefab";
+        public const string Barrier007 = MilitaryPrefabs + "Decorations/Barrier_007.prefab";
+        public const string Barrier008 = MilitaryPrefabs + "Decorations/Barrier_008.prefab";
+        public const string Hedgehog001 = MilitaryPrefabs + "Decorations/Hedgehog_001.prefab";
+        public const string Box003 = MilitaryPrefabs + "Decorations/Box_003.prefab";
+        public const string Box005 = MilitaryPrefabs + "Decorations/Box_005.prefab";
+        public const string Barrel005 = MilitaryPrefabs + "Decorations/Barrel_005.prefab";
+        public const string Tires001 = MilitaryPrefabs + "Decorations/Tires_001.prefab";
+        public const string Table002 = MilitaryPrefabs + "Decorations/Table_002.prefab";
+        public const string Generator004 = MilitaryPrefabs + "Vehicles/Generator_004.prefab";
+        public const string Mortar001 = MilitaryPrefabs + "Decorations/Mortar_001.prefab";
+
+        private static readonly string[] DefaultRetireNames =
+        {
+            "Environment", "TacticalEnv_Overhaul", "RoadDetail",
+            "Vegetation_L02", "Vegetation_L03", "Vegetation_L04", "Vegetation_L05",
+            "Vegetation_L06", "Vegetation_L07", "Vegetation_L08",
+            "VisualStandard_L02", "VisualStandard_L03", "VisualStandard_L04",
+            "VisualStandard_L05", "VisualStandard_L06", "VisualStandard_L07", "VisualStandard_L08",
+            "MissionCover_L02", "MissionCover_L03", "MissionCover_L04",
+            "MissionCover_L05", "MissionCover_L06", "MissionCover_L07", "MissionCover_L08"
+        };
+
+        public static void EnsureFolder(string folderPath)
+        {
+            if (AssetDatabase.IsValidFolder(folderPath)) return;
+            string[] parts = folderPath.Replace('\\', '/').Split('/');
+            string current = parts[0];
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string next = current + "/" + parts[i];
+                if (!AssetDatabase.IsValidFolder(next))
+                    AssetDatabase.CreateFolder(current, parts[i]);
+                current = next;
+            }
+        }
+
+        public static void RetireLegacyEnvironment(Scene scene, params string[] extraNames)
+        {
+            var retire = new HashSet<string>(DefaultRetireNames, StringComparer.Ordinal);
+            if (extraNames != null)
+                foreach (string n in extraNames)
+                    if (!string.IsNullOrEmpty(n)) retire.Add(n);
+
+            foreach (GameObject go in scene.GetRootGameObjects())
+            {
+                if (!go) continue;
+                if (retire.Contains(go.name) ||
+                    go.name.StartsWith("MissionCover_L", StringComparison.Ordinal) ||
+                    go.name.StartsWith("VisualStandard_L", StringComparison.Ordinal) ||
+                    go.name.StartsWith("Vegetation_", StringComparison.Ordinal))
+                {
+                    UnityEngine.Object.DestroyImmediate(go);
+                }
+            }
+        }
+
+        public static Material FlatMat(StylizedTheme theme, string name, Color color,
+            float smoothness = 0.10f, float metallic = 0f)
+        {
+            EnsureFolder(theme.MaterialFolder);
+            string path = $"{theme.MaterialFolder}/{theme.Prefix}_{name}.mat";
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (!shader) throw new InvalidOperationException("URP/Lit shader is missing.");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!mat)
+            {
+                mat = new Material(shader) { name = $"{theme.Prefix}_{name}" };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+            mat.SetTexture("_BaseMap", null);
+            mat.SetTexture("_BumpMap", null);
+            mat.DisableKeyword("_NORMALMAP");
+            mat.SetColor("_BaseColor", color);
+            mat.SetFloat("_Smoothness", smoothness);
+            mat.SetFloat("_Metallic", metallic);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        public static Material TerrainMat(StylizedTheme theme)
+        {
+            EnsureFolder(theme.MaterialFolder);
+            string path = $"{theme.MaterialFolder}/{theme.Prefix}_Ground.mat";
+            Shader shader = Shader.Find("MobileTacticalFPS/StylizedLowPolyTerrain");
+            if (!shader) throw new InvalidOperationException("StylizedLowPolyTerrain shader is missing.");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!mat)
+            {
+                mat = new Material(shader) { name = $"{theme.Prefix}_Ground" };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+            mat.SetColor("_BaseColor", Color.white);
+            mat.SetFloat("_Smoothness", 0.08f);
+            mat.SetColor("_ShadowTint", theme.ShadowTint);
+            mat.SetColor("_RimColor", theme.RimColor);
+            mat.SetFloat("_RimStrength", theme.RimStrength);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        public static Material UnlitMat(StylizedTheme theme, string name, Color color)
+        {
+            EnsureFolder(theme.MaterialFolder);
+            string path = $"{theme.MaterialFolder}/{theme.Prefix}_{name}.mat";
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (!shader) throw new InvalidOperationException("URP/Unlit shader is missing.");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!mat)
+            {
+                mat = new Material(shader) { name = $"{theme.Prefix}_{name}" };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+            mat.SetColor("_BaseColor", color);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        public static Material SearchlightBeamMat(StylizedTheme theme, string name = "SearchlightBeam",
+            Color? color = null, float intensity = 1.65f)
+        {
+            EnsureFolder(theme.MaterialFolder);
+            string path = $"{theme.MaterialFolder}/{theme.Prefix}_{name}.mat";
+            Shader shader = Shader.Find("MobileTacticalFPS/SearchlightBeam");
+            if (!shader) throw new InvalidOperationException("SearchlightBeam shader is missing.");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!mat)
+            {
+                mat = new Material(shader) { name = $"{theme.Prefix}_{name}" };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+            mat.SetColor("_Color", color ?? new Color(0.98f, 0.93f, 0.78f, 0.40f));
+            mat.SetFloat("_Intensity", intensity);
+            mat.SetFloat("_EdgeSoftness", 1.45f);
+            mat.SetFloat("_DepthFade", 0.9f);
+            mat.SetFloat("_NearFade", 0.03f);
+            mat.SetFloat("_FarFade", 0.22f);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        public static Mesh SaveMesh(Mesh mesh, string fileName)
+        {
+            EnsureFolder(MeshFolder);
+            string path = $"{MeshFolder}/{fileName}.asset";
+            Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing)
+            {
+                EditorUtility.CopySerialized(mesh, existing);
+                EditorUtility.SetDirty(existing);
+                UnityEngine.Object.DestroyImmediate(mesh);
+                return existing;
+            }
+            AssetDatabase.CreateAsset(mesh, path);
+            return mesh;
+        }
+
+        public static float DistanceToSegment(Vector2 point, Vector2 a, Vector2 b)
+        {
+            Vector2 delta = b - a;
+            float sqr = delta.sqrMagnitude;
+            if (sqr < 0.0001f) return Vector2.Distance(point, a);
+            float t = Mathf.Clamp01(Vector2.Dot(point - a, delta) / sqr);
+            return Vector2.Distance(point, a + t * delta);
+        }
+
+        public static float RidgeBump(float x, float z, float cx, float cz, float rx, float rz, float height, float yawDeg = 0f)
+        {
+            float rad = -yawDeg * Mathf.Deg2Rad;
+            float dx = x - cx, dz = z - cz;
+            float lx = (dx * Mathf.Cos(rad) - dz * Mathf.Sin(rad)) / Mathf.Max(0.5f, rx);
+            float lz = (dx * Mathf.Sin(rad) + dz * Mathf.Cos(rad)) / Mathf.Max(0.5f, rz);
+            float d2 = lx * lx + lz * lz;
+            if (d2 >= 1f) return 0f;
+            float falloff = 1f - d2;
+            return height * falloff * falloff;
+        }
+
+        public static float PadClearFactor(float x, float z, float cx, float cz, float innerR, float outerR)
+        {
+            float d = Vector2.Distance(new Vector2(x, z), new Vector2(cx, cz));
+            return Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(innerR, outerR, d));
+        }
+
+        public static float RectPlateauBlend(float x, float z, float minX, float maxX, float minZ, float maxZ, float feather)
+        {
+            float dx = Mathf.Max(0f, Mathf.Max(minX - x, x - maxX));
+            float dz = Mathf.Max(0f, Mathf.Max(minZ - z, z - maxZ));
+            float d = Mathf.Sqrt(dx * dx + dz * dz);
+            return 1f - Mathf.SmoothStep(0f, 1f, d / Mathf.Max(0.1f, feather));
+        }
+
+        public static GameObject BuildFacetedTerrain(Transform parent, StylizedTheme theme,
+            float minX, float minZ, int nx, int nz, float step, Func<float, float, float> heightFn,
+            string objectName = "Terrain_Continuous")
+        {
+            int triCount = nx * nz * 2;
+            int vertCount = triCount * 3;
+            if (vertCount > 65500)
+                throw new InvalidOperationException($"Terrain grid {nx}x{nz} yields {vertCount} verts (>65500 16-bit index limit).");
+
+            Vector3[] grid = new Vector3[(nx + 1) * (nz + 1)];
+            for (int z = 0; z <= nz; z++)
+                for (int x = 0; x <= nx; x++)
+                {
+                    float px = minX + x * step;
+                    float pz = minZ + z * step;
+                    grid[z * (nx + 1) + x] = new Vector3(px, heightFn(px, pz), pz);
+                }
+
+            Vector3[] verts = new Vector3[vertCount];
+            Vector3[] norms = new Vector3[vertCount];
+            Color[] cols = new Color[vertCount];
+            Vector2[] uvs = new Vector2[vertCount];
+            int[] tris = new int[vertCount];
+
+            int cursor = 0, triIdx = 0;
+            for (int z = 0; z < nz; z++)
+                for (int x = 0; x < nx; x++)
+                {
+                    int a = z * (nx + 1) + x, b = a + 1, c = a + nx + 1, d = c + 1;
+                    EmitTerrainTri(grid[a], grid[c], grid[b], ref cursor, ref triIdx,
+                        verts, norms, cols, uvs, tris, theme);
+                    EmitTerrainTri(grid[b], grid[c], grid[d], ref cursor, ref triIdx,
+                        verts, norms, cols, uvs, tris, theme);
+                }
+
+            Mesh mesh = new Mesh { name = $"{theme.Prefix}_PlayableTerrain" };
+            mesh.vertices = verts;
+            mesh.normals = norms;
+            mesh.colors = cols;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            mesh = SaveMesh(mesh, $"{theme.Prefix}_PlayableTerrain");
+
+            GameObject go = new GameObject(objectName, typeof(MeshFilter), typeof(MeshRenderer), typeof(MeshCollider));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            go.GetComponent<MeshRenderer>().sharedMaterial = TerrainMat(theme);
+            go.GetComponent<MeshCollider>().sharedMesh = mesh;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            return go;
+        }
+
+        private static void EmitTerrainTri(Vector3 p0, Vector3 p1, Vector3 p2,
+            ref int cursor, ref int triIdx,
+            Vector3[] verts, Vector3[] norms, Color[] cols, Vector2[] uvs, int[] tris,
+            StylizedTheme theme)
+        {
+            Vector3 n = Vector3.Cross(p1 - p0, p2 - p0).normalized;
+            if (n.y < 0f) n = -n;
+            Vector3 c = (p0 + p1 + p2) * (1f / 3f);
+
+            float slope = 1f - Mathf.Clamp01(n.y);
+            Color col = Color.Lerp(theme.SandColor, theme.SlopeColor, Mathf.SmoothStep(0.05f, 0.22f, slope));
+            col = Color.Lerp(col, theme.RockSlopeColor, Mathf.SmoothStep(0.20f, 0.42f, slope));
+            float ridgeBlend = Mathf.SmoothStep(3.8f, 10.5f, c.y) * (1f - Mathf.SmoothStep(0.24f, 0.45f, slope));
+            col = Color.Lerp(col, theme.HighRidgeColor, ridgeBlend * 0.72f);
+
+            float strata = Mathf.Sin(c.y * 2.5f) * 0.032f * Mathf.SmoothStep(0.10f, 0.28f, slope);
+            col.r += strata;
+            col.g += strata * 0.75f;
+            col.b += strata * 0.45f;
+
+            uint h = (uint)(triIdx * 747796405 + 2891336453);
+            h = ((h >> ((int)(h >> 28) + 4)) ^ h) * 277803737u;
+            h = (h >> 22) ^ h;
+            float jitter = ((h & 0xFFFFu) / 65535f * 2f - 1f) * 0.030f;
+            col.r = Mathf.Clamp01(col.r + jitter);
+            col.g = Mathf.Clamp01(col.g + jitter);
+            col.b = Mathf.Clamp01(col.b + jitter);
+            col.a = 1f;
+
+            verts[cursor] = p0; verts[cursor + 1] = p1; verts[cursor + 2] = p2;
+            norms[cursor] = n; norms[cursor + 1] = n; norms[cursor + 2] = n;
+            cols[cursor] = col; cols[cursor + 1] = col; cols[cursor + 2] = col;
+            uvs[cursor] = new Vector2(p0.x * 0.08f, p0.z * 0.08f);
+            uvs[cursor + 1] = new Vector2(p1.x * 0.08f, p1.z * 0.08f);
+            uvs[cursor + 2] = new Vector2(p2.x * 0.08f, p2.z * 0.08f);
+            tris[cursor] = cursor; tris[cursor + 1] = cursor + 1; tris[cursor + 2] = cursor + 2;
+            cursor += 3;
+            triIdx++;
+        }
+
+        public static void ConfigureLightingAndSkybox(Transform parent, StylizedTheme theme)
+        {
+            Light sun = null;
+            foreach (Light l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (l && l.type == LightType.Directional)
+                {
+                    sun = l;
+                    break;
+                }
+            }
+            if (!sun)
+            {
+                GameObject sunGo = new GameObject("Directional Light", typeof(Light));
+                sun = sunGo.GetComponent<Light>();
+                sun.type = LightType.Directional;
+            }
+            sun.transform.rotation = Quaternion.Euler(theme.SunEuler);
+            sun.color = theme.SunColor;
+            sun.intensity = theme.SunIntensity;
+            sun.shadows = LightShadows.Soft;
+            EditorUtility.SetDirty(sun);
+
+            RenderSettings.sun = sun;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogColor = theme.FogColor;
+            RenderSettings.fogStartDistance = theme.FogStart;
+            RenderSettings.fogEndDistance = theme.FogEnd;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = theme.AmbientSky;
+            RenderSettings.ambientEquatorColor = theme.AmbientEquator;
+            RenderSettings.ambientGroundColor = theme.AmbientGround;
+
+            Shader skyShader = Shader.Find("MobileTacticalFPS/DesertSkybox");
+            if (skyShader)
+            {
+                EnsureFolder(theme.MaterialFolder);
+                string skyPath = $"{theme.MaterialFolder}/{theme.Prefix}_Skybox.mat";
+                Material skyMat = AssetDatabase.LoadAssetAtPath<Material>(skyPath);
+                if (!skyMat)
+                {
+                    skyMat = new Material(skyShader) { name = $"{theme.Prefix}_Skybox" };
+                    AssetDatabase.CreateAsset(skyMat, skyPath);
+                }
+                else if (skyMat.shader != skyShader)
+                {
+                    skyMat.shader = skyShader;
+                }
+                skyMat.SetColor("_ZenithColor", theme.SkyZenith);
+                skyMat.SetColor("_HorizonColor", theme.SkyHorizon);
+                skyMat.SetColor("_GroundColor", theme.SkyGround);
+                skyMat.SetColor("_SunColor", theme.SkySunColor);
+                skyMat.SetColor("_CloudColor", theme.SkyCloudTint);
+                Vector3 sunDir = -sun.transform.forward;
+                skyMat.SetVector("_SunDirection", new Vector4(sunDir.x, sunDir.y, sunDir.z, 0f));
+                skyMat.SetFloat("_SunSize", theme.SkySunSize);
+                skyMat.SetFloat("_SunGlow", theme.SkySunGlow);
+                skyMat.SetFloat("_Exposure", theme.SkyExposure);
+                skyMat.SetFloat("_CloudCover", 0.44f);
+                skyMat.SetFloat("_CloudOpacity", 0.55f);
+                EditorUtility.SetDirty(skyMat);
+                RenderSettings.skybox = skyMat;
+            }
+
+            // Clean old Volume objects from scene root before adding our own global profile
+            foreach (Volume oldVol in UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (oldVol && oldVol.isGlobal && oldVol.gameObject.name.Contains("PostProcess"))
+                    UnityEngine.Object.DestroyImmediate(oldVol.gameObject);
+            }
+
+            EnsureFolder(theme.MaterialFolder);
+            string profilePath = $"{theme.MaterialFolder}/{theme.Prefix}_PostProcessProfile.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(profilePath);
+            if (!profile)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, profilePath);
+            }
+            if (!profile.TryGet(out Tonemapping tm)) tm = profile.Add<Tonemapping>(true);
+            tm.mode.overrideState = true; tm.mode.value = TonemappingMode.ACES;
+            if (!profile.TryGet(out Bloom bloom)) bloom = profile.Add<Bloom>(true);
+            bloom.intensity.overrideState = true; bloom.intensity.value = theme.BloomIntensity;
+            bloom.threshold.overrideState = true; bloom.threshold.value = theme.BloomThreshold;
+            if (!profile.TryGet(out Vignette vig)) vig = profile.Add<Vignette>(true);
+            vig.intensity.overrideState = true; vig.intensity.value = theme.VignetteIntensity;
+            vig.smoothness.overrideState = true; vig.smoothness.value = 0.42f;
+            if (!profile.TryGet(out ColorAdjustments ca)) ca = profile.Add<ColorAdjustments>(true);
+            ca.postExposure.overrideState = true; ca.postExposure.value = theme.PostExposure;
+            ca.contrast.overrideState = true; ca.contrast.value = theme.Contrast;
+            ca.saturation.overrideState = true; ca.saturation.value = theme.Saturation;
+            EditorUtility.SetDirty(profile);
+
+            GameObject volGo = new GameObject($"{theme.Prefix}_PostProcessVolume", typeof(Volume));
+            volGo.transform.SetParent(parent, false);
+            Volume vol = volGo.GetComponent<Volume>();
+            vol.isGlobal = true;
+            vol.priority = 10f;
+            vol.sharedProfile = profile;
+        }
+
+        public static void BuildAmbience(Transform parent, StylizedTheme theme, float windVolume = 0.16f)
+        {
+            AudioClip wind = AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/_Game/Audio/Ambience/level01_dry_wind.wav");
+            if (wind)
+            {
+                GameObject go = new GameObject("DryWind_Ambience", typeof(AudioSource));
+                go.transform.SetParent(parent, false);
+                AudioSource src = go.GetComponent<AudioSource>();
+                src.clip = wind;
+                src.loop = true;
+                src.playOnAwake = true;
+                src.spatialBlend = 0f;
+                src.volume = windVolume;
+                var binder = go.AddComponent<AudioVolumeBinder>();
+                binder.Configure(windVolume, false);
+                go.AddComponent<DryWindGustModulator>();
+            }
+            GameObject dust = new GameObject("Ambient_DustMotes");
+            dust.transform.SetParent(parent, false);
+            dust.AddComponent<PreDawnDustMotes>();
+        }
+
+        public static void BuildHorizonMountains(Transform parent, StylizedTheme theme, Vector2 center,
+            float nearRadius = 195f, float midRadius = 255f, float farRadius = 325f, float heightScale = 1f)
+        {
+            Material nearMat = FlatMat(theme, "DistantMountain_Near", theme.MountainNear, 0.04f);
+            Material midMat = FlatMat(theme, "DistantMountain_Inner", theme.MountainInner, 0.04f);
+            Material farMat = FlatMat(theme, "DistantMountain_Outer", theme.MountainOuter, 0.03f);
+
+            GameObject group = new GameObject("Horizon_Mountains");
+            group.transform.SetParent(parent, false);
+
+            BuildRidgeRing(group.transform, theme.Prefix, "Horizon_RidgeNear", center,
+                nearRadius, nearRadius * 0.08f, 12f * heightScale, 26f * heightScale, 0.7f, nearMat, 84);
+            BuildRidgeRing(group.transform, theme.Prefix, "Horizon_RidgeInner", center,
+                midRadius, midRadius * 0.09f, 26f * heightScale, 50f * heightScale, 1.9f, midMat, 84);
+            BuildRidgeRing(group.transform, theme.Prefix, "Horizon_RidgeOuter", center,
+                farRadius, farRadius * 0.10f, 44f * heightScale, 78f * heightScale, 3.2f, farMat, 96);
+        }
+
+        private static void BuildRidgeRing(Transform parent, string prefix, string name, Vector2 center,
+            float baseRadius, float radiusVar, float minHeight, float maxHeight, float phase,
+            Material mat, int segments)
+        {
+            int ringPoints = segments + 1;
+            Vector3[] baseRing = new Vector3[ringPoints];
+            Vector3[] midRing = new Vector3[ringPoints];
+            Vector3[] crestRing = new Vector3[ringPoints];
+
+            for (int i = 0; i <= segments; i++)
+            {
+                float a = (i / (float)segments) * Mathf.PI * 2f;
+                float radialWobble = Mathf.Sin(a * 3f + phase) * 0.45f
+                                   + Mathf.Sin(a * 7f - phase * 1.4f) * 0.30f
+                                   + Mathf.Cos(a * 11f + phase * 0.7f) * 0.25f;
+                float rBase = baseRadius + radialWobble * radiusVar;
+
+                float sharpPeak = 0.55f * (1f - Mathf.Abs(Mathf.Sin(a * 5f + phase * 0.8f)))
+                                + 0.30f * (1f - Mathf.Abs(Mathf.Sin(a * 11f - phase * 1.3f)))
+                                + 0.15f * (1f - Mathf.Abs(Mathf.Sin(a * 19f + phase * 2.1f)));
+                float broadWave = 0.5f + 0.30f * Mathf.Sin(a * 3f + phase) + 0.20f * Mathf.Cos(a * 7f - phase * 0.6f);
+                float hNorm = Mathf.Clamp01(Mathf.Lerp(broadWave, sharpPeak, 0.58f));
+                float h = Mathf.Lerp(minHeight, maxHeight, hNorm);
+
+                float midWobble = 0.5f + 0.5f * Mathf.Sin(a * 9f + phase * 1.5f);
+                float cos = Mathf.Cos(a), sin = Mathf.Sin(a);
+                baseRing[i] = new Vector3(center.x + cos * (rBase - 24f), -16f, center.y + sin * (rBase - 24f));
+                midRing[i] = new Vector3(center.x + cos * (rBase - 10f - midWobble * 4f), h * 0.48f, center.y + sin * (rBase - 10f - midWobble * 4f));
+                crestRing[i] = new Vector3(center.x + cos * (rBase + 8f), h, center.y + sin * (rBase + 8f));
+            }
+
+            int vertCount = segments * 12;
+            Vector3[] verts = new Vector3[vertCount];
+            Vector3[] norms = new Vector3[vertCount];
+            Vector2[] uvs = new Vector2[vertCount];
+            int[] tris = new int[vertCount];
+            int cursor = 0;
+
+            for (int i = 0; i < segments; i++)
+            {
+                EmitFlatTri(baseRing[i], baseRing[i + 1], midRing[i], ref cursor, verts, norms, uvs, tris);
+                EmitFlatTri(midRing[i], baseRing[i + 1], midRing[i + 1], ref cursor, verts, norms, uvs, tris);
+                EmitFlatTri(midRing[i], midRing[i + 1], crestRing[i], ref cursor, verts, norms, uvs, tris);
+                EmitFlatTri(crestRing[i], midRing[i + 1], crestRing[i + 1], ref cursor, verts, norms, uvs, tris);
+            }
+
+            Mesh mesh = new Mesh { name = $"{prefix}_{name}" };
+            mesh.vertices = verts; mesh.normals = norms; mesh.uv = uvs; mesh.triangles = tris;
+            mesh.RecalculateBounds();
+            mesh = SaveMesh(mesh, $"{prefix}_{name}");
+
+            GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+        }
+
+        private static void EmitFlatTri(Vector3 a, Vector3 b, Vector3 c, ref int cursor,
+            Vector3[] verts, Vector3[] norms, Vector2[] uvs, int[] tris)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+            verts[cursor] = a; verts[cursor + 1] = b; verts[cursor + 2] = c;
+            norms[cursor] = n; norms[cursor + 1] = n; norms[cursor + 2] = n;
+            uvs[cursor] = Vector2.zero; uvs[cursor + 1] = Vector2.right; uvs[cursor + 2] = Vector2.up;
+            tris[cursor] = cursor; tris[cursor + 1] = cursor + 1; tris[cursor + 2] = cursor + 2;
+            cursor += 3;
+        }
+
+        public static void BuildStylizedSkyClouds(Transform parent, StylizedTheme theme, Vector2 center,
+            int count = 16, float baseRadius = 155f, float baseHeight = 78f, float scaleBoost = 1f)
+        {
+            Mesh cloudMesh = SaveMesh(BuildCloudClusterMesh($"{theme.Prefix}_SkyCloudMesh"), $"{theme.Prefix}_SkyCloudMesh");
+            EnsureFolder(theme.MaterialFolder);
+            Shader cloudShader = Shader.Find("MobileTacticalFPS/StylizedCloud");
+            string matPath = $"{theme.MaterialFolder}/{theme.Prefix}_SkyCloud.mat";
+            Material cloudMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (cloudShader)
+            {
+                if (!cloudMat)
+                {
+                    cloudMat = new Material(cloudShader) { name = $"{theme.Prefix}_SkyCloud" };
+                    AssetDatabase.CreateAsset(cloudMat, matPath);
+                }
+                else if (cloudMat.shader != cloudShader)
+                {
+                    cloudMat.shader = cloudShader;
+                }
+                cloudMat.SetColor("_TopColor", theme.CloudTop);
+                cloudMat.SetColor("_BottomColor", theme.CloudBottom);
+                EditorUtility.SetDirty(cloudMat);
+            }
+            else
+            {
+                cloudMat = UnlitMat(theme, "SkyCloud", theme.CloudTop);
+            }
+
+            GameObject root = new GameObject("Stylized_SkyClouds");
+            root.transform.SetParent(parent, false);
+            root.AddComponent<SlowCloudDrift>();
+
+            for (int i = 0; i < count; i++)
+            {
+                float a = (i / (float)count) * Mathf.PI * 2f + 0.19f * (i % 3);
+                float radius = baseRadius + (i % 4) * 38f;
+                float y = baseHeight + (i % 3) * 16f;
+                Vector3 pos = new Vector3(center.x + Mathf.Cos(a) * radius, y, center.y + Mathf.Sin(a) * radius);
+                GameObject c = new GameObject($"SkyCloud_{i}", typeof(MeshFilter), typeof(MeshRenderer));
+                c.transform.SetParent(root.transform, false);
+                c.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, a * Mathf.Rad2Deg + 90f, 0f));
+                c.transform.localScale = new Vector3(
+                    (1.15f + (i % 3) * 0.45f) * scaleBoost,
+                    (0.75f + (i % 2) * 0.25f) * scaleBoost,
+                    (0.90f + ((i + 1) % 3) * 0.22f) * scaleBoost);
+                c.GetComponent<MeshFilter>().sharedMesh = cloudMesh;
+                MeshRenderer mr = c.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = cloudMat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                mr.lightProbeUsage = LightProbeUsage.Off;
+                mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            }
+        }
+
+        private static Mesh BuildCloudClusterMesh(string name)
+        {
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var tris = new List<int>();
+
+            void AddTri(Vector3 a, Vector3 b, Vector3 c)
+            {
+                Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+                int s = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                norms.Add(n); norms.Add(n); norms.Add(n);
+                tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
+            }
+
+            void AddPuff(Vector3 offset, Vector3 scale)
+            {
+                const int segs = 8;
+                Vector3 top = offset + new Vector3(0f, scale.y, 0f);
+                Vector3 bot = offset + new Vector3(0f, -scale.y * 0.45f, 0f);
+                Vector3[] mid = new Vector3[segs];
+                for (int i = 0; i < segs; i++)
+                {
+                    float ang = (i / (float)segs) * Mathf.PI * 2f;
+                    float wob = 1f + 0.14f * Mathf.Sin(ang * 3f + offset.x);
+                    mid[i] = offset + new Vector3(Mathf.Cos(ang) * scale.x * wob, scale.y * 0.08f, Mathf.Sin(ang) * scale.z * wob);
+                }
+                for (int i = 0; i < segs; i++)
+                {
+                    AddTri(mid[i], top, mid[(i + 1) % segs]);
+                    AddTri(mid[i], mid[(i + 1) % segs], bot);
+                }
+            }
+
+            AddPuff(new Vector3(0f, 1.5f, 0f), new Vector3(13f, 6.2f, 8.2f));
+            AddPuff(new Vector3(-11f, -0.5f, 1.5f), new Vector3(9.5f, 4.4f, 6.8f));
+            AddPuff(new Vector3(11.5f, -0.2f, -1.0f), new Vector3(10.2f, 4.8f, 7.0f));
+            AddPuff(new Vector3(4.5f, 3.2f, 2.2f), new Vector3(7.4f, 5.2f, 6.0f));
+
+            Mesh m = new Mesh { name = name };
+            m.SetVertices(verts); m.SetNormals(norms); m.SetTriangles(tris, 0); m.RecalculateBounds();
+            return m;
+        }
+
+        public static void BuildRoad(Transform parent, StylizedTheme theme, Vector3[] rawCenter,
+            float halfWidth, Func<float, float, float> heightFn, bool addDashes = true)
+        {
+            var centerList = new List<Vector3>();
+            for (int i = 0; i < rawCenter.Length - 1; i++)
+            {
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(rawCenter[i], rawCenter[i + 1]) / 4f));
+                for (int j = 0; j < steps; j++)
+                    centerList.Add(Vector3.Lerp(rawCenter[i], rawCenter[i + 1], j / (float)steps));
+            }
+            centerList.Add(rawCenter[rawCenter.Length - 1]);
+            Vector3[] center = centerList.ToArray();
+
+            Material roadMat = FlatMat(theme, "Road", theme.RoadColor, 0.18f);
+            Material shoulderMat = FlatMat(theme, "RoadShoulder", theme.RoadShoulder, 0.06f);
+            Material edgeMat = FlatMat(theme, "RoadEdgeLine", theme.RoadEdgeLine, 0.12f);
+            Material markMat = FlatMat(theme, "Markings", theme.Markings, 0.12f);
+
+            Vector3[] v = new Vector3[center.Length * 2];
+            Vector2[] uvs = new Vector2[center.Length * 2];
+            int[] t = new int[(center.Length - 1) * 6];
+            float d = 0f;
+            for (int i = 0; i < center.Length; i++)
+            {
+                if (i > 0) d += Vector3.Distance(center[i - 1], center[i]);
+                Vector3 dir = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
+                Vector3 side = new Vector3(-dir.z, 0f, dir.x).normalized * halfWidth;
+                Vector3 pL = center[i] - side, pR = center[i] + side;
+                v[i * 2] = new Vector3(pL.x, heightFn(pL.x, pL.z) + 0.055f, pL.z);
+                v[i * 2 + 1] = new Vector3(pR.x, heightFn(pR.x, pR.z) + 0.055f, pR.z);
+                uvs[i * 2] = new Vector2(0f, d * 0.14f);
+                uvs[i * 2 + 1] = new Vector2(1f, d * 0.14f);
+                if (i == center.Length - 1) continue;
+                int k = i * 6, a = i * 2;
+                t[k] = a; t[k + 1] = a + 1; t[k + 2] = a + 2;
+                t[k + 3] = a + 1; t[k + 4] = a + 3; t[k + 5] = a + 2;
+            }
+            Mesh roadMesh = new Mesh { name = $"{theme.Prefix}_RoadSurface" };
+            roadMesh.vertices = v; roadMesh.uv = uvs; roadMesh.triangles = t; roadMesh.RecalculateNormals();
+            roadMesh = SaveMesh(roadMesh, $"{theme.Prefix}_RoadSurface");
+
+            GameObject roadGo = new GameObject("Road_Surface", typeof(MeshFilter), typeof(MeshRenderer));
+            roadGo.transform.SetParent(parent, false);
+            roadGo.GetComponent<MeshFilter>().sharedMesh = roadMesh;
+            MeshRenderer rmr = roadGo.GetComponent<MeshRenderer>();
+            rmr.sharedMaterial = roadMat;
+            rmr.shadowCastingMode = ShadowCastingMode.Off;
+            GameObjectUtility.SetStaticEditorFlags(roadGo, StaticEditorFlags.BatchingStatic);
+
+            // Clean shoulder strictly below asphalt
+            float shHalf = halfWidth + 1.7f;
+            Vector3[] sv = new Vector3[center.Length * 2];
+            for (int i = 0; i < center.Length; i++)
+            {
+                Vector3 dir = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
+                Vector3 side = new Vector3(-dir.z, 0f, dir.x).normalized * shHalf;
+                float maxY = Mathf.Min(v[i * 2].y, v[i * 2 + 1].y) - 0.03f;
+                Vector3 pL = center[i] - side, pR = center[i] + side;
+                sv[i * 2] = new Vector3(pL.x, Mathf.Min(heightFn(pL.x, pL.z) + 0.015f, maxY), pL.z);
+                sv[i * 2 + 1] = new Vector3(pR.x, Mathf.Min(heightFn(pR.x, pR.z) + 0.015f, maxY), pR.z);
+            }
+            Mesh shMesh = new Mesh { name = $"{theme.Prefix}_RoadShoulder" };
+            shMesh.vertices = sv; shMesh.uv = uvs; shMesh.triangles = t; shMesh.RecalculateNormals();
+            shMesh = SaveMesh(shMesh, $"{theme.Prefix}_RoadShoulder");
+            GameObject shGo = new GameObject("Road_GravelShoulder", typeof(MeshFilter), typeof(MeshRenderer));
+            shGo.transform.SetParent(parent, false);
+            shGo.GetComponent<MeshFilter>().sharedMesh = shMesh;
+            MeshRenderer smr = shGo.GetComponent<MeshRenderer>();
+            smr.sharedMaterial = shoulderMat;
+            smr.shadowCastingMode = ShadowCastingMode.Off;
+            GameObjectUtility.SetStaticEditorFlags(shGo, StaticEditorFlags.BatchingStatic);
+
+            BuildRoadLine(parent, theme, "Road_EdgeLine_L", center, -(halfWidth - 0.38f), 0.14f, 0.080f, heightFn, edgeMat);
+            BuildRoadLine(parent, theme, "Road_EdgeLine_R", center, halfWidth - 0.38f, 0.14f, 0.080f, heightFn, edgeMat);
+
+            if (addDashes)
+            {
+                float accum = 0f;
+                float nextDash = 4f;
+                for (int i = 1; i < center.Length; i++)
+                {
+                    float seg = Vector3.Distance(center[i - 1], center[i]);
+                    accum += seg;
+                    if (accum >= nextDash)
+                    {
+                        Vector3 dir = (center[i] - center[i - 1]).normalized;
+                        Vector3 p = center[i];
+                        GameObject dash = DecorativeBox(parent, $"Road_CenterDash_{i}",
+                            new Vector3(p.x, heightFn(p.x, p.z) + 0.084f, p.z),
+                            Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.z), Vector3.up),
+                            new Vector3(0.18f, 0.015f, 3.0f), markMat);
+                        dash.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+                        nextDash += 12f;
+                    }
+                }
+            }
+        }
+
+        private static void BuildRoadLine(Transform parent, StylizedTheme theme, string name, Vector3[] center,
+            float lateralOffset, float width, float lift, Func<float, float, float> heightFn, Material mat)
+        {
+            Vector3[] v = new Vector3[center.Length * 2];
+            Vector2[] uvs = new Vector2[center.Length * 2];
+            int[] t = new int[(center.Length - 1) * 6];
+            float halfW = width * 0.5f;
+            float d = 0f;
+            for (int i = 0; i < center.Length; i++)
+            {
+                if (i > 0) d += Vector3.Distance(center[i - 1], center[i]);
+                Vector3 dir = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
+                Vector3 side = new Vector3(-dir.z, 0f, dir.x).normalized;
+                Vector3 p = center[i] + side * lateralOffset;
+                Vector3 pL = p - side * halfW, pR = p + side * halfW;
+                v[i * 2] = new Vector3(pL.x, heightFn(pL.x, pL.z) + lift, pL.z);
+                v[i * 2 + 1] = new Vector3(pR.x, heightFn(pR.x, pR.z) + lift, pR.z);
+                uvs[i * 2] = new Vector2(0f, d * 0.14f);
+                uvs[i * 2 + 1] = new Vector2(1f, d * 0.14f);
+                if (i == center.Length - 1) continue;
+                int k = i * 6, a = i * 2;
+                t[k] = a; t[k + 1] = a + 1; t[k + 2] = a + 2;
+                t[k + 3] = a + 1; t[k + 4] = a + 3; t[k + 5] = a + 2;
+            }
+            Mesh mesh = new Mesh { name = $"{theme.Prefix}_{name}" };
+            mesh.vertices = v; mesh.uv = uvs; mesh.triangles = t; mesh.RecalculateNormals();
+            mesh = SaveMesh(mesh, $"{theme.Prefix}_{name}");
+            GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+        }
+
+        public static void BuildChaikinStrip(Transform parent, StylizedTheme theme, string name,
+            Vector3[] line, float width, Func<float, float, float> heightFn, Material mat)
+        {
+            var smooth = new List<Vector3>(line);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (smooth.Count < 3) break;
+                var next = new List<Vector3>(smooth.Count * 2) { smooth[0] };
+                for (int i = 0; i < smooth.Count - 1; i++)
+                {
+                    next.Add(Vector3.Lerp(smooth[i], smooth[i + 1], 0.25f));
+                    next.Add(Vector3.Lerp(smooth[i], smooth[i + 1], 0.75f));
+                }
+                next.Add(smooth[smooth.Count - 1]);
+                smooth = next;
+            }
+            var pts = new List<Vector3>();
+            for (int i = 0; i < smooth.Count - 1; i++)
+            {
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(smooth[i], smooth[i + 1]) / 2.5f));
+                for (int j = 0; j < steps; j++)
+                    pts.Add(Vector3.Lerp(smooth[i], smooth[i + 1], j / (float)steps));
+            }
+            pts.Add(smooth[smooth.Count - 1]);
+
+            Vector3[] v = new Vector3[pts.Count * 2];
+            Vector2[] uvs = new Vector2[pts.Count * 2];
+            int[] t = new int[(pts.Count - 1) * 6];
+            float d = 0f;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                if (i > 0) d += Vector3.Distance(pts[i - 1], pts[i]);
+                Vector3 dir = pts[Mathf.Min(i + 1, pts.Count - 1)] - pts[Mathf.Max(i - 1, 0)];
+                Vector3 side = new Vector3(-dir.z, 0f, dir.x).normalized * width * 0.5f;
+                Vector3 pL = pts[i] - side, pR = pts[i] + side;
+                v[i * 2] = new Vector3(pL.x, heightFn(pL.x, pL.z) + 0.06f, pL.z);
+                v[i * 2 + 1] = new Vector3(pR.x, heightFn(pR.x, pR.z) + 0.06f, pR.z);
+                uvs[i * 2] = new Vector2(0f, d * 0.16f);
+                uvs[i * 2 + 1] = new Vector2(1f, d * 0.16f);
+                if (i == pts.Count - 1) continue;
+                int k = i * 6, a = i * 2;
+                t[k] = a; t[k + 1] = a + 1; t[k + 2] = a + 2;
+                t[k + 3] = a + 1; t[k + 4] = a + 3; t[k + 5] = a + 2;
+            }
+            Mesh mesh = new Mesh { name = $"{theme.Prefix}_{name}" };
+            mesh.vertices = v; mesh.uv = uvs; mesh.triangles = t; mesh.RecalculateNormals();
+            mesh = SaveMesh(mesh, $"{theme.Prefix}_{name}");
+            GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+        }
+
+        public static void BuildContinuousUtilityLine(Transform parent, string prefix, Vector2[] positions,
+            Func<float, float, float> heightFn, Material wood, Material steel,
+            out Vector3[] leftInsulators, out Vector3[] rightInsulators)
+        {
+            leftInsulators = new Vector3[positions.Length];
+            rightInsulators = new Vector3[positions.Length];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                float x = positions[i].x, z = positions[i].y;
+                float gy = heightFn(x, z);
+                Vector2 tangent = i == 0
+                    ? positions[1] - positions[0]
+                    : (i == positions.Length - 1 ? positions[i] - positions[i - 1] : positions[i + 1] - positions[i - 1]);
+                float armYaw = Mathf.Atan2(tangent.x, tangent.y) * Mathf.Rad2Deg;
+                Quaternion armRot = Quaternion.Euler(0f, armYaw, 0f);
+
+                GameObject pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                pole.name = $"{prefix}_{i}";
+                pole.transform.SetParent(parent, false);
+                UnityEngine.Object.DestroyImmediate(pole.GetComponent<Collider>());
+                pole.transform.position = new Vector3(x, gy + 3.3f, z);
+                pole.transform.localScale = new Vector3(0.26f, 3.7f, 0.26f);
+                pole.GetComponent<MeshRenderer>().sharedMaterial = wood;
+                GameObjectUtility.SetStaticEditorFlags(pole, StaticEditorFlags.BatchingStatic);
+
+                Vector3 armCenter = new Vector3(x, gy + 6.6f, z);
+                DecorativeBox(parent, $"{prefix}_{i}_Arm", armCenter, armRot, new Vector3(2.1f, 0.16f, 0.16f), wood);
+
+                Vector3 leftPos = armCenter + armRot * new Vector3(-0.85f, 0.14f, 0f);
+                Vector3 rightPos = armCenter + armRot * new Vector3(0.85f, 0.14f, 0f);
+                DecorativeBox(parent, $"{prefix}_{i}_InsL", leftPos, armRot, new Vector3(0.14f, 0.18f, 0.14f), steel);
+                DecorativeBox(parent, $"{prefix}_{i}_InsR", rightPos, armRot, new Vector3(0.14f, 0.18f, 0.14f), steel);
+                leftInsulators[i] = leftPos + Vector3.up * 0.08f;
+                rightInsulators[i] = rightPos + Vector3.up * 0.08f;
+            }
+            for (int i = 0; i < positions.Length - 1; i++)
+            {
+                BuildSaggingCable(parent, $"{prefix}_CableL_{i}", leftInsulators[i], leftInsulators[i + 1], 0.95f, steel);
+                BuildSaggingCable(parent, $"{prefix}_CableR_{i}", rightInsulators[i], rightInsulators[i + 1], 0.95f, steel);
+            }
+        }
+
+        public static void BuildSaggingCable(Transform parent, string name, Vector3 a, Vector3 b, float sag, Material mat)
+        {
+            const int segs = 6;
+            for (int s = 0; s < segs; s++)
+            {
+                float t0 = s / (float)segs;
+                float t1 = (s + 1) / (float)segs;
+                Vector3 p0 = Vector3.Lerp(a, b, t0) + Vector3.down * (sag * 4f * t0 * (1f - t0));
+                Vector3 p1 = Vector3.Lerp(a, b, t1) + Vector3.down * (sag * 4f * t1 * (1f - t1));
+                Vector3 mid = (p0 + p1) * 0.5f;
+                Vector3 dir = p1 - p0;
+                float len = dir.magnitude;
+                if (len < 0.01f) continue;
+                GameObject seg = DecorativeBox(parent, $"{name}_{s}", mid, Quaternion.LookRotation(dir),
+                    new Vector3(0.045f, 0.045f, len + 0.03f), mat);
+                seg.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            }
+        }
+
+        public static void BuildDangerSignboard(Transform parent, string name, float x, float z, float yaw,
+            Func<float, float, float> heightFn, Material steel, Material amber, Material crimson)
+        {
+            float gy = heightFn(x, z);
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            DecorativeBox(parent, name + "_Post", new Vector3(x, gy + 0.85f, z), rot,
+                new Vector3(0.10f, 1.80f, 0.10f), steel);
+            Vector3 boardPos = new Vector3(x, gy + 1.55f, z);
+            DecorativeBox(parent, name + "_Board", boardPos, rot,
+                new Vector3(0.95f, 0.52f, 0.07f), crimson);
+            DecorativeBox(parent, name + "_ChevronTop", boardPos + rot * new Vector3(0f, 0.12f, -0.045f), rot,
+                new Vector3(0.76f, 0.10f, 0.03f), amber);
+            DecorativeBox(parent, name + "_ChevronBot", boardPos + rot * new Vector3(0f, -0.12f, -0.045f), rot,
+                new Vector3(0.76f, 0.10f, 0.03f), amber);
+        }
+
+        public static GameObject DecorativeBox(Transform parent, string name, Vector3 pos, Quaternion rot,
+            Vector3 scale, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            UnityEngine.Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.SetPositionAndRotation(pos, rot);
+            go.transform.localScale = scale;
+            if (mat) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            return go;
+        }
+
+        public static GameObject BuildConcreteWall(Transform parent, string name, float cx, float cz,
+            Vector3 scale, float yaw, Func<float, float, float> heightFn, Material coverMat,
+            Material trimMat, Material steelMat, bool capFlushWithTop = true)
+        {
+            float centerH = heightFn(cx, cz);
+            float minH = centerH;
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            float hx = scale.x * 0.5f, hz = scale.z * 0.5f;
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    Vector3 corner = rot * new Vector3(sx * hx, 0f, sz * hz);
+                    minH = Mathf.Min(minH, heightFn(cx + corner.x, cz + corner.z));
+                }
+            float desiredTop = centerH + scale.y;
+            float bottom = minH - 0.8f;
+            float actualH = Mathf.Max(scale.y, desiredTop - bottom);
+
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(new Vector3(cx, bottom + actualH * 0.5f, cz), rot);
+            go.transform.localScale = new Vector3(scale.x, actualH, scale.z);
+            go.GetComponent<MeshRenderer>().sharedMaterial = coverMat;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+
+            // Coping cap
+            float capH = 0.14f;
+            float capCenterY = capFlushWithTop ? (desiredTop - capH * 0.5f + 0.002f) : (desiredTop + capH * 0.5f - 0.02f);
+            DecorativeBox(parent, name + "_CopingCap", new Vector3(cx, capCenterY, cz), rot,
+                new Vector3(scale.x + 0.14f, capH, scale.z + 0.16f), trimMat);
+
+            // Foundation skirt
+            float skirtH = 0.34f;
+            DecorativeBox(parent, name + "_BaseSkirt", new Vector3(cx, centerH + skirtH * 0.5f - 0.14f, cz), rot,
+                new Vector3(scale.x + 0.18f, skirtH, scale.z + 0.18f), trimMat);
+
+            // Pilasters
+            int count = Mathf.Max(2, Mathf.FloorToInt(scale.x / 5f) + 1);
+            float pilasterH = Mathf.Max(0.45f, (desiredTop - 0.08f) - (centerH - 0.25f));
+            float pilasterY = (centerH - 0.25f) + pilasterH * 0.5f;
+            float span = Mathf.Max(0f, scale.x - 0.8f);
+            for (int i = 0; i < count; i++)
+            {
+                float lx = count == 1 ? 0f : Mathf.Lerp(-span * 0.5f, span * 0.5f, i / (float)(count - 1));
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector3 wp = new Vector3(cx, pilasterY, cz) + rot * new Vector3(lx, 0f, side * (scale.z * 0.5f + 0.12f));
+                    DecorativeBox(parent, $"{name}_Pilaster_{i}_{(side < 0 ? "S" : "N")}", wp, rot,
+                        new Vector3(0.36f, pilasterH, 0.24f), trimMat);
+                }
+            }
+            if (scale.x >= 3.5f && steelMat)
+            {
+                for (int sx = -1; sx <= 1; sx += 2)
+                {
+                    Vector3 edge = new Vector3(cx, pilasterY, cz) + rot * new Vector3(sx * (scale.x * 0.5f + 0.01f), 0f, -scale.z * 0.5f - 0.01f);
+                    DecorativeBox(parent, $"{name}_SteelTrim_{(sx < 0 ? "W" : "E")}", edge, rot,
+                        new Vector3(0.08f, Mathf.Max(0.4f, pilasterH - 0.1f), 0.08f), steelMat);
+                }
+            }
+            return go;
+        }
+
+        public static GameObject BuildPropFoundation(Transform parent, string name, float x, float z, float yaw,
+            float width, float depth, Func<float, float, float> heightFn, Material mat, float padLift = 0.08f)
+        {
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            float centerH = heightFn(x, z);
+            float minH = centerH;
+            float hx = width * 0.5f, hz = depth * 0.5f;
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    Vector3 corner = rot * new Vector3(sx * hx, 0f, sz * hz);
+                    minH = Mathf.Min(minH, heightFn(x + corner.x, z + corner.z));
+                }
+            float topY = centerH + padLift;
+            float bottomY = minH - 0.85f;
+            float height = Mathf.Max(0.4f, topY - bottomY);
+            GameObject pad = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            pad.name = name;
+            pad.transform.SetParent(parent, false);
+            pad.transform.SetPositionAndRotation(new Vector3(x, bottomY + height * 0.5f, z), rot);
+            pad.transform.localScale = new Vector3(width, height, depth);
+            if (mat) pad.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            GameObjectUtility.SetStaticEditorFlags(pad, StaticEditorFlags.BatchingStatic);
+            return pad;
+        }
+
+        public static void AddCampLantern(Transform parent, StylizedTheme theme, string name,
+            float x, float z, float heightOffset, float range, float intensity, Color color,
+            Func<float, float, float> heightFn, Material steelMat, Material bulbMat)
+        {
+            float groundY = heightFn(x, z);
+            GameObject go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = new Vector3(x, groundY + heightOffset, z);
+
+            float poleH = heightOffset + 0.15f;
+            GameObject pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            UnityEngine.Object.DestroyImmediate(pole.GetComponent<Collider>());
+            pole.name = name + "_Pole";
+            pole.transform.SetParent(go.transform, false);
+            pole.transform.localPosition = new Vector3(0f, -poleH * 0.5f + 0.04f, 0f);
+            pole.transform.localScale = new Vector3(0.14f, poleH * 0.5f, 0.14f);
+            if (steelMat) pole.GetComponent<MeshRenderer>().sharedMaterial = steelMat;
+            GameObjectUtility.SetStaticEditorFlags(pole, StaticEditorFlags.BatchingStatic);
+
+            GameObject hood = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            UnityEngine.Object.DestroyImmediate(hood.GetComponent<Collider>());
+            hood.name = name + "_Hood";
+            hood.transform.SetParent(go.transform, false);
+            hood.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+            hood.transform.localScale = new Vector3(0.34f, 0.10f, 0.34f);
+            if (steelMat) hood.GetComponent<MeshRenderer>().sharedMaterial = steelMat;
+            GameObjectUtility.SetStaticEditorFlags(hood, StaticEditorFlags.BatchingStatic);
+
+            GameObject bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            UnityEngine.Object.DestroyImmediate(bulb.GetComponent<Collider>());
+            bulb.name = name + "_Bulb";
+            bulb.transform.SetParent(go.transform, false);
+            bulb.transform.localPosition = new Vector3(0f, -0.02f, 0f);
+            bulb.transform.localScale = Vector3.one * 0.11f;
+            MeshRenderer mr = bulb.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = bulbMat;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+
+            Light light = go.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.range = range;
+            light.intensity = intensity;
+            light.color = color;
+            light.shadows = LightShadows.None;
+            light.renderMode = LightRenderMode.Auto;
+        }
+
+        public static GameObject PlaceGroundedProp(Transform parent, string name, string path,
+            float x, float z, float yaw, Func<float, float, float> heightFn,
+            bool solid = false, float uniformScale = 1f, float sink = -0.02f)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (!prefab) throw new InvalidOperationException("Missing prefab: " + path);
+            GameObject obj = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            obj.name = name;
+            if (!Mathf.Approximately(uniformScale, 1f))
+                obj.transform.localScale = Vector3.Scale(obj.transform.localScale, Vector3.one * uniformScale);
+            obj.transform.SetPositionAndRotation(new Vector3(x, heightFn(x, z), z), Quaternion.Euler(0f, yaw, 0f));
+            foreach (Collider col in obj.GetComponentsInChildren<Collider>(true))
+                UnityEngine.Object.DestroyImmediate(col);
+            SnapObjectBottomToGround(obj, heightFn, sink);
+            if (solid) FitBoxCollider(obj);
+            GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
+            return obj;
+        }
+
+        public static void SnapObjectBottomToGround(GameObject obj, Func<float, float, float> heightFn, float sinkOffset = -0.02f)
+        {
+            if (!obj) return;
+            Renderer[] renderers = obj.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return;
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++)
+                bounds.Encapsulate(renderers[i].bounds);
+            float groundY = heightFn(bounds.center.x, bounds.center.z);
+            obj.transform.position += Vector3.up * ((groundY + sinkOffset) - bounds.min.y);
+        }
+
+        public static GameObject PlaceGroundedRock(Transform parent, StylizedTheme theme, string name, string path,
+            float x, float z, float yaw, float tiltDeg, Vector3 nonUniformScale,
+            Func<float, float, float> heightFn, bool solid = true)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (!prefab) throw new InvalidOperationException("Missing rock prefab: " + path);
+            GameObject obj = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            obj.name = name;
+            obj.transform.localScale = Vector3.Scale(obj.transform.localScale, nonUniformScale);
+            obj.transform.SetPositionAndRotation(new Vector3(x, heightFn(x, z) - 0.35f, z),
+                Quaternion.Euler(tiltDeg, yaw, tiltDeg * 0.55f));
+            Renderer r = obj.GetComponentInChildren<Renderer>();
+            if (r)
+            {
+                Bounds b = r.bounds;
+                float minG = Mathf.Min(
+                    Mathf.Min(heightFn(b.min.x, b.min.z), heightFn(b.max.x, b.min.z)),
+                    Mathf.Min(heightFn(b.min.x, b.max.z), heightFn(b.max.x, b.max.z)));
+                float desiredBottom = minG - 0.60f;
+                if (b.min.y > desiredBottom)
+                    obj.transform.position -= Vector3.up * (b.min.y - desiredBottom);
+            }
+            foreach (Collider col in obj.GetComponentsInChildren<Collider>(true))
+                UnityEngine.Object.DestroyImmediate(col);
+            ApplyRockMaterial(obj, theme, Mathf.Abs(Mathf.RoundToInt(x * 3f + z * 5f)) % 3);
+            if (solid) FitBoxCollider(obj);
+            GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
+            return obj;
+        }
+
+        public static void PlaceDesertCluster(Transform parent, StylizedTheme theme, int idx, float x, float z,
+            Func<float, float, float> heightFn)
+        {
+            float baseYaw = idx * 47f;
+            GameObject main = PlaceGroundedProp(parent, $"DesertCluster_{idx}_Main", GenericRock, x, z, baseYaw,
+                heightFn, false, 0.72f + (idx % 3) * 0.14f, -0.22f);
+            ApplyRockMaterial(main, theme, idx % 3);
+
+            GameObject subA = PlaceGroundedProp(parent, $"DesertCluster_{idx}_ScreeA", RiverRockPile,
+                x + 1.45f, z - 0.85f, baseYaw + 65f, heightFn, false, 0.42f, -0.10f);
+            ApplyRockMaterial(subA, theme, (idx + 1) % 3);
+
+            GameObject subB = PlaceGroundedProp(parent, $"DesertCluster_{idx}_ScreeB", GenericRock,
+                x - 1.35f, z + 0.95f, baseYaw - 42f, heightFn, false, 0.36f, -0.14f);
+            ApplyRockMaterial(subB, theme, (idx + 2) % 3);
+
+            GameObject tuftA = PlaceGroundedProp(parent, $"DesertCluster_{idx}_TuftA", idx % 2 == 0 ? Grass03 : Grass08,
+                x + 0.95f, z + 1.15f, baseYaw + 20f, heightFn, false, 0.85f, -0.02f);
+            ApplyFoliageMaterial(tuftA, theme, "grass");
+
+            GameObject tuftB = PlaceGroundedProp(parent, $"DesertCluster_{idx}_TuftB", idx % 3 == 0 ? DeadShrub : Grass08,
+                x - 1.05f, z - 1.05f, baseYaw - 55f, heightFn, false, 0.78f, -0.02f);
+            ApplyFoliageMaterial(tuftB, theme, idx % 3 == 0 ? "wood" : "grass");
+        }
+
+        public static void PlaceDeadPine(Transform parent, StylizedTheme theme, string name, float x, float z,
+            float yaw, float scale, Func<float, float, float> heightFn)
+        {
+            GameObject tree = PlaceGroundedProp(parent, name, DeadPine, x, z, yaw, heightFn, false, scale, -0.35f);
+            ApplyFoliageMaterial(tree, theme, "wood");
+            CapsuleCollider trunk = tree.AddComponent<CapsuleCollider>();
+            trunk.center = new Vector3(0f, 2.4f, 0f);
+            trunk.radius = 0.28f;
+            trunk.height = 4.8f;
+        }
+
+        public static void ApplyRockMaterial(GameObject obj, StylizedTheme theme, int variant)
+        {
+            if (!obj) return;
+            Material mat = (variant % 3) switch
+            {
+                1 => FlatMat(theme, "StylizedRockWarm", theme.RockWarm, 0.08f),
+                2 => FlatMat(theme, "StylizedRockDark", theme.RockDark, 0.08f),
+                _ => FlatMat(theme, "StylizedRock", theme.RockA, 0.08f),
+            };
+            foreach (MeshRenderer mr in obj.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var mats = mr.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++) mats[i] = mat;
+                mr.sharedMaterials = mats;
+            }
+        }
+
+        public static void ApplyFoliageMaterial(GameObject obj, StylizedTheme theme, string kind)
+        {
+            if (!obj) return;
+            Material mat = kind switch
+            {
+                "sage" => FlatMat(theme, "StylizedDesertSage", theme.DesertSage, 0.08f),
+                "grass" => FlatMat(theme, "StylizedDryGrass", theme.DryGrass, 0.06f),
+                _ => FlatMat(theme, "StylizedDeadWood", theme.DeadWood, 0.06f),
+            };
+            foreach (MeshRenderer mr in obj.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var mats = mr.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++) mats[i] = mat;
+                mr.sharedMaterials = mats;
+            }
+        }
+
+        public static GameObject BuildWatchtower(Transform parent, StylizedTheme theme, string name, string key,
+            float x, float z, float yaw, Func<float, float, float> heightFn,
+            bool addSearchlight, float range, float spotAngle, float intensity,
+            float traverseSpeed, float endDwell, float startPhase, Vector2[] scanXZ,
+            bool addSentry, Vector3 sentryLocalFace)
+        {
+            GameObject tower = PlaceGroundedProp(parent, name, Tower003, x, z, yaw, heightFn, false, 1f, 0.0f);
+            float baseH = heightFn(x, z);
+            float minH = Mathf.Min(
+                Mathf.Min(heightFn(x - 2.6f, z - 2.6f), heightFn(x + 2.6f, z - 2.6f)),
+                Mathf.Min(heightFn(x - 2.6f, z + 2.6f), heightFn(x + 2.6f, z + 2.6f)));
+            float plinthH = Mathf.Max(0.8f, (baseH - minH) + 0.65f);
+
+            GameObject plinth = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            plinth.name = name + "_Foundation";
+            plinth.transform.SetParent(parent, false);
+            plinth.transform.position = new Vector3(x, baseH - plinthH * 0.5f + 0.05f, z);
+            plinth.transform.localScale = new Vector3(5.2f, plinthH, 5.2f);
+            plinth.GetComponent<MeshRenderer>().sharedMaterial = FlatMat(theme, "Cover", theme.CoverColor, 0.12f);
+            GameObjectUtility.SetStaticEditorFlags(plinth, StaticEditorFlags.BatchingStatic);
+
+            BoxCollider core = tower.AddComponent<BoxCollider>();
+            core.center = new Vector3(0f, 1.8f, 0f);
+            core.size = new Vector3(2.8f, 3.6f, 2.8f);
+
+            Material coverMat = FlatMat(theme, "Cover", theme.CoverColor, 0.12f);
+            Material steelMat = FlatMat(theme, "DarkSteel", theme.DarkSteel, 0.38f, 0.62f);
+
+            // Blinking red aviation beacon perched atop tower roof
+            GameObject beacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            UnityEngine.Object.DestroyImmediate(beacon.GetComponent<Collider>());
+            beacon.name = "Tower_AviationBeacon_" + key;
+            beacon.transform.SetParent(tower.transform, false);
+            beacon.transform.localPosition = new Vector3(0f, 13.78f, -0.05f);
+            beacon.transform.localScale = Vector3.one * 0.24f;
+            MeshRenderer beaconMr = beacon.GetComponent<MeshRenderer>();
+            beaconMr.sharedMaterial = UnlitMat(theme, "TowerBeacon", new Color(2.4f, 0.18f, 0.12f, 1f));
+            beaconMr.shadowCastingMode = ShadowCastingMode.Off;
+            beaconMr.receiveShadows = false;
+            beacon.AddComponent<BlinkingBeaconVisual>().Configure(startPhase * 0.25f);
+
+            if (!addSearchlight) return tower;
+
+            GameObject pivot = new GameObject("Tower_SearchlightPivot_" + key);
+            pivot.transform.SetParent(tower.transform, false);
+            pivot.transform.position = tower.transform.position + Vector3.up * 13.35f;
+            pivot.transform.rotation = Quaternion.identity;
+
+            GameObject lightGo = new GameObject("Tower_Searchlight_" + key, typeof(Light));
+            lightGo.transform.SetParent(pivot.transform, false);
+            Light spot = lightGo.GetComponent<Light>();
+            spot.type = LightType.Spot;
+            spot.range = range;
+            spot.spotAngle = spotAngle;
+            spot.innerSpotAngle = 4.5f;
+            spot.intensity = intensity;
+            spot.color = new Color(1f, 0.94f, 0.80f);
+            spot.shadows = LightShadows.Hard;
+            spot.renderMode = LightRenderMode.Auto;
+            spot.shadowStrength = 0.92f;
+            spot.shadowBias = 0.06f;
+            spot.shadowNormalBias = 0.35f;
+            spot.shadowNearPlane = 0.6f;
+
+            GameObject targetRoot = new GameObject("SearchlightScanTargets_" + key);
+            targetRoot.transform.SetParent(parent, false);
+            Transform[] targets = new Transform[scanXZ.Length];
+            for (int i = 0; i < scanXZ.Length; i++)
+            {
+                GameObject tGo = new GameObject($"Scan_{key}_{i + 1}");
+                tGo.transform.SetParent(targetRoot.transform, false);
+                tGo.transform.position = new Vector3(scanXZ[i].x, heightFn(scanXZ[i].x, scanXZ[i].y) + 0.1f, scanXZ[i].y);
+                targets[i] = tGo.transform;
+            }
+
+            GameObject beam = new GameObject("Tower_SearchlightBeam_" + key, typeof(MeshFilter), typeof(MeshRenderer));
+            beam.transform.SetParent(spot.transform, false);
+            beam.GetComponent<MeshFilter>().sharedMesh = BuildConeMesh($"{theme.Prefix}_SearchlightBeam_{key}", range, spotAngle);
+            MeshRenderer bmr = beam.GetComponent<MeshRenderer>();
+            bmr.sharedMaterial = SearchlightBeamMat(theme);
+            bmr.shadowCastingMode = ShadowCastingMode.Off;
+            bmr.receiveShadows = false;
+            bmr.lightProbeUsage = LightProbeUsage.Off;
+            bmr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+
+            GameObject mast = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            UnityEngine.Object.DestroyImmediate(mast.GetComponent<Collider>());
+            mast.name = "Tower_SearchlightMast_" + key;
+            mast.transform.SetParent(tower.transform, false);
+            mast.transform.position = tower.transform.position + Vector3.up * 12.75f;
+            mast.transform.localScale = new Vector3(0.22f, 0.65f, 0.22f);
+            mast.GetComponent<MeshRenderer>().sharedMaterial = coverMat;
+
+            GameObject housing = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            UnityEngine.Object.DestroyImmediate(housing.GetComponent<Collider>());
+            housing.name = "Tower_SearchlightHousing_" + key;
+            housing.transform.SetParent(spot.transform, false);
+            housing.transform.localPosition = new Vector3(0f, 0f, -0.05f);
+            housing.transform.localScale = new Vector3(0.75f, 0.62f, 0.72f);
+            housing.GetComponent<MeshRenderer>().sharedMaterial = coverMat;
+
+            GameObject lens = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            UnityEngine.Object.DestroyImmediate(lens.GetComponent<Collider>());
+            lens.name = "Tower_SearchlightLens_" + key;
+            lens.transform.SetParent(spot.transform, false);
+            lens.transform.localPosition = new Vector3(0f, 0f, 0.34f);
+            lens.transform.localScale = new Vector3(0.54f, 0.54f, 0.18f);
+            MeshRenderer lmr = lens.GetComponent<MeshRenderer>();
+            lmr.sharedMaterial = UnlitMat(theme, "SearchlightLens", new Color(2.4f, 2.1f, 1.5f, 1f));
+            lmr.shadowCastingMode = ShadowCastingMode.Off;
+            lmr.receiveShadows = false;
+
+            TowerSearchlight sweep = pivot.AddComponent<TowerSearchlight>();
+            sweep.Configure(spot, targets, traverseSpeed, endDwell, startPhase, bmr);
+
+            if (addSentry)
+                BuildWatchtowerSentry(tower.transform, sweep, key, sentryLocalFace, steelMat);
+
+            return tower;
+        }
+
+        private static void BuildWatchtowerSentry(Transform tower, TowerSearchlight searchlight, string key,
+            Vector3 localFace, Material steel)
+        {
+            Vector3 outward = (tower.rotation * localFace).normalized;
+            Vector3 pos = tower.position + Vector3.up * 8.90f + outward * 1.70f;
+
+            GameObject go = new GameObject("Tower_Sentry_" + key);
+            go.transform.SetParent(tower, false);
+            go.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(outward, Vector3.up));
+
+            CapsuleCollider col = go.AddComponent<CapsuleCollider>();
+            col.center = new Vector3(0f, 0.90f, 0f);
+            col.radius = 0.34f;
+            col.height = 1.80f;
+
+            GameObject visual = new GameObject("VisualRoot");
+            visual.transform.SetParent(go.transform, false);
+
+            Material uniform = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Uniform.mat");
+            Material vest = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Vest.mat");
+            Material helmet = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Helmet.mat");
+
+            AddPart(visual.transform, "Leg_L", new Vector3(-0.12f, 0.42f, 0f), new Vector3(0.16f, 0.84f, 0.18f), uniform);
+            AddPart(visual.transform, "Leg_R", new Vector3(0.12f, 0.42f, 0f), new Vector3(0.16f, 0.84f, 0.18f), uniform);
+            AddPart(visual.transform, "Torso", new Vector3(0f, 1.08f, 0f), new Vector3(0.46f, 0.56f, 0.28f), uniform);
+            AddPart(visual.transform, "Vest", new Vector3(0f, 1.10f, 0f), new Vector3(0.50f, 0.42f, 0.32f), vest);
+            AddPart(visual.transform, "Shoulder_L", new Vector3(-0.30f, 1.28f, 0f), new Vector3(0.16f, 0.14f, 0.22f), vest);
+            AddPart(visual.transform, "Shoulder_R", new Vector3(0.30f, 1.28f, 0f), new Vector3(0.16f, 0.14f, 0.22f), vest);
+            AddPart(visual.transform, "Head", new Vector3(0f, 1.44f, 0f), new Vector3(0.24f, 0.24f, 0.24f), uniform);
+            AddPart(visual.transform, "Helmet", new Vector3(0f, 1.54f, -0.01f), new Vector3(0.31f, 0.18f, 0.32f), helmet);
+            AddPart(visual.transform, "HelmetBrim", new Vector3(0f, 1.50f, 0.13f), new Vector3(0.25f, 0.04f, 0.10f), helmet);
+            AddPart(visual.transform, "Rifle", new Vector3(0.22f, 1.16f, 0.36f), new Vector3(0.08f, 0.12f, 0.72f), steel);
+
+            WatchtowerSentry sentry = go.AddComponent<WatchtowerSentry>();
+            sentry.Configure(searchlight, visual.transform);
+            EditorUtility.SetDirty(go);
+        }
+
+        private static void AddPart(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            UnityEngine.Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            if (mat) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+        }
+
+        public static void BuildVehicleHeadlights(ConvoyVehicle vehicle, StylizedTheme theme, float spotIntensity = 42f)
+        {
+            if (!vehicle) return;
+            Transform existing = vehicle.transform.Find("Hummer_Headlights");
+            if (existing) UnityEngine.Object.DestroyImmediate(existing.gameObject);
+
+            Bounds localBounds = default;
+            bool hasBounds = false;
+            foreach (MeshFilter mf in vehicle.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (!mf || !mf.sharedMesh) continue;
+                Bounds mb = mf.sharedMesh.bounds;
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sy = -1; sy <= 1; sy += 2)
+                        for (int sz = -1; sz <= 1; sz += 2)
+                        {
+                            Vector3 corner = mb.center + Vector3.Scale(mb.extents, new Vector3(sx, sy, sz));
+                            Vector3 lp = vehicle.transform.InverseTransformPoint(mf.transform.TransformPoint(corner));
+                            if (!hasBounds) { localBounds = new Bounds(lp, Vector3.zero); hasBounds = true; }
+                            else localBounds.Encapsulate(lp);
+                        }
+            }
+            if (!hasBounds)
+                localBounds = new Bounds(new Vector3(0f, 0.95f, 0f), new Vector3(2.1f, 1.9f, 4.5f));
+
+            GameObject root = new GameObject("Hummer_Headlights");
+            root.transform.SetParent(vehicle.transform, false);
+
+            Material lensMat = UnlitMat(theme, "HeadlightLens", new Color(2.8f, 2.5f, 1.9f, 1f));
+            Material tailMat = UnlitMat(theme, "TaillightLens", new Color(2.1f, 0.18f, 0.12f, 1f));
+            Material beamMat = SearchlightBeamMat(theme, "HeadlightBeam", new Color(1f, 0.93f, 0.78f, 0.22f), 1.08f);
+            Mesh beamMesh = BuildConeMesh($"{theme.Prefix}_HeadlightBeam", 24f, 26f);
+
+            float halfX = Mathf.Clamp(localBounds.extents.x * 0.64f, 0.55f, 0.95f);
+            float lampY = localBounds.min.y + localBounds.size.y * 0.46f;
+            float frontZ = localBounds.max.z - 0.06f;
+            float rearZ = localBounds.min.z + 0.05f;
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string label = side < 0 ? "L" : "R";
+                GameObject lens = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                UnityEngine.Object.DestroyImmediate(lens.GetComponent<Collider>());
+                lens.name = "Headlight_Lens_" + label;
+                lens.transform.SetParent(root.transform, false);
+                lens.transform.localPosition = new Vector3(side * halfX, lampY, frontZ);
+                lens.transform.localScale = new Vector3(0.22f, 0.16f, 0.10f);
+                MeshRenderer lr = lens.GetComponent<MeshRenderer>();
+                lr.sharedMaterial = lensMat; lr.shadowCastingMode = ShadowCastingMode.Off; lr.receiveShadows = false;
+
+                GameObject beam = new GameObject("Headlight_Beam_" + label, typeof(MeshFilter), typeof(MeshRenderer));
+                beam.transform.SetParent(root.transform, false);
+                beam.transform.localPosition = new Vector3(side * halfX, lampY, frontZ);
+                beam.transform.localRotation = Quaternion.Euler(7f, 0f, 0f);
+                beam.GetComponent<MeshFilter>().sharedMesh = beamMesh;
+                MeshRenderer br = beam.GetComponent<MeshRenderer>();
+                br.sharedMaterial = beamMat; br.shadowCastingMode = ShadowCastingMode.Off; br.receiveShadows = false;
+                br.lightProbeUsage = LightProbeUsage.Off; br.reflectionProbeUsage = ReflectionProbeUsage.Off;
+
+                GameObject tail = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                UnityEngine.Object.DestroyImmediate(tail.GetComponent<Collider>());
+                tail.name = "Taillight_Lens_" + label;
+                tail.transform.SetParent(root.transform, false);
+                tail.transform.localPosition = new Vector3(side * halfX, lampY, rearZ);
+                tail.transform.localScale = new Vector3(0.18f, 0.12f, 0.08f);
+                MeshRenderer tr = tail.GetComponent<MeshRenderer>();
+                tr.sharedMaterial = tailMat; tr.shadowCastingMode = ShadowCastingMode.Off; tr.receiveShadows = false;
+            }
+
+            if (spotIntensity > 0.1f)
+            {
+                GameObject spotGo = new GameObject("Hummer_HeadlightSpot", typeof(Light));
+                spotGo.transform.SetParent(root.transform, false);
+                spotGo.transform.localPosition = new Vector3(0f, lampY + 0.08f, frontZ + 0.05f);
+                spotGo.transform.localRotation = Quaternion.Euler(8f, 0f, 0f);
+                Light spot = spotGo.GetComponent<Light>();
+                spot.type = LightType.Spot;
+                spot.range = 38f;
+                spot.spotAngle = 54f;
+                spot.innerSpotAngle = 22f;
+                spot.intensity = spotIntensity;
+                spot.color = new Color(1f, 0.92f, 0.76f);
+                spot.shadows = LightShadows.None;
+                spot.renderMode = LightRenderMode.Auto;
+            }
+            EditorUtility.SetDirty(vehicle.gameObject);
+        }
+
+        public static Mesh BuildConeMesh(string meshName, float range, float spotAngle)
+        {
+            const int sides = 24, rings = 8;
+            float startZ = 0.35f;
+            float startRadius = Mathf.Tan(spotAngle * 0.5f * Mathf.Deg2Rad) * startZ;
+            Mesh mesh = new Mesh { name = meshName };
+            Vector3[] verts = new Vector3[(rings + 1) * (sides + 1)];
+            Vector2[] uvs = new Vector2[verts.Length];
+            int[] tris = new int[rings * sides * 6];
+            int vi = 0;
+            for (int r = 0; r <= rings; r++)
+            {
+                float t = r / (float)rings;
+                float z = Mathf.Lerp(startZ, range, t);
+                float rad = Mathf.Lerp(startRadius, Mathf.Tan(spotAngle * 0.5f * Mathf.Deg2Rad) * range, t);
+                for (int s = 0; s <= sides; s++)
+                {
+                    float a = s / (float)sides * Mathf.PI * 2f;
+                    verts[vi] = new Vector3(Mathf.Cos(a) * rad, Mathf.Sin(a) * rad, z);
+                    uvs[vi] = new Vector2(s / (float)sides, t);
+                    vi++;
+                }
+            }
+            int ti = 0;
+            for (int r = 0; r < rings; r++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int a = r * (sides + 1) + s, b = a + 1, c = a + sides + 1, d = c + 1;
+                    tris[ti++] = a; tris[ti++] = c; tris[ti++] = b;
+                    tris[ti++] = b; tris[ti++] = c; tris[ti++] = d;
+                }
+            mesh.vertices = verts; mesh.uv = uvs; mesh.triangles = tris;
+            mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            return SaveMesh(mesh, meshName);
+        }
+
+        public static void BuildPerimeterBounds(Transform parent, float minX, float maxX, float minZ, float maxZ, float height = 24f)
+        {
+            GameObject walls = new GameObject("Perimeter_Bounds");
+            walls.transform.SetParent(parent, false);
+            float cx = (minX + maxX) * 0.5f;
+            float cz = (minZ + maxZ) * 0.5f;
+            float sx = maxX - minX;
+            float sz = maxZ - minZ;
+            AddInvisibleWall(walls.transform, "Bound_West", new Vector3(minX, height * 0.35f, cz), new Vector3(2f, height, sz));
+            AddInvisibleWall(walls.transform, "Bound_East", new Vector3(maxX, height * 0.35f, cz), new Vector3(2f, height, sz));
+            AddInvisibleWall(walls.transform, "Bound_South", new Vector3(cx, height * 0.35f, minZ), new Vector3(sx, height, 2f));
+            AddInvisibleWall(walls.transform, "Bound_North", new Vector3(cx, height * 0.35f, maxZ), new Vector3(sx, height, 2f));
+        }
+
+        private static void AddInvisibleWall(Transform parent, string name, Vector3 pos, Vector3 size)
+        {
+            GameObject go = new GameObject(name, typeof(BoxCollider));
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.GetComponent<BoxCollider>().size = size;
+        }
+
+        public static void FitBoxCollider(GameObject root)
+        {
+            Bounds local = new Bounds(Vector3.zero, Vector3.zero);
+            bool found = false;
+            foreach (MeshFilter mf in root.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (!mf.sharedMesh) continue;
+                Bounds mb = mf.sharedMesh.bounds;
+                for (int x = -1; x <= 1; x += 2)
+                    for (int y = -1; y <= 1; y += 2)
+                        for (int z = -1; z <= 1; z += 2)
+                        {
+                            Vector3 c = mb.center + Vector3.Scale(mb.extents, new Vector3(x, y, z));
+                            Vector3 p = root.transform.InverseTransformPoint(mf.transform.TransformPoint(c));
+                            if (!found) { local = new Bounds(p, Vector3.zero); found = true; }
+                            else local.Encapsulate(p);
+                        }
+            }
+            if (!found) return;
+            BoxCollider bc = root.AddComponent<BoxCollider>();
+            bc.center = local.center;
+            bc.size = local.size + new Vector3(0.08f, 0.08f, 0.08f);
+        }
+
+        public static bool HasMaterialIssues(GameObject root)
+        {
+            foreach (Renderer r in root.GetComponentsInChildren<Renderer>(true))
+            {
+                foreach (Material m in r.sharedMaterials)
+                {
+                    if (!m || !m.shader || m.shader.name == "Hidden/InternalErrorShader")
+                        return true;
+                }
+            }
+            return false;
+        }
+    }
+}
+#endif

@@ -552,6 +552,9 @@ namespace MobileTacticalFPS.Tests
                 "Cleared counterattack must follow the destroyed convoy.");
             Assert.AreEqual(MissionState.InProgress, mission.State,
                 "The player must still be alive after the armed mine run under alarm.");
+            yield return DefeatSoldiersWithRealWeapon(player, camCtrl, "AlarmReinforcement_", 25f);
+            Assert.AreEqual(MissionState.InProgress, mission.State,
+                $"Player died fighting alarm reinforcements. hp={(hp ? hp.CurrentHealth : -1f):F1} pos={player.transform.position:F1} fail='{mission.FailureReason}'");
 
             // Walk the eastern approach by real input, then clear the awakened sentries.
             yield return WalkRealRoute(player, camCtrl, new[]
@@ -564,10 +567,12 @@ namespace MobileTacticalFPS.Tests
                 new Vector3(85f, 0f, -34f),
                 new Vector3(101f, 0f, -34f)
             }, 8f, 45f);
+            Assert.AreEqual(MissionState.InProgress, mission.State,
+                $"Player died walking east. hp={(hp ? hp.CurrentHealth : -1f):F1} pos={player.transform.position:F1} fail='{mission.FailureReason}'");
             yield return DefeatSoldiersWithRealWeapon(player, camCtrl, "ExtractionGuard_", 35f);
             yield return WaitForPhase(seq, 8, 2f);
             Assert.AreEqual(8, seq.PhaseIndex,
-                $"Real AK-74 fire must clear the extraction sentries. state={mission.State} fail='{mission.FailureReason}'");
+                $"Real AK-74 fire must clear the extraction sentries. state={mission.State} hp={(hp ? hp.CurrentHealth : -1f):F1} pos={player.transform.position:F1} fail='{mission.FailureReason}'");
             Assert.AreEqual(MissionState.InProgress, mission.State);
 
             yield return WalkRealRoute(player, camCtrl, new[]

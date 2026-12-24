@@ -4,6 +4,7 @@ using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Input;
 using MobileTacticalFPS.Player;
+using MobileTacticalFPS.VFX;
 using UnityEngine;
 
 namespace MobileTacticalFPS.Weapons
@@ -68,6 +69,8 @@ namespace MobileTacticalFPS.Weapons
         private LineRenderer _tracerLine;
         private Material _tracerMaterial;
         private Coroutine _tracerRoutine;
+        private Light _muzzleLight;
+        private float _muzzleLightTimer;
 
         private float _yaw;
         private float _pitch = 18f;
@@ -122,6 +125,8 @@ namespace MobileTacticalFPS.Weapons
         {
             if (IsMounted)
                 Dismount();
+            if (_muzzleLight) _muzzleLight.enabled = false;
+            _muzzleLightTimer = 0f;
         }
 
         private void OnDestroy()
@@ -131,10 +136,44 @@ namespace MobileTacticalFPS.Weapons
 
             if (_tracerMaterial)
                 Destroy(_tracerMaterial);
+            if (_muzzleLight)
+                Destroy(_muzzleLight.gameObject);
+        }
+
+        private void TriggerMuzzleLight(Vector3 worldPos)
+        {
+            if (!_muzzleLight)
+            {
+                GameObject go = new GameObject("EmplacementMuzzleLight");
+                _muzzleLight = go.AddComponent<Light>();
+                _muzzleLight.type = LightType.Point;
+                _muzzleLight.range = 10f;
+                _muzzleLight.color = new Color(1f, 0.70f, 0.28f);
+                _muzzleLight.shadows = LightShadows.None;
+                _muzzleLight.renderMode = LightRenderMode.Auto;
+            }
+            _muzzleLight.transform.position = worldPos;
+            _muzzleLight.intensity = 8.5f;
+            _muzzleLight.enabled = true;
+            _muzzleLightTimer = 0.055f;
         }
 
         private void Update()
         {
+            if (_muzzleLightTimer > 0f && _muzzleLight)
+            {
+                _muzzleLightTimer -= Time.unscaledDeltaTime;
+                if (_muzzleLightTimer <= 0f)
+                {
+                    _muzzleLightTimer = 0f;
+                    _muzzleLight.enabled = false;
+                }
+                else
+                {
+                    _muzzleLight.intensity = 8.5f * (_muzzleLightTimer / 0.055f);
+                }
+            }
+
             ResolvePlayerReferences();
             UpdateCooling(Time.deltaTime);
 
@@ -312,7 +351,10 @@ namespace MobileTacticalFPS.Weapons
             HeatChanged?.Invoke(_heat, _isOverheated);
 
             if (_cameraController)
+            {
                 _cameraController.AddExplosionShake(0.055f, 0.07f);
+                _cameraController.TriggerFireFovKick(0.45f);
+            }
 
             // Slight recoil kick clamped smoothly.
             _pitch = Mathf.Clamp(_pitch + recoilPitchKick, minPitch, maxPitch);
@@ -363,11 +405,18 @@ namespace MobileTacticalFPS.Weapons
                     };
                     damageable.TakeDamage(info);
                     TargetHitConfirmed?.Invoke(info);
+                    ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, ImpactSurface.Metal);
+                    ProceduralCombatAudio.PlayHitmarker(false, false);
+                }
+                else
+                {
+                    ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, ImpactSurface.Dirt);
                 }
             }
 
             if (muzzleFlashPrefab && muzzlePoint)
                 Instantiate(muzzleFlashPrefab, origin, muzzlePoint.rotation);
+            TriggerMuzzleLight(origin);
 
             AudioClip shotClip = AudioManager.Instance && AudioManager.Instance.HmgShotClip
                 ? AudioManager.Instance.HmgShotClip
