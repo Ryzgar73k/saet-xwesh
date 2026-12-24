@@ -10,6 +10,7 @@ namespace MobileTacticalFPS.Input
     /// LMB fire, RMB ADS, R reload, E interact, 1-9/Q/Scroll weapon switch, V camera toggle,
     /// and F1 to toggle the Touch HUD overlay while testing in Editor.
     /// </summary>
+    [DefaultExecutionOrder(-60)]
     [DisallowMultipleComponent]
     public class DesktopInputSource : MonoBehaviour, IPlayerInputSource
     {
@@ -67,6 +68,13 @@ namespace MobileTacticalFPS.Input
         }
 
         public static AutomationState Automation;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetAutomationState()
+        {
+            Automation = default;
+            AutomationBypassFocus = false;
+        }
 #endif
 
         // Mouse look guards: the Input System can report a huge bogus delta on the frame
@@ -114,10 +122,21 @@ namespace MobileTacticalFPS.Input
                 if (allowF1TouchHudToggle && kb.f1Key.wasPressedThisFrame)
                     TouchHudToggleRequested = true;
 
-                // ESC unlocks the cursor only when no modal panel owns the key.
+                // ESC unlocks the cursor and opens Settings when no modal owns the key.
                 // (SettingsPanelController consumes ESC to close its own panel.)
                 if (allowEscapeToggle && !modalOpen && kb.escapeKey.wasPressedThisFrame)
-                    SetCursorLocked(false);
+                {
+                    if (MissionAcceptsInput())
+                    {
+                        var settings = FindAnyObjectByType<MobileTacticalFPS.UI.SettingsPanelController>();
+                        if (settings) settings.Open();
+                        else SetCursorLocked(false);
+                    }
+                    else
+                    {
+                        SetCursorLocked(false);
+                    }
+                }
 
                 if (!gameplayBlocked)
                 {
@@ -161,10 +180,13 @@ namespace MobileTacticalFPS.Input
             {
                 // Re-lock the cursor on click only during live gameplay (never behind a modal
                 // or on the result screen, where a click must stay a UI click).
+                // Suppress firing/aiming on the exact click frame that re-locks the cursor.
+                bool relockedThisFrame = false;
                 if (!IsCursorLocked && allowEscapeToggle && !gameplayBlocked && !modalOpen
                     && mouse.leftButton.wasPressedThisFrame && !IsPointerOverUi())
                 {
                     SetCursorLocked(true);
+                    relockedThisFrame = true;
                 }
 
                 if (focused && !_wasFocused)
@@ -188,7 +210,7 @@ namespace MobileTacticalFPS.Input
                     LookDelta = Vector2.zero;
                 }
 
-                if (gameplayMouse)
+                if (gameplayMouse && !relockedThisFrame)
                 {
                     FireHeld = mouse.leftButton.isPressed;
                     FirePressed = mouse.leftButton.wasPressedThisFrame;

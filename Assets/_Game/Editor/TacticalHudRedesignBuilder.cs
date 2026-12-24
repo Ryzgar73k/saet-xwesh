@@ -279,16 +279,18 @@ namespace MobileTacticalFPS.Editor
             TMP_Text progress = FindOrCreateTmp(strip.transform, "ObjectiveProgress", layer);
             TMP_Text resource = FindOrCreateTmp(strip.transform, "ResourceText", layer);
 
-            StyleTmp(title, 26, FontStyles.Bold, ColAmber, TextAlignmentOptions.MidlineLeft, true, 16f, 26f);
+            StyleTmp(title, 24, FontStyles.Bold, ColAmber, TextAlignmentOptions.MidlineLeft, true, 13f, 24f);
+            title.overflowMode = TextOverflowModes.Ellipsis;
             title.rectTransform.anchorMin = new Vector2(0f, 1f);
-            title.rectTransform.anchorMax = new Vector2(0.60f, 1f);
-            title.rectTransform.offsetMin = new Vector2(38f, -46f);
-            title.rectTransform.offsetMax = new Vector2(0f, -8f);
+            title.rectTransform.anchorMax = new Vector2(0.44f, 1f);
+            title.rectTransform.offsetMin = new Vector2(36f, -46f);
+            title.rectTransform.offsetMax = new Vector2(-8f, -8f);
 
-            StyleTmp(progress, 24, FontStyles.Bold, ColText, TextAlignmentOptions.MidlineRight, true, 16f, 24f);
-            progress.rectTransform.anchorMin = new Vector2(0.58f, 1f);
+            StyleTmp(progress, 22, FontStyles.Bold, ColText, TextAlignmentOptions.MidlineRight, true, 12f, 22f);
+            progress.overflowMode = TextOverflowModes.Ellipsis;
+            progress.rectTransform.anchorMin = new Vector2(0.46f, 1f);
             progress.rectTransform.anchorMax = new Vector2(1f, 1f);
-            progress.rectTransform.offsetMin = new Vector2(0f, -46f);
+            progress.rectTransform.offsetMin = new Vector2(8f, -46f);
             progress.rectTransform.offsetMax = new Vector2(-34f, -8f);
 
             StyleTmp(resource, 18, FontStyles.Normal, ColTextSoft, TextAlignmentOptions.MidlineLeft, true, 12f, 18f);

@@ -662,7 +662,7 @@ namespace MobileTacticalFPS.Dev
         {
             _tracked.Clear();
             _objectives.Clear();
-            MonoBehaviour[] all = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            MonoBehaviour[] all = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude);
             for (int i = 0; i < all.Length; i++)
             {
                 MonoBehaviour mb = all[i];

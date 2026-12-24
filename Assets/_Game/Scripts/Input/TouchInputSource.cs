@@ -6,6 +6,7 @@ namespace MobileTacticalFPS.Input
     /// Aggregates multi-touch uGUI controls into IPlayerInputSource.
     /// Supports simultaneous movement, look drag, and hold-to-fire/ADS.
     /// </summary>
+    [DefaultExecutionOrder(-60)]
     [DisallowMultipleComponent]
     public class TouchInputSource : MonoBehaviour, IPlayerInputSource
     {
@@ -27,6 +28,12 @@ namespace MobileTacticalFPS.Input
         [SerializeField] private bool toggleAimOnTap = true;
 
         private bool _touchAimToggled;
+        private MobileTacticalFPS.Mission.MissionManager _missionManager;
+        private FpsGame.Weapons.WeaponSwitcher _weaponSwitcher;
+        private FpsGame.Weapons.WeaponItem _lastWeaponItem;
+        private UnityEngine.UI.Image _aimButtonImage;
+        private Color _aimButtonRestingColor = Color.white;
+        private static readonly Color AimActiveTint = new Color(0.22f, 0.92f, 0.72f, 1f);
 
         public Vector2 Move { get; private set; }
         public Vector2 LookDelta { get; private set; }
@@ -53,6 +60,13 @@ namespace MobileTacticalFPS.Input
         {
             ResolveJumpButton();
             LayoutTouchZones();
+            _missionManager = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionManager>();
+            _weaponSwitcher = GetComponent<FpsGame.Weapons.WeaponSwitcher>();
+            if (aimButton)
+            {
+                _aimButtonImage = aimButton.GetComponent<UnityEngine.UI.Image>();
+                if (_aimButtonImage) _aimButtonRestingColor = _aimButtonImage.color;
+            }
         }
 
         private void OnEnable()
@@ -100,7 +114,11 @@ namespace MobileTacticalFPS.Input
             lookRect.offsetMax = Vector2.zero;
 
             if (moveJoystick && moveJoystick.transform.parent == lookRect.parent)
-                lookRect.SetSiblingIndex(moveJoystick.transform.GetSiblingIndex());
+            {
+                int joyIdx = moveJoystick.transform.GetSiblingIndex();
+                if (lookRect.GetSiblingIndex() > joyIdx)
+                    lookRect.SetSiblingIndex(joyIdx);
+            }
         }
 
         public void SetHudVisible(bool visible)
@@ -151,10 +169,32 @@ namespace MobileTacticalFPS.Input
 
         private void Update()
         {
-            if (touchControlsRoot && !touchControlsRoot.activeInHierarchy)
+            bool modalOpen = MobileTacticalFPS.UI.SettingsPanelController.AnyModalOpen;
+            bool missionEnded = _missionManager && _missionManager.State != MobileTacticalFPS.Mission.MissionState.InProgress;
+            if ((touchControlsRoot && !touchControlsRoot.activeInHierarchy) ||
+                modalOpen || Time.timeScale <= 0.0001f || missionEnded)
             {
+                if (modalOpen || missionEnded) _touchAimToggled = false;
                 ClearFrameState();
+                SyncAimVisual();
                 return;
+            }
+
+            if (_weaponSwitcher)
+            {
+                FpsGame.Weapons.WeaponItem current = _weaponSwitcher.CurrentWeapon;
+                if (current != _lastWeaponItem)
+                {
+                    _lastWeaponItem = current;
+                    _touchAimToggled = false;
+                    bool isFirearm = current && current.Data &&
+                        current.Data.archetype != MobileTacticalFPS.Weapons.WeaponArchetype.Mine &&
+                        current.Data.archetype != MobileTacticalFPS.Weapons.WeaponArchetype.Melee;
+                    if (aimButton && !MobileTacticalFPS.Weapons.EmplacementWeapon.ActiveMounted)
+                        aimButton.gameObject.SetActive(isFirearm);
+                    if (reloadButton && !MobileTacticalFPS.Weapons.EmplacementWeapon.ActiveMounted)
+                        reloadButton.gameObject.SetActive(isFirearm);
+                }
             }
 
             Move = moveJoystick ? moveJoystick.Value : Vector2.zero;
@@ -185,6 +225,7 @@ namespace MobileTacticalFPS.Input
             {
                 AimHeld = false;
             }
+            SyncAimVisual();
 
             ReloadPressed = reloadButton && reloadButton.gameObject.activeInHierarchy && reloadButton.ConsumePressed();
             InteractPressed = interactButton && interactButton.gameObject.activeInHierarchy && interactButton.ConsumePressed();
@@ -207,6 +248,12 @@ namespace MobileTacticalFPS.Input
         public void SetCursorLocked(bool locked)
         {
             // Touch controls never lock cursor.
+        }
+
+        private void SyncAimVisual()
+        {
+            if (_aimButtonImage)
+                _aimButtonImage.color = _touchAimToggled ? AimActiveTint : _aimButtonRestingColor;
         }
 
         private void ClearFrameState()

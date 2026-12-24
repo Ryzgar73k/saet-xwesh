@@ -26,8 +26,8 @@ MonoBehaviour:
   reloadDuration: 0.5
   projectileSpeed: 46
   projectileGravityDrop: 2.4
-  explosionRadius: 8
-  explosionDamage: 120
+  explosionRadius: 10
+  explosionDamage: 150
   explosionForce: 12
   explosionUpwardImpulse: 11
   recoilKick: {x: 0, y: 0}

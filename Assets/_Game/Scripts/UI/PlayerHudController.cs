@@ -85,6 +85,7 @@ namespace MobileTacticalFPS.UI
 
         // Low-health pulse
         private float _lowHealthPulsePhase;
+        private float _lastHeartbeatAt = -10f;
         private const float LowHealthThreshold = 0.30f;
         private const float LowHealthPulseSpeed = 2.4f;
 
@@ -328,8 +329,14 @@ namespace MobileTacticalFPS.UI
                     {
                         IMissionTarget target = hitGo.GetComponentInParent<IMissionTarget>();
                         HealthComponent hc = hitGo.GetComponentInParent<HealthComponent>();
+                        var vehicle = hitGo.GetComponentInParent<FpsGame.Gameplay.ConvoyVehicle>();
+                        bool bulletImmune = vehicle && vehicle.BulletDamageMultiplier <= 0f &&
+                            weaponController && weaponController.Switcher &&
+                            weaponController.Switcher.CurrentWeapon &&
+                            weaponController.Switcher.CurrentWeapon.Data &&
+                            weaponController.Switcher.CurrentWeapon.Data.archetype == WeaponArchetype.Hitscan;
                         bool isDefeated = (target != null && target.IsDefeated) || (hc != null && hc.IsDead);
-                        hitsEnemy = !isDefeated;
+                        hitsEnemy = !isDefeated && !bulletImmune;
                     }
                 }
             }
@@ -512,10 +519,16 @@ namespace MobileTacticalFPS.UI
                 _lowHealthPulsePhase += LowHealthPulseSpeed * dt;
                 float pulse = (Mathf.Sin(_lowHealthPulsePhase) + 1f) * 0.5f;
                 damageOverlayGroup.alpha = Mathf.Lerp(0.14f, 0.32f, pulse);
+                if (Time.timeScale > 0.01f && Time.time - _lastHeartbeatAt >= 0.95f)
+                {
+                    _lastHeartbeatAt = Time.time;
+                    MobileTacticalFPS.Audio.ProceduralCombatAudio.PlayHeartbeat();
+                }
             }
             else
             {
                 _lowHealthPulsePhase = 0f;
+                _lastHeartbeatAt = -10f;
             }
         }
 
@@ -603,7 +616,7 @@ namespace MobileTacticalFPS.UI
             }
 
             if (weaponNameText)
-                weaponNameText.text = weapon ? weapon.DisplayName.ToUpperInvariant() : "-";
+                weaponNameText.text = weapon ? weapon.DisplayName.ToUpper(System.Globalization.CultureInfo.GetCultureInfo("tr-TR")) : "-";
 
             if (!ammoText)
                 return;
@@ -633,12 +646,23 @@ namespace MobileTacticalFPS.UI
 
         private void HandleHitConfirmed(DamageInfo info)
         {
+            bool isKill = info.Victim && !info.VictimWasDead && IsVictimDead(info.Victim);
+            MobileTacticalFPS.Audio.ProceduralCombatAudio.PlayHitmarker(info.IsHeadshot, isKill);
+
             if (!hitmarkerGraphic)
                 return;
 
             if (_hitmarkerRoutine != null)
                 StopCoroutine(_hitmarkerRoutine);
-            _hitmarkerRoutine = StartCoroutine(HitmarkerRoutine());
+            _hitmarkerRoutine = StartCoroutine(HitmarkerRoutine(info.IsHeadshot, isKill));
+        }
+
+        private static bool IsVictimDead(GameObject victim)
+        {
+            IMissionTarget target = victim.GetComponentInParent<IMissionTarget>();
+            if (target != null && target.IsDefeated) return true;
+            HealthComponent hc = victim.GetComponentInParent<HealthComponent>();
+            return hc && hc.IsDead;
         }
 
         private void HandlePlayerDamaged(DamageInfo info, float remainingHp)
@@ -647,6 +671,7 @@ namespace MobileTacticalFPS.UI
             _damageFlashTimer = damageFlashDuration;
             if (damageOverlayGroup)
                 damageOverlayGroup.alpha = 0.52f;
+            cameraController?.AddTrauma(0.28f);
             ShowDirectionalDamage(info);
         }
 
@@ -673,7 +698,7 @@ namespace MobileTacticalFPS.UI
             float norm = playerHealth.HealthNormalized;
 
             if (playerHpText)
-                playerHpText.text = $"HP: {hp}";
+                playerHpText.text = $"CAN: {hp}";
 
             if (playerHpBarFill)
             {
@@ -732,10 +757,28 @@ namespace MobileTacticalFPS.UI
             }
         }
 
-        private IEnumerator HitmarkerRoutine()
+        private IEnumerator HitmarkerRoutine(bool isHeadshot, bool isKill)
         {
+            Color targetColor = isKill
+                ? new Color(1f, 0.28f, 0.22f, 1f)
+                : (isHeadshot ? new Color(1f, 0.84f, 0.25f, 1f) : Color.white);
+            hitmarkerGraphic.color = targetColor;
             hitmarkerGraphic.enabled = true;
-            yield return new WaitForSeconds(hitmarkerDuration);
+
+            RectTransform rt = hitmarkerGraphic.rectTransform;
+            float peakScale = isHeadshot ? 1.45f : (isKill ? 1.32f : 1.22f);
+            float duration = isHeadshot || isKill ? hitmarkerDuration * 1.4f : hitmarkerDuration;
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / Mathf.Max(0.01f, duration));
+                float scale = Mathf.Lerp(peakScale, 1f, 1f - (1f - t) * (1f - t));
+                if (rt) rt.localScale = Vector3.one * scale;
+                yield return null;
+            }
+            if (rt) rt.localScale = Vector3.one;
+            hitmarkerGraphic.color = Color.white;
             hitmarkerGraphic.enabled = false;
             _hitmarkerRoutine = null;
         }

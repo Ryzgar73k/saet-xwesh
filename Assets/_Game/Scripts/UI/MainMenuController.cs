@@ -40,6 +40,8 @@ namespace MobileTacticalFPS.UI
 
         private void Awake()
         {
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
 
@@ -136,6 +138,9 @@ namespace MobileTacticalFPS.UI
         {
             if (string.IsNullOrEmpty(sceneName) || !Application.CanStreamedLevelBeLoaded(sceneName))
                 return;
+
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
 
             if (fadeGroup && gameObject.activeInHierarchy)
                 StartCoroutine(LoadWithFade(sceneName));

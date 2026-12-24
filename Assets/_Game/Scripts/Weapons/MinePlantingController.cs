@@ -251,17 +251,22 @@ namespace MobileTacticalFPS.Weapons
 
             if (_inputSource != null)
             {
+                bool switching = weaponSwitcher && weaponSwitcher.IsSwitching;
                 // Interact (E) belongs to emplacement mounting when near one; plant via Fire only
                 // unless no emplacement is nearby (TryPlantMine is still reachable via Fire).
-                if (equipped && (_inputSource.FirePressed || (_inputSource.InteractPressed && !NearEmplacement())))
+                if (equipped && !switching && RemainingMines > 0 &&
+                    (_inputSource.FirePressed || (_inputSource.InteractPressed && !NearEmplacement())))
                     TryPlantMine();
 
-                // Detonate with F / Detonate button anytime, or RMB press while holding Mine/Detonator.
+                // Detonate with F / Detonate button anytime, or LMB/RMB while holding the remote detonator.
                 bool aimJustPressed = _inputSource.AimHeld && !_prevAimHeld;
                 _prevAimHeld = _inputSource.AimHeld;
+                bool remoteTrigger = equipped && !switching && _plantedMines.Count > 0 &&
+                    ((!_detonateAllAtOnce && aimJustPressed) ||
+                     (_detonateAllAtOnce && RemainingMines == 0 && DetonationEnabled &&
+                      (_inputSource.FirePressed || aimJustPressed)));
 
-                if (_inputSource.DetonatePressed ||
-                    (!_detonateAllAtOnce && equipped && aimJustPressed && _plantedMines.Count > 0))
+                if (_inputSource.DetonatePressed || remoteTrigger)
                 {
                     if (_selectiveDetonation) DetonateSelectedMine();
                     else DetonateAll();
@@ -383,14 +388,76 @@ namespace MobileTacticalFPS.Weapons
             }
 
             _plantedMines.Add(instance);
+            AttachArmedBeacon(instance);
             RemainingMines = Mathf.Max(0, RemainingMines - 1);
+            cameraController?.TriggerLandingDip(0.28f);
+            MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnImpact(point, normal, MobileTacticalFPS.VFX.ImpactSurface.Concrete);
 
             if (AudioManager.Instance && AudioManager.Instance.MinePlantClip)
                 AudioManager.Instance.PlayAt(AudioManager.Instance.MinePlantClip, point, 0.8f, 0.04f, 0.5f);
+            if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)
+                AudioManager.Instance.PlayAt(AudioManager.Instance.MineBeepClip, point, 0.35f, 0.02f, 0.4f);
 
             SyncTouchDetonateButton();
             MineStateChanged?.Invoke();
             return true;
+        }
+
+        private static Mesh s_beaconSphereMesh;
+
+        private static void AttachArmedBeacon(GameObject mine)
+        {
+            if (!mine || mine.transform.Find("ArmedBeacon")) return;
+            if (!s_beaconSphereMesh)
+            {
+                GameObject tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                s_beaconSphereMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
+                DestroyImmediate(tmp);
+            }
+            GameObject beacon = new GameObject("ArmedBeacon", typeof(MeshFilter), typeof(MeshRenderer));
+            beacon.transform.SetParent(mine.transform, false);
+            beacon.transform.localPosition = Vector3.up * 0.14f;
+            beacon.transform.localScale = Vector3.one * 0.065f;
+            beacon.GetComponent<MeshFilter>().sharedMesh = s_beaconSphereMesh;
+            MeshRenderer mr = beacon.GetComponent<MeshRenderer>();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            beacon.AddComponent<PlantedMineBeaconPulse>();
+        }
+
+        private sealed class PlantedMineBeaconPulse : MonoBehaviour
+        {
+            private MeshRenderer _renderer;
+            private Material _material;
+            private float _phase;
+            private static readonly Color BrightRed = new Color(2.6f, 0.18f, 0.12f, 1f);
+            private static readonly Color DimRed = new Color(0.35f, 0.04f, 0.04f, 1f);
+
+            private void Awake()
+            {
+                _renderer = GetComponent<MeshRenderer>();
+                Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                if (shader)
+                {
+                    _material = new Material(shader) { name = "Proc_MineBeacon" };
+                    _renderer.sharedMaterial = _material;
+                }
+                _phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+            }
+
+            private void Update()
+            {
+                if (!_material) return;
+                float pulse = Mathf.Pow(0.5f + 0.5f * Mathf.Sin((Time.time * 1.8f * Mathf.PI * 2f) + _phase), 3f);
+                Color col = Color.Lerp(DimRed, BrightRed, pulse);
+                if (_material.HasProperty("_BaseColor")) _material.SetColor("_BaseColor", col);
+                else if (_material.HasProperty("_Color")) _material.color = col;
+            }
+
+            private void OnDestroy()
+            {
+                if (_material) Destroy(_material);
+            }
         }
 
         public bool DetonateAll()
@@ -404,13 +471,33 @@ namespace MobileTacticalFPS.Weapons
             List<GameObject> snapshot = new List<GameObject>(_plantedMines);
             _plantedMines.Clear();
 
+            Vector3 avgCentre = Vector3.zero;
+            int count = 0;
             foreach (GameObject mine in snapshot)
             {
                 Vector3 centre = mine ? mine.transform.position : transform.position;
                 if (mine)
                     Destroy(mine);
 
-                ExplodeAt(centre);
+                ExplodeAt(centre, false);
+                avgCentre += centre;
+                count++;
+            }
+            if (count > 0)
+            {
+                avgCentre /= count;
+                ProceduralCombatAudio.PlayDetonatorClick();
+                if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)
+                    AudioManager.Instance.PlayAt(AudioManager.Instance.MineBeepClip, transform.position, 0.45f, 0.02f, 0.1f);
+                if (AudioManager.Instance && AudioManager.Instance.ExplosionClip)
+                    AudioManager.Instance.PlayAt(AudioManager.Instance.ExplosionClip, avgCentre, 1f, 0.04f, 0.65f);
+                MobileTacticalFPS.Gameplay.EnemySoldierAI.NotifyGunshotSound(avgCentre);
+                if (cameraController)
+                {
+                    float dist = Vector3.Distance(cameraController.transform.position, avgCentre);
+                    cameraController.AddTrauma(Mathf.Lerp(0.95f, 0.35f, Mathf.Clamp01(dist / 65f)));
+                    cameraController.TriggerHitStop(0.055f, 0.22f);
+                }
             }
 
             SyncTouchDetonateButton();
@@ -454,6 +541,7 @@ namespace MobileTacticalFPS.Weapons
                 if (score > best) continue;
                 Vector3 ray = aimPoint - cam.transform.position;
                 float distance = ray.magnitude;
+                if (distance < 0.01f) continue;
                 bool blocked = false;
                 foreach (RaycastHit hit in Physics.RaycastAll(cam.transform.position,
                     ray / distance, Mathf.Max(0f, distance - 0.45f), ~0,
@@ -473,7 +561,7 @@ namespace MobileTacticalFPS.Weapons
             return selected;
         }
 
-        private void ExplodeAt(Vector3 centre)
+        private void ExplodeAt(Vector3 centre, bool playAudio = true)
         {
             HashSet<IDamageable> damaged = new HashSet<IDamageable>();
 
@@ -516,12 +604,15 @@ namespace MobileTacticalFPS.Weapons
                 IDamageable dmgTarget = col.GetComponentInParent<IDamageable>();
                 if (dmgTarget != null && damaged.Add(dmgTarget))
                 {
+                    Vector3 targetPos = col.bounds.center;
+                    float dist = Vector3.Distance(centre, targetPos);
+                    float falloff = Mathf.Lerp(0.45f, 1f, Mathf.Clamp01(1f - dist / blastRadius));
                     dmgTarget.TakeDamage(new DamageInfo
                     {
-                        Amount = explosionDamage,
+                        Amount = explosionDamage * falloff,
                         HitPoint = centre,
                         HitNormal = Vector3.up,
-                        Direction = (col.transform.position - centre).normalized,
+                        Direction = (targetPos - centre).normalized,
                         Source = gameObject,
                         Type = DamageType.Explosion
                     });
@@ -536,9 +627,14 @@ namespace MobileTacticalFPS.Weapons
 
             if (explosionVfxPrefab)
                 Instantiate(explosionVfxPrefab, centre + Vector3.up * 0.25f, Quaternion.identity);
+            MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastScorch(centre, 3.6f);
+            MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastShockwave(centre, Mathf.Max(9f, blastRadius * 1.15f));
 
-            if (AudioManager.Instance && AudioManager.Instance.ExplosionClip)
+            if (playAudio && AudioManager.Instance && AudioManager.Instance.ExplosionClip)
+            {
                 AudioManager.Instance.PlayAt(AudioManager.Instance.ExplosionClip, centre, 1f, 0.05f, 0.75f);
+                MobileTacticalFPS.Gameplay.EnemySoldierAI.NotifyGunshotSound(centre);
+            }
 
             if (cameraController)
             {
@@ -601,14 +697,44 @@ namespace MobileTacticalFPS.Weapons
                     if (_sitesInOrder) { chosen = site; bestDistance = distance; break; }
                     if (distance < bestDistance) { chosen = site; bestDistance = distance; }
                 }
-                if (!chosen || bestDistance > _placementSiteRadius) return false;
+                if (!chosen || bestDistance > _placementSiteRadius)
+                {
+                    // If the player stands on a later site in ordered mode, show red preview there.
+                    if (_sitesInOrder)
+                    {
+                        foreach (Transform site in _placementSites)
+                        {
+                            if (!site || SiteHasMine(site.position, _placementSiteRadius)) continue;
+                            float d = Vector2.Distance(new Vector2(transform.position.x, transform.position.z),
+                                new Vector2(site.position.x, site.position.z));
+                            if (d <= _placementSiteRadius)
+                            {
+                                RaycastHit[] wrongHits = Physics.RaycastAll(site.position + Vector3.up * 5f,
+                                    Vector3.down, 12f, groundMask, QueryTriggerInteraction.Ignore);
+                                Array.Sort(wrongHits, (a, b) => a.distance.CompareTo(b.distance));
+                                foreach (RaycastHit hit in wrongHits)
+                                {
+                                    if (!hit.collider || hit.collider.transform.IsChildOf(transform) ||
+                                        hit.collider.GetComponentInParent<ConvoyVehicle>() ||
+                                        hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>()) continue;
+                                    point = hit.point;
+                                    normal = hit.normal;
+                                    hasSurface = true;
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                    return false;
+                }
                 RaycastHit[] siteHits = Physics.RaycastAll(chosen.position + Vector3.up * 5f,
                     Vector3.down, 12f, groundMask, QueryTriggerInteraction.Ignore);
                 Array.Sort(siteHits, (a, b) => a.distance.CompareTo(b.distance));
                 foreach (RaycastHit hit in siteHits)
                 {
                     if (!hit.collider || hit.collider.transform.IsChildOf(transform) ||
-                        hit.collider.GetComponentInParent<ConvoyVehicle>()) continue;
+                        hit.collider.GetComponentInParent<ConvoyVehicle>() ||
+                        hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>()) continue;
                     point = hit.point;
                     normal = hit.normal;
                     hasSurface = true;
@@ -632,7 +758,8 @@ namespace MobileTacticalFPS.Weapons
             {
                 if (!hit.collider || hit.collider.transform.IsChildOf(transform))
                     continue;
-                if (hit.collider.GetComponentInParent<ConvoyVehicle>())
+                if (hit.collider.GetComponentInParent<ConvoyVehicle>() ||
+                    hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>())
                     continue;
 
                 point = hit.point;
@@ -948,7 +1075,10 @@ namespace MobileTacticalFPS.Weapons
                 }
 
                 if (!coveredByAncestor)
-                    DestroyImmediate(go);
+                {
+                    if (Application.isPlaying) Destroy(go);
+                    else DestroyImmediate(go);
+                }
             }
         }
 

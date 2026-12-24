@@ -8,6 +8,7 @@ using MobileTacticalFPS.Input;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
 using MobileTacticalFPS.UI;
+using MobileTacticalFPS.VFX;
 using UnityEngine;
 
 namespace MobileTacticalFPS.Weapons
@@ -76,7 +77,19 @@ namespace MobileTacticalFPS.Weapons
         private Vector3 _smoothedSwayBob;
 
         // Procedural reload animation progress (0..1).
-        private float _reloadProgress;
+        private float   _reloadProgress;
+        private float   _sprintBlend;
+        private Light   _muzzleLight;
+        private float   _muzzleLightTimer;
+        private ParticleSystem _shellCasingPs;
+        private ParticleSystem _muzzleSmokePs;
+        private Material _shellMat;
+        private Material _smokeMat;
+        private int _shotCountForPing;
+        private float _nextArmorHintAt;
+
+        public bool IsMuzzleLightActive => _muzzleLight && _muzzleLight.enabled;
+        public float SprintPoseBlend    => _sprintBlend;
 
         // Viewmodel roll kick (COD-style).
         private float _viewmodelRollKick;
@@ -118,6 +131,7 @@ namespace MobileTacticalFPS.Weapons
         public int  CurrentReserveAmmo        { get; private set; }
         public int  MagazineSize              { get; private set; }
         public bool CurrentHasInfiniteReserve { get; private set; }
+        public WeaponSwitcher Switcher        => weaponSwitcher;
 
         // ══════════════════════════════════════════════════════════════════════════
         // Public events (preserved)
@@ -138,6 +152,7 @@ namespace MobileTacticalFPS.Weapons
                 IsAiming = false;
                 cameraController?.SetAdsActive(false);
                 cameraController?.ClearFovOverride();
+                cameraController?.ClearSoftMagnetism();
                 if (_reloadRoutine != null)
                 {
                     StopCoroutine(_reloadRoutine);
@@ -275,6 +290,26 @@ namespace MobileTacticalFPS.Weapons
                 weaponSwitcher.WeaponSwitchStarted -= HandleWeaponSwitchStarted;
                 weaponSwitcher.WeaponChanged       -= HandleWeaponChanged;
             }
+            if (_muzzleLight) _muzzleLight.enabled = false;
+            _muzzleLightTimer = 0f;
+        }
+
+        private void TriggerMuzzleLight(Vector3 worldPos)
+        {
+            if (!_muzzleLight)
+            {
+                GameObject go = new GameObject("PlayerMuzzleLight");
+                _muzzleLight = go.AddComponent<Light>();
+                _muzzleLight.type = LightType.Point;
+                _muzzleLight.range = 9f;
+                _muzzleLight.color = new Color(1f, 0.68f, 0.28f);
+                _muzzleLight.shadows = LightShadows.None;
+                _muzzleLight.renderMode = LightRenderMode.Auto;
+            }
+            _muzzleLight.transform.position = worldPos;
+            _muzzleLight.intensity = 7.5f;
+            _muzzleLight.enabled = true;
+            _muzzleLightTimer = 0.055f;
         }
 
         private void Start()
@@ -286,6 +321,20 @@ namespace MobileTacticalFPS.Weapons
 
         private void Update()
         {
+            if (_muzzleLightTimer > 0f && _muzzleLight)
+            {
+                _muzzleLightTimer -= Time.unscaledDeltaTime;
+                if (_muzzleLightTimer <= 0f)
+                {
+                    _muzzleLightTimer = 0f;
+                    _muzzleLight.enabled = false;
+                }
+                else
+                {
+                    _muzzleLight.intensity = 7.5f * (_muzzleLightTimer / 0.055f);
+                }
+            }
+
             if (IsExternallyLocked)
                 return;
 
@@ -304,6 +353,7 @@ namespace MobileTacticalFPS.Weapons
                 IsAiming = false;
                 cameraController?.SetAdsActive(false);
                 cameraController?.ClearFovOverride();
+                cameraController?.ClearSoftMagnetism();
                 UpdateProceduralViewmodel(current, data, Time.deltaTime);
                 return;
             }
@@ -314,6 +364,7 @@ namespace MobileTacticalFPS.Weapons
                 IsAiming = false;
                 cameraController?.ClearFovOverride();
                 cameraController?.SetAdsActive(false);
+                cameraController?.ClearSoftMagnetism();
 
                 bool wantsSwing = _inputSource != null &&
                                   (_inputSource.FirePressed || _inputSource.FireHeld);
@@ -360,6 +411,11 @@ namespace MobileTacticalFPS.Weapons
                     FireOnce(current, data);
                 else if (CanReload(data))
                     StartReload(current);
+                else if (_inputSource != null && _inputSource.FirePressed)
+                {
+                    _nextFireTime = Time.time + 0.25f;
+                    ProceduralCombatAudio.PlayDryFireClick();
+                }
             }
 
             // ── Aim Assist (throttled, zero per-frame GC) ─────────────────────────
@@ -398,6 +454,8 @@ namespace MobileTacticalFPS.Weapons
                     if (mb.transform.IsChildOf(transform) || mb.gameObject == gameObject)
                         continue;
                     if (IsTargetDefeatedOrDead(mb))
+                        continue;
+                    if (data.archetype == WeaponArchetype.Hitscan && !CanHitscanDamage(mb))
                         continue;
                     _aaCandidateCache.Add(mb);
                 }
@@ -606,10 +664,17 @@ namespace MobileTacticalFPS.Weapons
                 // Rifle/pistol micro-shake.
                 cameraController?.AddWeaponKickShake(0.012f, 0.06f);
                 FireHitscan(data, cam, muzzlePos);
+                SpawnShellCasing(item);
+                SpawnMuzzleSmoke(muzzlePos);
             }
 
             if (muzzleFlashPrefab)
-                Instantiate(muzzleFlashPrefab, muzzlePos, cam ? cam.transform.rotation : transform.rotation);
+            {
+                GameObject flash = Instantiate(muzzleFlashPrefab, muzzlePos, cam ? cam.transform.rotation : transform.rotation);
+                if (item && item.MuzzlePoint)
+                    flash.transform.SetParent(item.MuzzlePoint, true);
+            }
+            TriggerMuzzleLight(muzzlePos);
 
             PlayFireSfx(data, muzzlePos);
 
@@ -628,8 +693,11 @@ namespace MobileTacticalFPS.Weapons
             if (!cam)
                 return;
 
-            // Gunfire is audible: nearby stealth guards grow suspicious / raise the alarm.
+            // Gunfire is audible: nearby stealth guards and convoy vehicles grow suspicious.
             MobileTacticalFPS.Gameplay.EnemySoldierAI.NotifyGunshotSound(muzzlePos);
+            MobileTacticalFPS.Mission.ConvoyEncounterController encounter =
+                FindAnyObjectByType<MobileTacticalFPS.Mission.ConvoyEncounterController>();
+            if (encounter) encounter.NotifyGunshot(muzzlePos);
 
             Ray     ray      = new Ray(cam.transform.position, cam.transform.forward);
             Vector3 endPoint = ray.origin + ray.direction * data.range;
@@ -648,7 +716,10 @@ namespace MobileTacticalFPS.Weapons
                 IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
                 if (damageable != null)
                 {
-                    hitDamageable = true;
+                    bool takesBulletDamage = CanHitscanDamage(damageable as Component);
+                    hitDamageable = takesBulletDamage;
+                    var soldier = hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>();
+                    bool isHeadshot = soldier && soldier.transform.InverseTransformPoint(hit.point).y >= soldier.HeadshotLocalY;
                     DamageInfo dmg = new DamageInfo
                     {
                         Amount    = data.damage,
@@ -657,13 +728,40 @@ namespace MobileTacticalFPS.Weapons
                         Direction = ray.direction,
                         Source    = gameObject,
                         Type      = DamageType.Bullet,
-                        Victim    = hit.collider.gameObject
+                        Victim    = hit.collider.gameObject,
+                        IsHeadshot = isHeadshot
                     };
                     bool wasDead = IsHealthDead(hit.collider.gameObject);
                     dmg.VictimWasDead = wasDead;
                     damageable.TakeDamage(dmg);
-                    TargetHitConfirmed?.Invoke(dmg);
-                    TryShowKillConfirm(hit.collider.gameObject, wasDead);
+                    if (takesBulletDamage)
+                    {
+                        ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, soldier ? ImpactSurface.Flesh : ImpactSurface.Metal);
+                        TargetHitConfirmed?.Invoke(dmg);
+                        TryShowKillConfirm(hit.collider.gameObject, wasDead, isHeadshot);
+                    }
+                    else
+                    {
+                        ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, ImpactSurface.Metal);
+                        ProceduralCombatAudio.PlayMetalRicochet(hit.point);
+                        if (Time.time >= _nextArmorHintAt)
+                        {
+                            _nextArmorHintAt = Time.time + 3.5f;
+                            GetHud()?.ShowKillConfirm("ZIRHLI ARAÇ · MAYIN KULLAN");
+                        }
+                    }
+                }
+                else
+                {
+                    string colName = hit.collider.name;
+                    bool isHard = colName.IndexOf("Road", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Parapet", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Shelter", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Bunker", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Barrier", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Rock", StringComparison.OrdinalIgnoreCase) >= 0
+                        || colName.IndexOf("Cover", StringComparison.OrdinalIgnoreCase) >= 0;
+                    ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, isHard ? ImpactSurface.Concrete : ImpactSurface.Dirt);
                 }
                 break;
             }
@@ -703,6 +801,8 @@ namespace MobileTacticalFPS.Weapons
                             continue;
 
                         if (IsTargetDefeatedOrDead(dmgComponent != null ? dmgComponent : sHit.collider))
+                            continue;
+                        if (!CanHitscanDamage(dmgComponent))
                             continue;
 
                         // Angle check against the actual aim point (bounds centre), not the surface contact point.
@@ -917,13 +1017,21 @@ namespace MobileTacticalFPS.Weapons
                         Type      = DamageType.Melee,
                         Victim    = hit.collider.gameObject
                     };
+                    var soldier = hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>();
+                    bool wasUnalerted = soldier && !soldier.IsAlerted;
                     bool wasDead = IsHealthDead(hit.collider.gameObject);
                     dmg.VictimWasDead = wasDead;
                     damageable.TakeDamage(dmg);
                     TargetHitConfirmed?.Invoke(dmg);
-                    TryShowKillConfirm(hit.collider.gameObject, wasDead);
-
-                    cameraController?.AddWeaponKickShake(0.045f, 0.12f);
+                    if (!wasDead && IsHealthDead(hit.collider.gameObject))
+                    {
+                        cameraController?.AddTrauma(0.32f);
+                        GetHud()?.ShowKillConfirm(wasUnalerted ? "SESSİZ İMHA" : "YAKIN DÖVÜŞ İMHA");
+                    }
+                    else
+                    {
+                        cameraController?.AddWeaponKickShake(0.045f, 0.12f);
+                    }
                     GetHud()?.PulseCrosshairSpread(18f);
 
                     if (audio && audio.PlayerHitClip)
@@ -976,13 +1084,13 @@ namespace MobileTacticalFPS.Weapons
             return hc && hc.IsDead;
         }
 
-        private void TryShowKillConfirm(GameObject hitGo, bool wasDead)
+        private void TryShowKillConfirm(GameObject hitGo, bool wasDead, bool isHeadshot = false)
         {
             if (wasDead || !hitGo)
                 return;
 
             if (IsHealthDead(hitGo))
-                GetHud()?.ShowKillConfirm("HEDEF İMHA");
+                GetHud()?.ShowKillConfirm(isHeadshot ? "KAFADAN VURUŞ" : "HEDEF İMHA");
         }
 
         // ══════════════════════════════════════════════════════════════════════════
@@ -1223,10 +1331,29 @@ namespace MobileTacticalFPS.Weapons
                 _reloadProgress = 0f;
             }
 
+            // Tactical sprint cant (smoothly returns to center on ADS/fire/reload/melee)
+            bool tacticalSprint = playerMotor && playerMotor.IsSprinting && !IsAiming && !IsReloading
+                && !_isMeleeSwinging && Time.time > _nextFireTime + 0.14f;
+            _sprintBlend = Mathf.MoveTowards(_sprintBlend, tacticalSprint ? 1f : 0f, deltaTime * 8f);
+            Vector3 sprintOffset = Vector3.Lerp(Vector3.zero, new Vector3(-0.045f, -0.055f, -0.03f), _sprintBlend);
+            Quaternion sprintRot = Quaternion.Slerp(Quaternion.identity, Quaternion.Euler(10f, -24f, 14f), _sprintBlend);
+
+            // Organic subtle ADS breath sway (steadier while crouched)
+            Vector3 breathOffset = Vector3.zero;
+            if (_adsBlend > 0.05f)
+            {
+                float breathScale = (playerMotor && playerMotor.IsCrouching) ? 0.45f : 1.0f;
+                breathOffset = new Vector3(
+                    Mathf.Sin(Time.time * 1.35f) * 0.0014f,
+                    Mathf.Sin(Time.time * 2.7f) * 0.0011f,
+                    0f) * (_adsBlend * breathScale);
+            }
+
             // Apply melee offsets for crowbar swing.
-            item.transform.localPosition = basePos + _smoothedSwayBob + _recoilPosOffset + reloadDrop + _meleePosOffset;
+            item.transform.localPosition = basePos + sprintOffset + _smoothedSwayBob + breathOffset + _recoilPosOffset + reloadDrop + _meleePosOffset;
             item.transform.localRotation = item.EquipLocalRotation
                 * Quaternion.Euler(_recoilPitchOffset, 0f, _viewmodelRollKick)
+                * sprintRot
                 * reloadTilt
                 * _meleeRotOffset;
         }
@@ -1259,7 +1386,12 @@ namespace MobileTacticalFPS.Weapons
         {
             NotifyWeaponState(item);
             float duration = Mathf.Max(0.2f, item.Data.reloadDuration);
-            yield return new WaitForSeconds(duration);
+            ProceduralCombatAudio.PlayReloadClick(0);
+            float half = duration * 0.5f;
+            yield return new WaitForSeconds(half);
+            ProceduralCombatAudio.PlayReloadClick(1);
+            yield return new WaitForSeconds(duration - half);
+            ProceduralCombatAudio.PlayReloadClick(2);
 
             WeaponData data   = item.Data;
             AmmoBucket bucket = GetOrCreateBucket(item.WeaponId, data);
@@ -1298,6 +1430,8 @@ namespace MobileTacticalFPS.Weapons
             CancelMeleeSwing();
             // Old weapon's fire-rate cooldown must not carry over to the new one.
             _nextFireTime = 0f;
+            if (from != to && to != null)
+                ProceduralCombatAudio.PlayWeaponSwitch();
         }
 
         private void HandleWeaponChanged(WeaponItem previous, WeaponItem current)
@@ -1309,9 +1443,16 @@ namespace MobileTacticalFPS.Weapons
             _recoilPosOffset = Vector3.zero;
             _recoilPitchOffset = 0f;
             _viewmodelRollKick = 0f;
-            _nextFireTime = 0f;
             cameraController?.SetAdsActive(false);
+            cameraController?.ClearSoftMagnetism();
             SyncAmmoForWeapon(current);
+        }
+
+        private static bool CanHitscanDamage(Component target)
+        {
+            if (!target) return true;
+            var vehicle = target.GetComponentInParent<FpsGame.Gameplay.ConvoyVehicle>();
+            return !vehicle || vehicle.BulletDamageMultiplier > 0f;
         }
 
         private void InitializeAllBuckets()
@@ -1397,6 +1538,17 @@ namespace MobileTacticalFPS.Weapons
             if (shader)
             {
                 _tracerMaterial = new Material(shader);
+                if (_tracerMaterial.HasProperty("_Surface"))
+                {
+                    _tracerMaterial.SetFloat("_Surface", 1f);
+                    _tracerMaterial.SetFloat("_Blend", 0f);
+                    _tracerMaterial.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    _tracerMaterial.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    _tracerMaterial.SetFloat("_ZWrite", 0f);
+                    _tracerMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    _tracerMaterial.SetOverrideTag("RenderType", "Transparent");
+                    _tracerMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                }
                 if (_tracerMaterial.HasProperty("_BaseColor")) _tracerMaterial.SetColor("_BaseColor", tracerColor);
                 if (_tracerMaterial.HasProperty("_Color"))     _tracerMaterial.SetColor("_Color",     tracerColor);
                 _tracerLine.sharedMaterial = _tracerMaterial;
@@ -1437,9 +1589,108 @@ namespace MobileTacticalFPS.Weapons
             WeaponStateChanged?.Invoke(item, CurrentAmmo, MagazineSize, IsReloading);
         }
 
+        private void SpawnShellCasing(WeaponItem item)
+        {
+            if (!item) return;
+            if (!_shellCasingPs)
+            {
+                GameObject go = new GameObject("ShellCasingFX");
+                _shellCasingPs = go.AddComponent<ParticleSystem>();
+                var main = _shellCasingPs.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 16;
+                main.startLifetime = 0.55f;
+                main.startSpeed = new ParticleSystem.MinMaxCurve(1.8f, 2.6f);
+                main.startSize = 0.024f;
+                main.gravityModifier = 1.6f;
+                main.startColor = new Color(0.86f, 0.70f, 0.30f, 1f);
+                var emission = _shellCasingPs.emission;
+                emission.enabled = false;
+                var shape = _shellCasingPs.shape;
+                shape.enabled = true;
+                shape.shapeType = ParticleSystemShapeType.Cone;
+                shape.angle = 18f;
+                shape.radius = 0.01f;
+                var r = go.GetComponent<ParticleSystemRenderer>();
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                if (sh)
+                {
+                    _shellMat = new Material(sh) { name = "Proc_ShellCasing" };
+                    if (_shellMat.HasProperty("_BaseColor")) _shellMat.SetColor("_BaseColor", new Color(0.88f, 0.72f, 0.32f, 1f));
+                    if (_shellMat.HasProperty("_Color")) _shellMat.SetColor("_Color", new Color(0.88f, 0.72f, 0.32f, 1f));
+                    r.sharedMaterial = _shellMat;
+                }
+            }
+            Vector3 ejectPos = item.transform.TransformPoint(new Vector3(0.06f, 0.03f, 0.12f));
+            Vector3 ejectDir = (item.transform.right * 0.8f + item.transform.up * 0.65f - item.transform.forward * 0.25f).normalized;
+            _shellCasingPs.transform.SetPositionAndRotation(ejectPos, Quaternion.LookRotation(ejectDir));
+            _shellCasingPs.Emit(1);
+
+            if ((++_shotCountForPing % 2) == 0 && isActiveAndEnabled)
+                StartCoroutine(DelayedShellPing(transform.position + transform.right * 0.55f));
+        }
+
+        private IEnumerator DelayedShellPing(Vector3 pos)
+        {
+            yield return new WaitForSeconds(0.32f);
+            ProceduralCombatAudio.PlayShellPing(pos);
+        }
+
+        private void SpawnMuzzleSmoke(Vector3 muzzlePos)
+        {
+            if (!_muzzleSmokePs)
+            {
+                GameObject go = new GameObject("MuzzleSmokeFX");
+                _muzzleSmokePs = go.AddComponent<ParticleSystem>();
+                var main = _muzzleSmokePs.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 20;
+                main.startLifetime = 0.45f;
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.3f, 0.7f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.09f, 0.16f);
+                main.gravityModifier = -0.12f;
+                main.startColor = new Color(0.76f, 0.78f, 0.82f, 0.26f);
+                var emission = _muzzleSmokePs.emission;
+                emission.enabled = false;
+                var shape = _muzzleSmokePs.shape;
+                shape.enabled = true;
+                shape.shapeType = ParticleSystemShapeType.Sphere;
+                shape.radius = 0.04f;
+                var colOverLife = _muzzleSmokePs.colorOverLifetime;
+                colOverLife.enabled = true;
+                Gradient g = new Gradient();
+                g.SetKeys(
+                    new[] { new GradientColorKey(new Color(0.85f, 0.85f, 0.88f), 0f), new GradientColorKey(new Color(0.62f, 0.65f, 0.70f), 1f) },
+                    new[] { new GradientAlphaKey(0.30f, 0f), new GradientAlphaKey(0f, 1f) });
+                colOverLife.color = g;
+                var r = go.GetComponent<ParticleSystemRenderer>();
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                if (sh)
+                {
+                    _smokeMat = new Material(sh) { name = "Proc_MuzzleSmoke" };
+                    r.sharedMaterial = _smokeMat;
+                }
+            }
+            _muzzleSmokePs.transform.position = muzzlePos;
+            _muzzleSmokePs.Emit(1);
+        }
+
         private void OnDestroy()
         {
             if (_tracerMaterial) Destroy(_tracerMaterial);
+            if (_muzzleLight) { Destroy(_muzzleLight.gameObject); _muzzleLight = null; }
+            if (_shellCasingPs) { Destroy(_shellCasingPs.gameObject); _shellCasingPs = null; }
+            if (_muzzleSmokePs) { Destroy(_muzzleSmokePs.gameObject); _muzzleSmokePs = null; }
+            if (_shellMat) Destroy(_shellMat);
+            if (_smokeMat) Destroy(_smokeMat);
         }
     }
 }

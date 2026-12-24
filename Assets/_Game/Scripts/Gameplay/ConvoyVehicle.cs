@@ -48,7 +48,7 @@ namespace FpsGame.Gameplay
         [SerializeField, Min(0f)] private float minRouteSeconds = 55f;
         [SerializeField, Min(1f)] private float turnSpeed = 140f;
         [SerializeField, Min(0.1f)] private float waypointReachThreshold = 1.5f;
-        [SerializeField] private float groundSnapOffset = 0.02f;
+        [SerializeField] private float groundSnapOffset = 0.055f;
         [SerializeField] private LayerMask groundMask = ~0;
 
         [Header("Body & Blast Physics")]
@@ -88,6 +88,13 @@ namespace FpsGame.Gameplay
 
         private Rigidbody _rigidbody;
         private Collider[] _ownColliders;
+        private GameObject _headlightsRoot;
+        private AudioSource _engineAudio;
+        private ParticleSystem _dustPlume;
+        private Material _dustMat;
+        private Light _wreckFireLight;
+        private float _wreckFireBaseIntensity;
+        private float _wreckFirePhase;
         private float _currentHealth;
         private float _splineT;
         private int _waypointIndex;
@@ -105,9 +112,13 @@ namespace FpsGame.Gameplay
         public string TargetDisplayName => targetDisplayName;
         public float MaxHealth => maxHealth;
         public float CurrentHealth => _currentHealth;
+        public float BulletDamageMultiplier => bulletDamageMultiplier;
         public bool IsHitByBlast { get; private set; }
         public bool IsDefeated => IsHitByBlast;
         public bool HasEscaped { get; private set; }
+        public bool IsEngineAudioPlaying => _engineAudio && _engineAudio.isPlaying;
+        public bool IsDustPlumeEmitting => _dustPlume && _dustPlume.emission.rateOverTime.constant > 0.1f;
+        public bool HasWreckFireLight => _wreckFireLight && _wreckFireLight.enabled;
         public bool RouteComplete => _routeComplete;
         public float SplineProgress => _splineT;
         public float LateralOffset => _lateralOffset;
@@ -128,6 +139,9 @@ namespace FpsGame.Gameplay
             if (_rigidbody && vehicleMass > 0f)
                 _rigidbody.mass = Mathf.Max(1f, vehicleMass);
 
+            Transform hl = transform.Find("Hummer_Headlights");
+            if (hl) _headlightsRoot = hl.gameObject;
+
             ConfigureKinematicBody();
         }
 
@@ -139,6 +153,7 @@ namespace FpsGame.Gameplay
         private void OnDisable()
         {
             ActiveVehicles.Remove(this);
+            StopEngineAudio();
         }
 
         private void Start()
@@ -146,7 +161,102 @@ namespace FpsGame.Gameplay
             _departureAt = Time.time + Mathf.Max(0f, departureDelay);
             InitializePath();
             SnapToGround();
+            InitializeEngineAudio();
+            InitializeDustPlume();
             _initialized = true;
+        }
+
+        private void InitializeDustPlume()
+        {
+            if (_dustPlume) return;
+            GameObject go = new GameObject("Hummer_TireDust");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0f, 0.25f, -2.2f);
+            _dustPlume = go.AddComponent<ParticleSystem>();
+            var main = _dustPlume.main;
+            main.playOnAwake = true;
+            main.loop = true;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 24;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.85f, 1.35f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.4f, 1.1f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
+            main.gravityModifier = -0.04f;
+            main.startColor = new Color(0.62f, 0.54f, 0.44f, 0.24f);
+            var emission = _dustPlume.emission;
+            emission.enabled = true;
+            emission.rateOverTime = 0f;
+            var shape = _dustPlume.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(1.5f, 0.2f, 0.4f);
+            var colOverLife = _dustPlume.colorOverLifetime;
+            colOverLife.enabled = true;
+            Gradient g = new Gradient();
+            g.SetKeys(
+                new[] { new GradientColorKey(new Color(0.66f, 0.57f, 0.46f), 0f), new GradientColorKey(new Color(0.52f, 0.46f, 0.40f), 1f) },
+                new[] { new GradientAlphaKey(0.28f, 0f), new GradientAlphaKey(0f, 1f) });
+            colOverLife.color = g;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (sh)
+            {
+                _dustMat = new Material(sh) { name = "Proc_ConvoyDust" };
+                r.sharedMaterial = _dustMat;
+            }
+        }
+
+        private void UpdateDustPlume()
+        {
+            if (!_dustPlume) return;
+            var emission = _dustPlume.emission;
+            bool moving = !IsHitByBlast && !HasEscaped && !_routeComplete && !_departureHeld && Time.time >= _departureAt && _currentSpeedScale > 0.05f;
+            emission.rateOverTime = moving ? Mathf.Lerp(4f, 12f, Mathf.Clamp01(_currentSpeedScale)) : 0f;
+        }
+
+        private void OnDestroy()
+        {
+            if (_dustMat) Destroy(_dustMat);
+        }
+
+        private void InitializeEngineAudio()
+        {
+            AudioClip clip = MobileTacticalFPS.Audio.ProceduralCombatAudio.GetDieselEngineLoopClip();
+            if (!clip) return;
+            GameObject go = new GameObject("Hummer_EngineAudio");
+            go.transform.SetParent(transform, false);
+            _engineAudio = go.AddComponent<AudioSource>();
+            _engineAudio.clip = clip;
+            _engineAudio.loop = true;
+            _engineAudio.spatialBlend = 1f;
+            _engineAudio.rolloffMode = AudioRolloffMode.Linear;
+            _engineAudio.minDistance = 8f;
+            _engineAudio.maxDistance = 68f;
+            _engineAudio.volume = MobileTacticalFPS.Audio.AudioSettings.SfxVolume * 0.25f;
+            _engineAudio.pitch = 0.85f;
+            _engineAudio.Play();
+        }
+
+        private void UpdateEngineAudio()
+        {
+            if (!_engineAudio) return;
+            if (IsHitByBlast || HasEscaped)
+            {
+                StopEngineAudio();
+                return;
+            }
+            bool moving = !_departureHeld && Time.time >= _departureAt && !_routeComplete && _currentSpeedScale > 0.05f;
+            float speedNorm = moving ? Mathf.Clamp01(_currentSpeedScale) : 0f;
+            _engineAudio.pitch = Mathf.Lerp(0.82f, 1.18f, speedNorm);
+            _engineAudio.volume = MobileTacticalFPS.Audio.AudioSettings.SfxVolume * (moving ? 0.25f : 0.10f);
+        }
+
+        private void StopEngineAudio()
+        {
+            if (_engineAudio && _engineAudio.isPlaying)
+                _engineAudio.Stop();
         }
 
         private float _departureAt;
@@ -218,6 +328,16 @@ namespace FpsGame.Gameplay
             }
         }
 
+        private void Update()
+        {
+            if (IsHitByBlast && _wreckFireLight)
+            {
+                float t = Time.time + _wreckFirePhase;
+                float flicker = Mathf.Sin(t * 11.3f) * 0.9f + Mathf.Sin(t * 19.7f) * 0.55f;
+                _wreckFireLight.intensity = Mathf.Max(2.5f, _wreckFireBaseIntensity + flicker);
+            }
+        }
+
         private void FixedUpdate()
         {
             if (!_initialized || !_rigidbody)
@@ -225,14 +345,22 @@ namespace FpsGame.Gameplay
 
             if (IsHitByBlast)
             {
+                StopEngineAudio();
+                UpdateDustPlume();
                 KeepWreckInBounds();
                 return;
             }
 
             if (_routeComplete || HasEscaped || _departureHeld)
+            {
+                UpdateEngineAudio();
+                UpdateDustPlume();
                 return;
+            }
 
             UpdateOvertakeState();
+            UpdateEngineAudio();
+            UpdateDustPlume();
 
             if (_useSpline)
                 FollowSpline(Time.fixedDeltaTime);
@@ -305,6 +433,9 @@ namespace FpsGame.Gameplay
             _currentHealth = 0f;
             IsHitByBlast = true;
             _routeComplete = true;
+            DisableHeadlights();
+            StopEngineAudio();
+            UpdateDustPlume();
 
             if (_rigidbody)
             {
@@ -439,7 +570,23 @@ namespace FpsGame.Gameplay
 
             // Slide sideways into the left passing lane while a wreck blocks
             // the route, then ease back to the spline once we are past it.
-            _lateralOffset = Mathf.MoveTowards(_lateralOffset, _targetLateralOffset, overtakeLateralSpeed * deltaTime);
+            float clampedTarget = _targetLateralOffset;
+            if (Mathf.Abs(clampedTarget) > 0.05f)
+            {
+                Vector3 sideDir = Vector3.Cross(flatDir, Vector3.up) * Mathf.Sign(clampedTarget);
+                float maxDist = Mathf.Abs(clampedTarget) + 1.4f;
+                RaycastHit[] wallHits = Physics.RaycastAll((Vector3)pos + Vector3.up * 1.1f, sideDir, maxDist, groundMask, QueryTriggerInteraction.Ignore);
+                foreach (RaycastHit wh in wallHits)
+                {
+                    if (!wh.collider || wh.collider.transform.IsChildOf(transform)) continue;
+                    if (wh.collider.GetComponentInParent<ConvoyVehicle>()) continue;
+                    if (wh.collider.GetComponentInParent<MobileTacticalFPS.Player.PlayerMotor>()) continue;
+                    if (wh.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>()) continue;
+                    maxDist = Mathf.Min(maxDist, wh.distance);
+                }
+                clampedTarget = Mathf.Sign(clampedTarget) * Mathf.Max(0f, Mathf.Min(Mathf.Abs(clampedTarget), maxDist - 1.4f));
+            }
+            _lateralOffset = Mathf.MoveTowards(_lateralOffset, clampedTarget, overtakeLateralSpeed * deltaTime);
             Vector3 left = Vector3.Cross(flatDir, Vector3.up);
             Vector3 desiredPos = (Vector3)pos + left * _lateralOffset;
             desiredPos.y = ResolveGroundHeight(desiredPos, _rigidbody.position.y);
@@ -476,7 +623,7 @@ namespace FpsGame.Gameplay
                     continue;
                 // A vehicle that already reached the end of the route has left the play
                 // area; its parked model must not halt the rest of the convoy behind it.
-                if (other.HasEscaped || other.RouteComplete)
+                if (other.HasEscaped || (other.RouteComplete && !other.IsHitByBlast))
                     continue;
 
                 Vector3 delta = other.transform.position - transform.position;
@@ -493,15 +640,11 @@ namespace FpsGame.Gameplay
 
                 if (other.IsHitByBlast)
                 {
-                    // This is a wreck - check if we need to pass it
-                    if (ahead < 9.5f)
+                    // This is a wreck - check if we need to pass it (lateral is already relative to our position).
+                    if (ahead < 9.5f && Mathf.Abs(lateral) < 2.6f)
                     {
-                        float lateralClearance = Mathf.Abs(lateral - _lateralOffset);
-                        if (lateralClearance < 2.6f)
-                        {
-                            // Not clear yet - cap speed while sliding into passing lane
-                            targetScale = Mathf.Min(targetScale, 0.35f);
-                        }
+                        // Not clear yet - cap speed while sliding into passing lane
+                        targetScale = Mathf.Min(targetScale, 0.35f);
                     }
                 }
                 else
@@ -703,13 +846,39 @@ namespace FpsGame.Gameplay
 
         private void SpawnWreckSmoke()
         {
-            if (_wreckSmokeSpawned || !wreckSmokePrefab)
-                return;
+            if (!_wreckSmokeSpawned && wreckSmokePrefab)
+            {
+                _wreckSmokeSpawned = true;
+                GameObject smoke = Instantiate(wreckSmokePrefab, transform);
+                smoke.transform.localPosition = wreckSmokeLocalOffset;
+                smoke.transform.localRotation = Quaternion.identity;
+            }
+            if (!_wreckFireLight)
+            {
+                GameObject fireGo = new GameObject("WreckFireLight");
+                fireGo.transform.SetParent(transform, false);
+                fireGo.transform.localPosition = wreckSmokeLocalOffset + Vector3.up * 0.35f;
+                _wreckFireLight = fireGo.AddComponent<Light>();
+                _wreckFireLight.type = LightType.Point;
+                _wreckFireLight.range = 14f;
+                _wreckFireLight.color = new Color(1f, 0.44f, 0.14f);
+                _wreckFireBaseIntensity = 6.2f;
+                _wreckFireLight.intensity = _wreckFireBaseIntensity;
+                _wreckFireLight.shadows = LightShadows.None;
+                _wreckFireLight.renderMode = LightRenderMode.Auto;
+                _wreckFirePhase = UnityEngine.Random.Range(0f, 10f);
+            }
+        }
 
-            _wreckSmokeSpawned = true;
-            GameObject smoke = Instantiate(wreckSmokePrefab, transform);
-            smoke.transform.localPosition = wreckSmokeLocalOffset;
-            smoke.transform.localRotation = Quaternion.identity;
+        private void DisableHeadlights()
+        {
+            if (!_headlightsRoot)
+            {
+                Transform hl = transform.Find("Hummer_Headlights");
+                if (hl) _headlightsRoot = hl.gameObject;
+            }
+            if (_headlightsRoot)
+                _headlightsRoot.SetActive(false);
         }
 
         private void SnapToGround()
@@ -733,8 +902,12 @@ namespace FpsGame.Gameplay
                 if (!hit.collider || hit.collider.transform.IsChildOf(transform))
                     continue;
 
-                // Never snap on top of another convoy vehicle / wreck.
+                // Never snap on top of another convoy vehicle / wreck, player, or soldier.
                 if (hit.collider.GetComponentInParent<ConvoyVehicle>())
+                    continue;
+                if (hit.collider.GetComponentInParent<MobileTacticalFPS.Player.PlayerMotor>())
+                    continue;
+                if (hit.collider.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>())
                     continue;
 
                 // Never snap on top of any dynamic (non-kinematic) rigidbody

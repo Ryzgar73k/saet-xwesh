@@ -76,18 +76,10 @@ namespace MobileTacticalFPS.Editor
             if (vehicles.Length != 3)
                 throw new InvalidOperationException("Level 01 requires exactly three convoy vehicles.");
             ConvoyVehicle observedVehicle = Array.Find(vehicles, v => v.name == "Convoy_Hummer_01") ?? vehicles[0];
-            Transform relayTowerLight = null;
-            foreach (TowerSearchlight searchlight in UnityEngine.Object.FindObjectsByType<TowerSearchlight>(
-                         FindObjectsSortMode.None))
-            {
-                if (searchlight && searchlight.transform.parent &&
-                    searchlight.transform.parent.name == "Observation_RelayTower")
-                {
-                    relayTowerLight = searchlight.transform;
-                    break;
-                }
-            }
-            if (!relayTowerLight) relayTowerLight = observedVehicle.transform;
+            // Observation focus aims forward-east across the mine lane so the player watches
+            // BOTH towers' sweeping beams instead of staring straight up behind the lookout.
+            Transform sweepFocus = Point(root.transform, "Observation_SweepFocus", new Vector3(10f, 0f, 16f));
+            sweepFocus.position = new Vector3(10f, 1.5f, 16f);
 
             Material markerMaterial = AssetDatabase.LoadAssetAtPath<Material>(MarkerMaterialPath);
             if (!markerMaterial)
@@ -98,12 +90,7 @@ namespace MobileTacticalFPS.Editor
                 markerMaterial.color = new Color(1f, 0.72f, 0.13f);
                 AssetDatabase.CreateAsset(markerMaterial, MarkerMaterialPath);
             }
-            GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            marker.name = "ObjectiveMarker";
-            marker.transform.SetParent(root.transform, false);
-            marker.transform.localScale = Vector3.one * 0.55f;
-            UnityEngine.Object.DestroyImmediate(marker.GetComponent<Collider>());
-            marker.GetComponent<MeshRenderer>().sharedMaterial = markerMaterial;
+            GameObject marker = BuildCyanObjectiveMarker(root.transform);
             marker.SetActive(false);
 
             MinePlantingController mineController = player.GetComponent<MinePlantingController>();
@@ -116,27 +103,34 @@ namespace MobileTacticalFPS.Editor
 
             Transform safeArea = canvas.transform.Find("SafeAreaRoot");
             if (!safeArea) throw new InvalidOperationException("Level 01 HUD is missing SafeAreaRoot.");
+            // Bottom-center radio subtitle card (never overlaps top StealthMeterRoot).
             Transform previousSubtitle = safeArea.Find("RadioSubtitle");
             if (previousSubtitle) UnityEngine.Object.DestroyImmediate(previousSubtitle.gameObject);
+            Transform previousSubBg = safeArea.Find("RadioSubtitleBg");
+            if (previousSubBg) UnityEngine.Object.DestroyImmediate(previousSubBg.gameObject);
             GameObject subtitleObject = new GameObject("RadioSubtitle", typeof(RectTransform),
                 typeof(CanvasRenderer), typeof(TextMeshProUGUI));
             subtitleObject.transform.SetParent(safeArea, false);
             RectTransform rect = subtitleObject.GetComponent<RectTransform>();
-            rect.anchorMin = new Vector2(0.5f, 1f);
-            rect.anchorMax = new Vector2(0.5f, 1f);
-            rect.pivot = new Vector2(0.5f, 1f);
-            rect.anchoredPosition = new Vector2(0f, -170f);
-            rect.sizeDelta = new Vector2(860f, 95f);
+            rect.anchorMin = new Vector2(0.5f, 0f);
+            rect.anchorMax = new Vector2(0.5f, 0f);
+            rect.pivot = new Vector2(0.5f, 0f);
+            rect.anchoredPosition = new Vector2(0f, 155f);
+            rect.sizeDelta = new Vector2(880f, 78f);
             TextMeshProUGUI subtitle = subtitleObject.GetComponent<TextMeshProUGUI>();
             TMP_Text existing = safeArea.GetComponentInChildren<TMP_Text>(true);
             if (existing) subtitle.font = existing.font;
-            subtitle.fontSize = 25f;
+            subtitle.fontSize = 22f;
+            subtitle.fontStyle = FontStyles.Bold;
             subtitle.alignment = TextAlignmentOptions.Center;
-            subtitle.color = Color.white;
+            subtitle.color = new Color(0.97f, 0.95f, 0.88f, 1f);
             subtitle.textWrappingMode = TextWrappingModes.Normal;
+            subtitle.outlineWidth = 0.22f;
+            subtitle.outlineColor = new Color(0f, 0f, 0f, 0.9f);
             subtitle.raycastTarget = false;
             subtitleObject.SetActive(false);
 
+            // Route banner cleanly below StealthMeterRoot (y = -172..-208 -> route at -218..-260).
             Transform previousRoute = safeArea.Find("MissionRouteText");
             if (previousRoute) UnityEngine.Object.DestroyImmediate(previousRoute.gameObject);
             GameObject routeObject = new GameObject("MissionRouteText", typeof(RectTransform),
@@ -146,13 +140,16 @@ namespace MobileTacticalFPS.Editor
             routeRect.anchorMin = new Vector2(0.5f, 1f);
             routeRect.anchorMax = new Vector2(0.5f, 1f);
             routeRect.pivot = new Vector2(0.5f, 1f);
-            routeRect.anchoredPosition = new Vector2(35f, -270f);
-            routeRect.sizeDelta = new Vector2(760f, 60f);
+            routeRect.anchoredPosition = new Vector2(26f, -218f);
+            routeRect.sizeDelta = new Vector2(720f, 44f);
             TextMeshProUGUI routeText = routeObject.GetComponent<TextMeshProUGUI>();
             routeText.font = subtitle.font;
-            routeText.fontSize = 21f;
+            routeText.fontSize = 20f;
+            routeText.fontStyle = FontStyles.Bold;
             routeText.alignment = TextAlignmentOptions.Center;
             routeText.color = Color.white;
+            routeText.outlineWidth = 0.22f;
+            routeText.outlineColor = new Color(0f, 0f, 0f, 0.9f);
             routeText.raycastTarget = false;
             routeObject.SetActive(false);
 
@@ -165,16 +162,17 @@ namespace MobileTacticalFPS.Editor
             arrowRect.anchorMin = new Vector2(0.5f, 1f);
             arrowRect.anchorMax = new Vector2(0.5f, 1f);
             arrowRect.pivot = new Vector2(0.5f, 0.5f);
-            // Keep the arrow outside the route label's bounds at every screen scale.
-            arrowRect.anchoredPosition = new Vector2(-420f, -310f);
-            arrowRect.sizeDelta = new Vector2(72f, 72f);
+            arrowRect.anchoredPosition = new Vector2(-215f, -240f);
+            arrowRect.sizeDelta = new Vector2(56f, 56f);
             TextMeshProUGUI arrowText = arrowObject.GetComponent<TextMeshProUGUI>();
             arrowText.font = subtitle.font;
-            arrowText.fontSize = 58f;
+            arrowText.fontSize = 46f;
             arrowText.alignment = TextAlignmentOptions.Center;
             arrowText.color = new Color(1f, 0.82f, 0.22f);
             arrowText.fontStyle = FontStyles.Bold;
             arrowText.text = "↑";
+            arrowText.outlineWidth = 0.2f;
+            arrowText.outlineColor = new Color(0f, 0f, 0f, 0.9f);
             arrowText.raycastTarget = false;
             arrowObject.SetActive(false);
 
@@ -183,6 +181,35 @@ namespace MobileTacticalFPS.Editor
             radio.playOnAwake = false;
             radio.spatialBlend = 0f;
             radio.volume = 0.9f;
+            var radioBinder = missionObject.GetComponent<MobileTacticalFPS.Audio.AudioVolumeBinder>();
+            if (!radioBinder) radioBinder = missionObject.AddComponent<MobileTacticalFPS.Audio.AudioVolumeBinder>();
+            radioBinder.Configure(0.9f, false);
+
+            // Prevent MissionTitle / ObjectiveProgress overlap on TopMissionStrip.
+            Transform topStrip = safeArea.Find("TopMissionStrip");
+            if (topStrip)
+            {
+                TMP_Text mTitle = topStrip.Find("MissionTitle")?.GetComponent<TMP_Text>();
+                if (mTitle)
+                {
+                    mTitle.rectTransform.anchorMin = new Vector2(0f, 1f);
+                    mTitle.rectTransform.anchorMax = new Vector2(0.44f, 1f);
+                    mTitle.rectTransform.offsetMin = new Vector2(36f, -46f);
+                    mTitle.rectTransform.offsetMax = new Vector2(-8f, -8f);
+                    mTitle.fontSizeMin = 13f;
+                    mTitle.overflowMode = TextOverflowModes.Ellipsis;
+                }
+                TMP_Text mProg = topStrip.Find("ObjectiveProgress")?.GetComponent<TMP_Text>();
+                if (mProg)
+                {
+                    mProg.rectTransform.anchorMin = new Vector2(0.46f, 1f);
+                    mProg.rectTransform.anchorMax = new Vector2(1f, 1f);
+                    mProg.rectTransform.offsetMin = new Vector2(8f, -46f);
+                    mProg.rectTransform.offsetMax = new Vector2(-34f, -8f);
+                    mProg.fontSizeMin = 12f;
+                    mProg.overflowMode = TextOverflowModes.Ellipsis;
+                }
+            }
             AudioHighPassFilter highPass = missionObject.GetComponent<AudioHighPassFilter>();
             if (!highPass) highPass = missionObject.AddComponent<AudioHighPassFilter>();
             highPass.cutoffFrequency = 350f;
@@ -203,7 +230,7 @@ namespace MobileTacticalFPS.Editor
                 throw new InvalidOperationException("Level 01 requires two extraction guards.");
             MonoBehaviour[] extractionTargets = Array.ConvertAll(extractionInfantry, v => (MonoBehaviour)v);
             AudioClip observeVoice = Voice("level01_observe.wav");
-            const float observationFocusSeconds = 2.2f;
+            const float observationFocusSeconds = 2.8f;
             MissionPhase[] phases =
             {
                 new MissionPhase {
@@ -215,14 +242,14 @@ namespace MobileTacticalFPS.Editor
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "GÖZLEM SİPERİNE ULAŞ",
                     location = lookout, radius = 3f,
-                    radioClip = Voice("level01_lookout_arrival.wav"),
-                    radioSubtitle = "Komuta: Gözlem siperine ulaştın. Konvoyu gözle ve mayın hattını hazırla."
+                    radioClip = null,
+                    radioSubtitle = string.Empty
                 },
                 new MissionPhase {
                     kind = MissionPhaseKind.Observe, objective = "KULELERİN TARAMA DÜZENİNİ GÖZLE",
-                    location = lookout, observationTarget = relayTowerLight,
+                    location = lookout, observationTarget = sweepFocus,
                     radius = 3f, cameraFocusSeconds = observationFocusSeconds,
-                    holdSeconds = observeVoice ? Mathf.Max(2.5f, observeVoice.length - observationFocusSeconds + 0.5f) : 2.5f,
+                    holdSeconds = 1.0f,
                     radioClip = observeVoice,
                     radioSubtitle = "Komuta: Kule ışıklarını izle. Boşlukta üç mayını kur."
                 },
@@ -238,7 +265,7 @@ namespace MobileTacticalFPS.Editor
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "PATLATMA MEVZİSİNE GEÇ",
                     location = cover, routeVia = coverEntry, routeViaRadius = 3f,
-                    radius = 2.7f, radioClip = Voice("level01_cover.wav"),
+                    radius = 6.5f, radioClip = Voice("level01_cover.wav"),
                     radioSubtitle = "Komuta: Mayınlar hazır. Konvoy gelmeden sipere dön."
                 },
                 new MissionPhase {
@@ -302,27 +329,255 @@ namespace MobileTacticalFPS.Editor
 
         private static void CreateMineSiteMarker(Transform parent, Transform site, int number, Material material)
         {
-            GameObject disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            disc.name = "MineSite_GroundMarker_" + number;
-            disc.transform.SetParent(parent, false);
-            disc.transform.position = new Vector3(site.position.x, 0.055f, site.position.z);
-            disc.transform.localScale = new Vector3(2.5f, 0.015f, 2.5f);
-            UnityEngine.Object.DestroyImmediate(disc.GetComponent<Collider>());
-            disc.GetComponent<MeshRenderer>().sharedMaterial = material;
-            MineSiteGroundMarker state = disc.AddComponent<MineSiteGroundMarker>();
-            state.Configure(site, number);
+            const string meshPath = "Assets/_Game/Generated/L01_MineSiteRing.asset";
+            if (!AssetDatabase.IsValidFolder("Assets/_Game/Generated"))
+                AssetDatabase.CreateFolder("Assets/_Game", "Generated");
+            Mesh ringMesh = BuildMineSiteRingMesh();
+            Mesh existingMesh = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+            if (existingMesh)
+            {
+                EditorUtility.CopySerialized(ringMesh, existingMesh);
+                EditorUtility.SetDirty(existingMesh);
+                UnityEngine.Object.DestroyImmediate(ringMesh);
+                ringMesh = existingMesh;
+            }
+            else
+            {
+                AssetDatabase.CreateAsset(ringMesh, meshPath);
+            }
+
+            const string matPath = "Assets/_Game/Materials/Level01/L01_MineSiteRing.mat";
+            if (!AssetDatabase.IsValidFolder("Assets/_Game/Materials/Level01"))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            Material ringMat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            Shader unlitShader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            if (!ringMat)
+            {
+                ringMat = new Material(unlitShader) { name = "L01_MineSiteRing" };
+                AssetDatabase.CreateAsset(ringMat, matPath);
+            }
+            else if (ringMat.shader != unlitShader)
+            {
+                ringMat.shader = unlitShader;
+            }
+            if (ringMat.HasProperty("_Surface"))
+            {
+                ringMat.SetFloat("_Surface", 1f);
+                ringMat.SetFloat("_Blend", 0f);
+                ringMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                ringMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                ringMat.SetFloat("_ZWrite", 0f);
+                ringMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                ringMat.SetOverrideTag("RenderType", "Transparent");
+                ringMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+            if (ringMat.HasProperty("_BaseColor")) ringMat.SetColor("_BaseColor", new Color(1f, 0.78f, 0.16f, 0.85f));
+            if (ringMat.HasProperty("_Color")) ringMat.SetColor("_Color", new Color(1f, 0.78f, 0.16f, 0.85f));
+            if (ringMat.HasProperty("_Cull")) ringMat.SetFloat("_Cull", 0f);
+            EditorUtility.SetDirty(ringMat);
+
+            GameObject ring = new GameObject("MineSite_GroundMarker_" + number, typeof(MeshFilter), typeof(MeshRenderer));
+            ring.transform.SetParent(parent, false);
+            ring.transform.position = new Vector3(
+                site.position.x,
+                Level01FullRebuildBuilder.GroundHeight(site.position.x, site.position.z) + 0.065f,
+                site.position.z);
+            ring.GetComponent<MeshFilter>().sharedMesh = ringMesh;
+            MeshRenderer mr = ring.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = ringMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            MineSiteGroundMarker state = ring.AddComponent<MineSiteGroundMarker>();
 
             GameObject label = new GameObject("SiteNumber", typeof(TextMeshPro));
             label.transform.SetParent(parent, false);
-            label.transform.position = site.position + Vector3.up * 0.14f;
+            label.transform.position = new Vector3(
+                site.position.x,
+                Level01FullRebuildBuilder.GroundHeight(site.position.x, site.position.z) + 0.09f,
+                site.position.z);
             label.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             label.transform.localScale = Vector3.one * 0.8f;
             TextMeshPro text = label.GetComponent<TextMeshPro>();
             text.font = TMPro.TMP_Settings.defaultFontAsset;
-            text.fontSize = 3f;
+            text.fontSize = 8.5f;
+            text.fontStyle = FontStyles.Bold;
             text.alignment = TextAlignmentOptions.Center;
-            text.color = Color.black;
+            text.rectTransform.sizeDelta = new Vector2(2f, 2f);
+            text.color = new Color(1f, 0.96f, 0.84f, 1f);
             text.text = number.ToString();
+            state.Configure(site, number, label);
+        }
+
+        private static Mesh BuildMineSiteRingMesh()
+        {
+            const int segments = 36;
+            var verts = new System.Collections.Generic.List<Vector3>();
+            var uvs = new System.Collections.Generic.List<Vector2>();
+            var tris = new System.Collections.Generic.List<int>();
+
+            void AddAnnulus(float innerR, float outerR)
+            {
+                int baseIdx = verts.Count;
+                for (int i = 0; i <= segments; i++)
+                {
+                    float t = i / (float)segments;
+                    float a = t * Mathf.PI * 2f;
+                    float c = Mathf.Cos(a);
+                    float s = Mathf.Sin(a);
+                    verts.Add(new Vector3(c * innerR, 0f, s * innerR));
+                    verts.Add(new Vector3(c * outerR, 0f, s * outerR));
+                    uvs.Add(new Vector2(t, 0f));
+                    uvs.Add(new Vector2(t, 1f));
+                    if (i < segments)
+                    {
+                        int v0 = baseIdx + i * 2;
+                        tris.Add(v0); tris.Add(v0 + 2); tris.Add(v0 + 1);
+                        tris.Add(v0 + 1); tris.Add(v0 + 2); tris.Add(v0 + 3);
+                    }
+                }
+            }
+
+            void AddTick(float angleRad, float rStart, float rEnd, float halfWidth)
+            {
+                Vector3 dir = new Vector3(Mathf.Cos(angleRad), 0f, Mathf.Sin(angleRad));
+                Vector3 perp = new Vector3(-dir.z, 0f, dir.x) * halfWidth;
+                int baseIdx = verts.Count;
+                verts.Add(dir * rStart - perp);
+                verts.Add(dir * rStart + perp);
+                verts.Add(dir * rEnd - perp);
+                verts.Add(dir * rEnd + perp);
+                uvs.Add(new Vector2(0f, 0f));
+                uvs.Add(new Vector2(1f, 0f));
+                uvs.Add(new Vector2(0f, 1f));
+                uvs.Add(new Vector2(1f, 1f));
+                tris.Add(baseIdx); tris.Add(baseIdx + 2); tris.Add(baseIdx + 1);
+                tris.Add(baseIdx + 1); tris.Add(baseIdx + 2); tris.Add(baseIdx + 3);
+            }
+
+            AddAnnulus(1.05f, 1.25f);
+            AddAnnulus(0.62f, 0.70f);
+            for (int k = 0; k < 4; k++)
+                AddTick(k * Mathf.PI * 0.5f, 0.72f, 1.04f, 0.055f);
+
+            Mesh mesh = new Mesh { name = "L01_MineSiteRing" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static GameObject BuildCyanObjectiveMarker(Transform parent)
+        {
+            const string diamondMeshPath = "Assets/_Game/Generated/L01_ObjectiveDiamond.asset";
+            if (!AssetDatabase.IsValidFolder("Assets/_Game/Generated"))
+                AssetDatabase.CreateFolder("Assets/_Game", "Generated");
+            Mesh diamondMesh = BuildDiamondMesh(0.42f, 0.95f);
+            Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(diamondMeshPath);
+            if (existing)
+            {
+                EditorUtility.CopySerialized(diamondMesh, existing);
+                EditorUtility.SetDirty(existing);
+                UnityEngine.Object.DestroyImmediate(diamondMesh);
+                diamondMesh = existing;
+            }
+            else
+            {
+                AssetDatabase.CreateAsset(diamondMesh, diamondMeshPath);
+            }
+
+            Material diamondMat = CreateTransparentUnlitMat("Assets/_Game/Materials/Level01/L01_ObjectiveBeacon.mat", "L01_ObjectiveBeacon", new Color(0.14f, 0.94f, 1.0f, 0.90f));
+            Material beamMat = CreateTransparentUnlitMat("Assets/_Game/Materials/Level01/L01_ObjectiveBeam.mat", "L01_ObjectiveBeam", new Color(0.14f, 0.94f, 1.0f, 0.22f));
+
+            GameObject root = new GameObject("ObjectiveMarker");
+            root.transform.SetParent(parent, false);
+
+            GameObject diamond = new GameObject("Diamond", typeof(MeshFilter), typeof(MeshRenderer));
+            diamond.transform.SetParent(root.transform, false);
+            diamond.GetComponent<MeshFilter>().sharedMesh = diamondMesh;
+            MeshRenderer dmr = diamond.GetComponent<MeshRenderer>();
+            dmr.sharedMaterial = diamondMat;
+            dmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            dmr.receiveShadows = false;
+            diamond.AddComponent<ObjectiveBeaconVisual>();
+
+            GameObject beam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            UnityEngine.Object.DestroyImmediate(beam.GetComponent<Collider>());
+            beam.name = "BeaconBeam";
+            beam.transform.SetParent(root.transform, false);
+            beam.transform.localPosition = new Vector3(0f, 2.2f, 0f);
+            beam.transform.localScale = new Vector3(0.14f, 3.2f, 0.14f);
+            MeshRenderer bmr = beam.GetComponent<MeshRenderer>();
+            bmr.sharedMaterial = beamMat;
+            bmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            bmr.receiveShadows = false;
+
+            return root;
+        }
+
+        private static Material CreateTransparentUnlitMat(string matPath, string matName, Color col)
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/_Game/Materials/Level01"))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            if (!mat)
+            {
+                mat = new Material(sh) { name = matName };
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else if (mat.shader != sh)
+            {
+                mat.shader = sh;
+            }
+            if (mat.HasProperty("_Surface"))
+            {
+                mat.SetFloat("_Surface", 1f);
+                mat.SetFloat("_Blend", 0f);
+                mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.SetFloat("_ZWrite", 0f);
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.SetOverrideTag("RenderType", "Transparent");
+                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Mesh BuildDiamondMesh(float radius, float height)
+        {
+            float hy = height * 0.5f;
+            Vector3 top = new Vector3(0f, hy, 0f);
+            Vector3 bot = new Vector3(0f, -hy, 0f);
+            Vector3[] ring =
+            {
+                new Vector3(0f, 0f, radius),
+                new Vector3(radius, 0f, 0f),
+                new Vector3(0f, 0f, -radius),
+                new Vector3(-radius, 0f, 0f)
+            };
+            var verts = new System.Collections.Generic.List<Vector3>();
+            var tris = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < 4; i++)
+            {
+                int next = (i + 1) % 4;
+                int b = verts.Count;
+                verts.Add(top); verts.Add(ring[next]); verts.Add(ring[i]);
+                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+                int c = verts.Count;
+                verts.Add(bot); verts.Add(ring[i]); verts.Add(ring[next]);
+                tris.Add(c); tris.Add(c + 1); tris.Add(c + 2);
+            }
+            Mesh mesh = new Mesh { name = "L01_ObjectiveDiamond" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         private static AudioClip Voice(string fileName)

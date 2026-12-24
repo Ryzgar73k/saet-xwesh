@@ -47,12 +47,23 @@ namespace MobileTacticalFPS.Player
         [SerializeField, Min(1f)] private float recoilSnappiness = 18f;
         [SerializeField, Min(1f)] private float recoilReturnSpeed = 10f;
 
+        [Header("Trauma Shake")]
+        [SerializeField, Min(0.1f)] private float traumaDecay = 1.65f;
+        [SerializeField] private Vector3 maxTraumaOffset = new Vector3(0.085f, 0.07f, 0.03f);
+        [SerializeField, Min(0f)] private float maxTraumaRollDegrees = 3.2f;
+        [SerializeField, Min(0f)] private float maxTraumaPitchDegrees = 1.6f;
+        [SerializeField, Min(0f)] private float maxTraumaYawDegrees = 1.1f;
+
         // ── private state ──────────────────────────────────────────────────────────
         private IPlayerInputSource _inputSource;
         private float _yaw;
         private float _pitch;
         private float _currentEyeHeight;
+        private float _landingDipOffset;
+        private float _landingDipVelocity;
         private float _targetFovOverride = -1f;
+
+        public float CurrentLandingDip => _landingDipOffset;
 
         private Vector2 _targetRecoil;
         private Vector2 _currentRecoil;
@@ -91,6 +102,13 @@ namespace MobileTacticalFPS.Player
         private float _kickTimer;
         private float _kickDuration;
 
+        // ── trauma shake & hit-stop ────────────────────────────────────────────────
+        private float _trauma;
+        private float _traumaClock;
+        private int   _hitStopId;
+        private bool  _hitStopActive;
+        private Coroutine _hitStopRoutine;
+
         // ── public read-only state ─────────────────────────────────────────────────
         public CameraViewMode CurrentMode        { get; private set; }
         public LevelCameraPolicy Policy          => cameraPolicy;
@@ -99,6 +117,7 @@ namespace MobileTacticalFPS.Player
         public Transform WeaponHolder            => weaponHolder;
         public float Yaw                         => _yaw;
         public float Pitch                       => _pitch;
+        public float CurrentTrauma               => _trauma;
         public bool IsExternallyControlled       => _externalMount != null;
         public bool IsMissionFocusActive          => _missionFocus && Time.time < _missionFocusUntil;
 
@@ -193,6 +212,22 @@ namespace MobileTacticalFPS.Player
             UpdateCameraFov(Time.deltaTime);
         }
 
+        private void OnDisable()
+        {
+            if (_hitStopActive)
+            {
+                _hitStopActive = false;
+                _hitStopId++;
+                if (Time.timeScale > 0.01f && Time.timeScale < 0.99f)
+                    Time.timeScale = 1f;
+            }
+            if (_hitStopRoutine != null)
+            {
+                StopCoroutine(_hitStopRoutine);
+                _hitStopRoutine = null;
+            }
+        }
+
         private void LateUpdate()
         {
             if (!_externalMount || !activeCamera)
@@ -201,7 +236,7 @@ namespace MobileTacticalFPS.Player
             Vector3 shakeOffset = ComputeShakeOffset();
             activeCamera.transform.SetPositionAndRotation(
                 _externalMount.position + shakeOffset,
-                _externalMount.rotation);
+                _externalMount.rotation * ComputeShakeRotation());
         }
 
         // ══════════════════════════════════════════════════════════════════════════
@@ -297,17 +332,56 @@ namespace MobileTacticalFPS.Player
             _targetRecoil.y += yawKickDegrees;
         }
 
+        /// <summary>Adds a subtle downward camera dip + trauma on landing from a jump or drop.</summary>
+        public void TriggerLandingDip(float fallFactor)
+        {
+            float f = Mathf.Clamp01(fallFactor);
+            float dip = Mathf.Lerp(0.055f, 0.16f, f);
+            _landingDipOffset = Mathf.Max(_landingDipOffset, dip);
+            AddTrauma(Mathf.Lerp(0.06f, 0.16f, f));
+        }
+
+        /// <summary>Adds decaying squared-trauma shake (0..1 clamped). Decays in unscaled time.</summary>
+        public void AddTrauma(float amount)
+        {
+            if (amount > 0f)
+                _trauma = Mathf.Clamp01(_trauma + amount);
+        }
+
+        /// <summary>Triggers a real-time hit-stop; overlapping calls let only the newest restore Time.timeScale.</summary>
+        public void TriggerHitStop(float duration = 0.055f, float slowScale = 0.22f)
+        {
+            if (duration <= 0f || Time.timeScale <= 0.05f || !isActiveAndEnabled)
+                return;
+            if (_hitStopRoutine != null)
+                StopCoroutine(_hitStopRoutine);
+            _hitStopRoutine = StartCoroutine(HitStopRoutine(duration, Mathf.Clamp(slowScale, 0.05f, 0.95f)));
+        }
+
+        private System.Collections.IEnumerator HitStopRoutine(float duration, float slowScale)
+        {
+            int myId = ++_hitStopId;
+            _hitStopActive = true;
+            Time.timeScale = slowScale;
+            yield return new WaitForSecondsRealtime(duration);
+            if (myId == _hitStopId)
+            {
+                _hitStopActive = false;
+                _hitStopRoutine = null;
+                if (Time.timeScale > 0.01f)
+                    Time.timeScale = 1f;
+            }
+        }
+
         /// <summary>
-        /// Triggers lightweight trauma-free explosion shake on the camera transform.
+        /// Triggers smooth trauma-based explosion shake on the camera transform.
         /// </summary>
         public void AddExplosionShake(float intensity, float duration)
         {
             if (intensity <= 0f || duration <= 0f)
                 return;
 
-            _shakeIntensity = Mathf.Max(_shakeIntensity, intensity);
-            _shakeDuration  = Mathf.Max(0.01f, duration);
-            _shakeTimer     = _shakeDuration;
+            AddTrauma(Mathf.Clamp01(intensity * 1.45f));
         }
 
         // ══════════════════════════════════════════════════════════════════════════
@@ -422,9 +496,7 @@ namespace MobileTacticalFPS.Player
             if (intensity <= 0f || duration <= 0f)
                 return;
 
-            _kickIntensity = Mathf.Max(_kickIntensity, intensity);
-            _kickDuration  = Mathf.Max(0.01f, duration);
-            _kickTimer     = _kickDuration;
+            AddTrauma(Mathf.Clamp01(intensity * 3.6f));
         }
 
         // ══════════════════════════════════════════════════════════════════════════
@@ -481,9 +553,10 @@ namespace MobileTacticalFPS.Player
             bool  crouching   = playerMotor && playerMotor.IsCrouching;
             float targetHeight = crouching ? crouchEyeHeight : standingEyeHeight;
             _currentEyeHeight  = Mathf.Lerp(_currentEyeHeight, targetHeight, 1f - Mathf.Exp(-eyeHeightLerpSpeed * deltaTime));
+            _landingDipOffset  = Mathf.SmoothDamp(_landingDipOffset, 0f, ref _landingDipVelocity, 0.09f, Mathf.Infinity, deltaTime);
 
             Vector3 lp = cameraPivot.localPosition;
-            lp.y = _currentEyeHeight;
+            lp.y = _currentEyeHeight - _landingDipOffset;
             cameraPivot.localPosition = lp;
         }
 
@@ -492,16 +565,23 @@ namespace MobileTacticalFPS.Player
             _targetRecoil  = Vector2.Lerp(_targetRecoil,  Vector2.zero, 1f - Mathf.Exp(-recoilReturnSpeed  * deltaTime));
             _currentRecoil = Vector2.Lerp(_currentRecoil, _targetRecoil, 1f - Mathf.Exp(-recoilSnappiness * deltaTime));
 
+            float realDt = Time.unscaledDeltaTime;
+            if (_trauma > 0f)
+            {
+                _trauma = Mathf.Max(0f, _trauma - traumaDecay * realDt);
+                _traumaClock += realDt;
+            }
+
             if (_shakeTimer > 0f)
             {
-                _shakeTimer = Mathf.Max(0f, _shakeTimer - deltaTime);
+                _shakeTimer = Mathf.Max(0f, _shakeTimer - realDt);
                 if (_shakeTimer <= 0f)
                     _shakeIntensity = 0f;
             }
 
             if (_kickTimer > 0f)
             {
-                _kickTimer = Mathf.Max(0f, _kickTimer - deltaTime);
+                _kickTimer = Mathf.Max(0f, _kickTimer - realDt);
                 if (_kickTimer <= 0f)
                     _kickIntensity = 0f;
             }
@@ -519,21 +599,28 @@ namespace MobileTacticalFPS.Player
 
         private Vector3 ComputeShakeOffset()
         {
-            Vector3 offset = Vector3.zero;
+            if (_trauma <= 0.0001f)
+                return Vector3.zero;
 
-            if (_shakeTimer > 0f && _shakeDuration > 0f)
-            {
-                float decay = _shakeTimer / _shakeDuration;
-                offset += UnityEngine.Random.insideUnitSphere * (_shakeIntensity * decay);
-            }
+            float shake = _trauma * _trauma;
+            float t = _traumaClock;
+            return new Vector3(
+                maxTraumaOffset.x * shake * Mathf.Sin(t * 23.7f),
+                maxTraumaOffset.y * shake * Mathf.Sin(t * 31.3f + 1.1f),
+                maxTraumaOffset.z * shake * Mathf.Sin(t * 17.9f + 2.4f));
+        }
 
-            if (_kickTimer > 0f && _kickDuration > 0f)
-            {
-                float decay = _kickTimer / _kickDuration;
-                offset += UnityEngine.Random.insideUnitSphere * (_kickIntensity * decay);
-            }
+        private Quaternion ComputeShakeRotation()
+        {
+            if (_trauma <= 0.0001f)
+                return Quaternion.identity;
 
-            return offset;
+            float shake = _trauma * _trauma;
+            float t = _traumaClock;
+            return Quaternion.Euler(
+                maxTraumaPitchDegrees * shake * Mathf.Sin(t * 27.1f + 0.7f),
+                maxTraumaYawDegrees * shake * Mathf.Sin(t * 19.3f + 1.9f),
+                maxTraumaRollDegrees * shake * Mathf.Sin(t * 21.7f + 0.3f));
         }
 
         private void UpdateCameraPose(float deltaTime)
@@ -542,11 +629,12 @@ namespace MobileTacticalFPS.Player
                 return;
 
             Vector3 shakeOffset = ComputeShakeOffset();
+            Quaternion shakeRot = ComputeShakeRotation();
 
             if (CurrentMode == CameraViewMode.FirstPerson)
             {
                 activeCamera.transform.localPosition = shakeOffset;
-                activeCamera.transform.localRotation = Quaternion.identity;
+                activeCamera.transform.localRotation = shakeRot;
                 return;
             }
 
@@ -574,7 +662,7 @@ namespace MobileTacticalFPS.Player
 
             _currentTpsDistance = Mathf.Lerp(_currentTpsDistance, hitDist, 1f - Mathf.Exp(-tpsCollisionSmooth * deltaTime));
             activeCamera.transform.position = pivotWorld + worldDir * _currentTpsDistance + shakeOffset;
-            activeCamera.transform.rotation = cameraPivot.rotation;
+            activeCamera.transform.rotation = cameraPivot.rotation * shakeRot;
         }
 
         private void UpdateCameraFov(float deltaTime)

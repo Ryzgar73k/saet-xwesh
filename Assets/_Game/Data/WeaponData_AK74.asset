@@ -33,7 +33,7 @@ MonoBehaviour:
   recoilKick: {x: 0.85, y: 0.28}
   viewmodelRecoilBack: 0.045
   viewmodelRecoilUp: 2.5
-  adsPositionOffset: {x: 0, y: -0.055, z: 0.38}
+  adsPositionOffset: {x: 0, y: -0.041, z: 0.38}
   adsFov: 54
   adsSpeed: 15
   aimAssistProfile:

@@ -113,22 +113,47 @@ namespace MobileTacticalFPS.Gameplay
         private bool _hasLineOfSight;
         private bool _alerted;
         private Vector3 _lastKnownPlayerPos;
+        private float _lastKnownPosUpdatedAt;
         private float _deathAnimProgress = 1f;
         private bool _isCollapsing;
+        private Vector3 _deathFallLocalAxis = Vector3.right;
+        private float _deathFallSign = 1f;
+        private float _deathCollapseDuration = 0.36f;
+        private bool _deathDustSpawned;
+        private float _flinchTimer;
+
+        public Vector3 LastDeathFallLocalAxis => _deathFallLocalAxis;
+        public float LastDeathFallSign => _deathFallSign;
+        private Light _muzzleLight;
+        private float _muzzleLightTimer;
+        private TMPro.TextMeshPro _alertIcon;
+        private float _alertIconHideAt;
+
+        public float HeadshotLocalY => headshotLocalY;
 
         // Stealth state
         private float _stealthDetection;
         private Vector3 _repositionTarget;
+        private float _repositionUntil;
         private bool _isRepositioning;
-        private float _nextRepositionTime;
+        private float _nextCoverMoveUntil;
         private float _nextCoverMoveTime;
         private bool _coverMoveInProgress;
+        private string _alarmGroupId;
+
+        public void SetAlarmGroupId(string groupId) => _alarmGroupId = groupId;
+        public string AlarmGroupId => _alarmGroupId;
         private bool _reactedDelayRolled;
         private float _pendingAllyAlarmUntil = -1f;
         private Vector3 _pendingAllyAlarmPos;
         private bool _hasPendingAllyAlarm;
         private bool _wasSeeingPlayer;
         private float _baseAgentSpeed = -1f;
+        private int _suppressiveShotsRemaining;
+        private float _nextSuppressiveShotAt;
+
+        public int SuppressiveShotsFiredCount { get; private set; }
+        public int SuppressiveShotsQueued => _suppressiveShotsRemaining;
 
         /// <summary>Raised the first frame a soldier sees the player.
         /// Scene alarm coordinators subscribe to this to open the shared alarm.</summary>
@@ -179,14 +204,57 @@ namespace MobileTacticalFPS.Gameplay
         {
             if (_tracerMat)
                 Destroy(_tracerMat);
+            if (_muzzleLight)
+            {
+                Destroy(_muzzleLight.gameObject);
+                _muzzleLight = null;
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (_muzzleLight) _muzzleLight.enabled = false;
+            _muzzleLightTimer = 0f;
+            if (_alertIcon) _alertIcon.gameObject.SetActive(false);
         }
 
         private void Update()
         {
+            if (_muzzleLightTimer > 0f && _muzzleLight)
+            {
+                _muzzleLightTimer -= Time.unscaledDeltaTime;
+                if (_muzzleLightTimer <= 0f)
+                {
+                    _muzzleLightTimer = 0f;
+                    _muzzleLight.enabled = false;
+                }
+                else
+                {
+                    _muzzleLight.intensity = 5.5f * (_muzzleLightTimer / 0.055f);
+                }
+            }
+
             if (CurrentState == EnemySoldierState.Dead)
             {
+                if (_alertIcon && _alertIcon.gameObject.activeSelf)
+                    _alertIcon.gameObject.SetActive(false);
                 UpdateDeathCollapse(Time.deltaTime);
                 return;
+            }
+
+            UpdateAlertIcon();
+
+            if (visualRoot)
+            {
+                if (_flinchTimer > 0f)
+                {
+                    _flinchTimer = Mathf.Max(0f, _flinchTimer - Time.deltaTime);
+                    visualRoot.localRotation = Quaternion.Euler(-11f * (_flinchTimer / 0.14f), 0f, 0f);
+                }
+                else if (visualRoot.localRotation != Quaternion.identity)
+                {
+                    visualRoot.localRotation = Quaternion.identity;
+                }
             }
 
             TickPendingAllyAlarm();
@@ -308,6 +376,7 @@ namespace MobileTacticalFPS.Gameplay
 
             _alerted = true;
             _lastKnownPlayerPos = threatPosition;
+            _alertIconHideAt = Time.time + 1.6f;
             if (CurrentState == EnemySoldierState.PatrolGuard)
                 SetState(EnemySoldierState.AlertAdvance);
         }
@@ -319,16 +388,21 @@ namespace MobileTacticalFPS.Gameplay
 
             _alerted = true;
             _lastKnownPlayerPos = threatPosition;
+            _alertIconHideAt = Time.time + 1.6f;
 
             // Subtle alert cue (never a full rifle shot: that reads as phantom gunfire through walls).
             if (AudioManager.Instance && AudioManager.Instance.PlayerHitClip)
                 AudioManager.Instance.PlayAt(AudioManager.Instance.PlayerHitClip, transform.position, 0.12f, 0.18f, 0.85f);
 
-            // Alert nearby guards within local alarm radius gradually (never instant hive-mind).
+            // Alert nearby guards within local alarm radius gradually (never instant hive-mind),
+            // staying strictly inside the same alarm group when groups are assigned.
             EnemySoldierAI[] nearbyGuards = GetGuardCache();
             foreach (EnemySoldierAI guard in nearbyGuards)
             {
                 if (guard == null || guard == this || guard.IsDefeated || guard.IsAlerted)
+                    continue;
+                if (!string.IsNullOrEmpty(_alarmGroupId) && !string.IsNullOrEmpty(guard._alarmGroupId) &&
+                    !string.Equals(_alarmGroupId, guard._alarmGroupId, StringComparison.Ordinal))
                     continue;
 
                 float dist = Vector3.Distance(transform.position, guard.transform.position);
@@ -370,44 +444,63 @@ namespace MobileTacticalFPS.Gameplay
                 if (localHit.y >= headshotLocalY)
                     mult = headshotMultiplier;
             }
+            else if (info.Type == DamageType.Melee && !_alerted)
+            {
+                mult = 2.2f; // Unaware stealth melee takedown (50 * 2.2 = 110 >= 90 HP)
+            }
 
             float previousHealth = _currentHealth;
             _currentHealth = Mathf.Max(0f, _currentHealth - info.Amount * mult);
+            if (_currentHealth > 0f)
+                _flinchTimer = 0.14f;
             Damaged?.Invoke(info);
 
-            // Stealth takedown: a lethal melee blow on an unaware guard in stealth mode is silent.
-            // Everything else (non-lethal melee, any gunfire, non-stealth kills) alerts the area.
+            // Stealth takedown: a lethal melee blow on an unaware guard is always silent.
             bool silentStealthKill = _currentHealth <= 0f
                                      && info.Type == DamageType.Melee
-                                     && !_alerted
-                                     && stealthModeEnabled;
+                                     && !_alerted;
+            Vector3 fatalDir = info.Direction.sqrMagnitude > 0.001f
+                ? info.Direction
+                : (info.Source ? (transform.position - info.Source.transform.position) : transform.forward);
+            bool dramaticKill = mult > 1.5f || info.Type == DamageType.Explosion || info.Type == DamageType.Rocket;
             if (silentStealthKill)
             {
-                Die();
+                Die(fatalDir, dramaticKill);
                 return;
             }
 
             if (previousHealth > 0f)
             {
                 Vector3 threat = info.Source ? info.Source.transform.position : transform.position;
+                bool wasUnalerted = !_alerted;
                 TriggerLocalizedAlarm(threat);
+                if (wasUnalerted && info.Source && info.Source.GetComponentInParent<PlayerMotor>())
+                    OnPlayerSpotted?.Invoke(this, threat);
             }
 
             if (_currentHealth <= 0f)
             {
-                Die();
+                Die(fatalDir, dramaticKill);
                 return;
             }
         }
 
         // Shared 1-second guard cache so alarm / gunshot propagation never scans the whole
-        // scene on every shot. Unity-null checks discard destroyed entries automatically.
+        // scene on every shot. Reset on subsystem registration for Fast Enter Play Mode.
         private static EnemySoldierAI[] s_guardCache;
         private static float s_guardCacheUntil;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticCache()
+        {
+            s_guardCache = null;
+            s_guardCacheUntil = 0f;
+            OnPlayerSpotted = null;
+        }
+
         private static EnemySoldierAI[] GetGuardCache()
         {
-            if (s_guardCache == null || Time.time >= s_guardCacheUntil)
+            if (s_guardCache == null || Time.time >= s_guardCacheUntil || Time.time < s_guardCacheUntil - 2f)
             {
                 s_guardCache = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
                 s_guardCacheUntil = Time.time + 1f;
@@ -415,7 +508,9 @@ namespace MobileTacticalFPS.Gameplay
             return s_guardCache;
         }
 
-        private void Die()
+        private void Die() => Die(transform.forward, false);
+
+        private void Die(Vector3 hitDir, bool dramatic)
         {
             if (IsDefeated)
                 return;
@@ -427,6 +522,17 @@ namespace MobileTacticalFPS.Gameplay
             _isRepositioning = false;
             _coverMoveInProgress = false;
             _hasPendingAllyAlarm = false;
+
+            Vector3 flatDir = new Vector3(hitDir.x, 0f, hitDir.z);
+            if (flatDir.sqrMagnitude < 0.0001f) flatDir = transform.forward;
+            else flatDir.Normalize();
+            Vector3 localDir = transform.InverseTransformDirection(flatDir);
+            Vector3 fallAxis = Vector3.Cross(Vector3.up, localDir);
+            if (fallAxis.sqrMagnitude < 0.0001f) fallAxis = Vector3.right;
+            _deathFallLocalAxis = fallAxis.normalized;
+            _deathFallSign = _deathFallLocalAxis.x >= 0f ? 1f : -1f;
+            _deathCollapseDuration = dramatic ? 0.27f : 0.38f;
+            _deathDustSpawned = false;
 
             if (_agent)
             {
@@ -443,6 +549,9 @@ namespace MobileTacticalFPS.Gameplay
 
             _isCollapsing = true;
             _deathAnimProgress = 0f;
+            if (_muzzleLight) _muzzleLight.enabled = false;
+            _muzzleLightTimer = 0f;
+            if (_alertIcon) _alertIcon.gameObject.SetActive(false);
 
             TargetDefeated?.Invoke(this);
         }
@@ -492,7 +601,14 @@ namespace MobileTacticalFPS.Gameplay
             {
                 _wasSeeingPlayer = false;
                 if (_alerted && CurrentState == EnemySoldierState.Attack)
+                {
+                    if (_hasLineOfSight == false && Vector3.Distance(transform.position, _lastKnownPlayerPos) <= preferredAttackRange + 10f && _suppressiveShotsRemaining == 0)
+                    {
+                        _suppressiveShotsRemaining = 2;
+                        _nextSuppressiveShotAt = Time.time + 0.18f;
+                    }
                     SetState(EnemySoldierState.AlertAdvance);
+                }
             }
         }
 
@@ -612,11 +728,80 @@ namespace MobileTacticalFPS.Gameplay
             if (Time.time >= _nextPathUpdateTime)
             {
                 _nextPathUpdateTime = Time.time + pathUpdateInterval;
-                Vector3 goal = _playerTransform ? _playerTransform.position : _lastKnownPlayerPos;
-                _agent.SetDestination(goal);
+                if (_hasLineOfSight && _playerTransform)
+                {
+                    _lastKnownPlayerPos = _playerTransform.position;
+                    _lastKnownPosUpdatedAt = Time.time;
+                }
+                else if (_playerTransform)
+                {
+                    // Realistic tactical search / radio update: refresh when reaching the stale
+                    // position or every 3.5 s so alerted soldiers never freeze at an old spot.
+                    float distToLast = Vector3.Distance(transform.position, _lastKnownPlayerPos);
+                    if (distToLast <= 3.0f || Time.time - _lastKnownPosUpdatedAt >= 3.5f)
+                    {
+                        _lastKnownPlayerPos = _playerTransform.position;
+                        _lastKnownPosUpdatedAt = Time.time;
+                    }
+                }
+                _agent.SetDestination(_lastKnownPlayerPos);
             }
 
-            FacePoint(_lastKnownPlayerPos, dt, 6f);
+            if (_suppressiveShotsRemaining > 0 && Time.time >= _nextSuppressiveShotAt &&
+                (!useCombatSlotBudget || EnemyAssaultDirector.ActiveInstance == null || HasAttackSlot))
+            {
+                FireSuppressiveShot();
+                _suppressiveShotsRemaining--;
+                _nextSuppressiveShotAt = Time.time + 0.16f;
+            }
+
+            FacePoint(_hasLineOfSight && _playerTransform ? _playerTransform.position : _lastKnownPlayerPos, dt, 6f);
+        }
+
+        private void FireSuppressiveShot()
+        {
+            Vector3 origin = muzzlePoint ? muzzlePoint.position : (transform.position + Vector3.up * 1.4f);
+            Vector3 target = _lastKnownPlayerPos + Vector3.up * 1.15f;
+            Vector3 baseDir = target - origin;
+            float dist = baseDir.magnitude;
+            if (dist < 0.2f) return;
+            baseDir /= dist;
+
+            Vector3 localRight = Vector3.Cross(Vector3.up, baseDir);
+            if (localRight.sqrMagnitude < 0.0001f) localRight = transform.right;
+            else localRight.Normalize();
+            Vector3 localUp = Vector3.Cross(baseDir, localRight).normalized;
+            float spread = shotSpreadDegrees * 1.4f;
+            Vector3 shotDir = (Quaternion.AngleAxis(UnityEngine.Random.Range(-spread, spread), localRight)
+                * (Quaternion.AngleAxis(UnityEngine.Random.Range(-spread, spread), localUp) * baseDir)).normalized;
+
+            float maxDist = Mathf.Min(dist + 12f, detectionRange + 15f);
+            Vector3 tracerEnd = origin + shotDir * maxDist;
+            RaycastHit[] hits = Physics.RaycastAll(origin, shotDir, maxDist, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (RaycastHit hit in hits)
+            {
+                if (!hit.collider || hit.collider.transform.IsChildOf(transform)) continue;
+                tracerEnd = hit.point;
+                if (_playerTransform && hit.collider.transform.IsChildOf(_playerTransform))
+                {
+                    if (_playerHealth)
+                        _playerHealth.TakeDamage(new DamageInfo { Amount = damagePerShot, HitPoint = hit.point, HitNormal = hit.normal, Direction = shotDir, Source = gameObject, Type = DamageType.Bullet });
+                }
+                else
+                {
+                    MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, MobileTacticalFPS.VFX.ImpactSurface.Concrete);
+                }
+                break;
+            }
+
+            if (muzzleFlashPrefab && muzzlePoint)
+                Instantiate(muzzleFlashPrefab, origin, muzzlePoint.rotation);
+            TriggerEnemyMuzzleLight(origin);
+            if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
+                AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip, origin, 0.30f, 0.08f, 0.85f);
+            ShowTracer(origin, tracerEnd);
+            SuppressiveShotsFiredCount++;
         }
 
         private void UpdateAttack(float dt)
@@ -640,7 +825,7 @@ namespace MobileTacticalFPS.Gameplay
 
             FacePoint(targetPos, dt, 9f);
 
-            if (!_hasLineOfSight)
+            if (!_hasLineOfSight || _isRepositioning)
                 return;
 
             if (Time.time < _stateTimer)
@@ -684,7 +869,7 @@ namespace MobileTacticalFPS.Gameplay
 
             FacePoint(playerPos, dt, 5f);
 
-            if (_coverMoveInProgress && Time.time >= _nextRepositionTime)
+            if (_coverMoveInProgress && Time.time >= _nextCoverMoveUntil)
             {
                 _coverMoveInProgress = false;
                 if (_agent.isOnNavMesh)
@@ -726,7 +911,65 @@ namespace MobileTacticalFPS.Gameplay
             _agent.isStopped = false;
             _agent.SetDestination(destination);
             _coverMoveInProgress = true;
-            _nextRepositionTime = Time.time + coverMoveDuration + UnityEngine.Random.Range(0f, 0.8f);
+            _nextCoverMoveUntil = Time.time + coverMoveDuration + UnityEngine.Random.Range(0f, 0.8f);
+        }
+
+        private void TriggerEnemyMuzzleLight(Vector3 worldPos)
+        {
+            if (!_muzzleLight)
+            {
+                GameObject go = new GameObject("EnemyMuzzleLight");
+                _muzzleLight = go.AddComponent<Light>();
+                _muzzleLight.type = LightType.Point;
+                _muzzleLight.range = 7.5f;
+                _muzzleLight.color = new Color(1f, 0.65f, 0.25f);
+                _muzzleLight.shadows = LightShadows.None;
+                _muzzleLight.renderMode = LightRenderMode.Auto;
+            }
+            _muzzleLight.transform.position = worldPos;
+            _muzzleLight.intensity = 5.5f;
+            _muzzleLight.enabled = true;
+            _muzzleLightTimer = 0.055f;
+        }
+
+        private void EnsureAlertIcon()
+        {
+            if (_alertIcon) return;
+            GameObject go = new GameObject("OverheadAlertIcon");
+            go.transform.SetParent(transform, false);
+            float height = eyePoint ? (eyePoint.localPosition.y + 0.48f) : 2.02f;
+            go.transform.localPosition = new Vector3(0f, height, 0f);
+            _alertIcon = go.AddComponent<TMPro.TextMeshPro>();
+            _alertIcon.fontSize = 3.2f;
+            _alertIcon.alignment = TMPro.TextAlignmentOptions.Center;
+            _alertIcon.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            _alertIcon.rectTransform.sizeDelta = new Vector2(1.2f, 1.2f);
+            _alertIcon.fontStyle = TMPro.FontStyles.Bold;
+            go.SetActive(false);
+        }
+
+        private void UpdateAlertIcon()
+        {
+            bool showAlarm = _alerted && Time.time < _alertIconHideAt;
+            bool showSuspicion = !_alerted && _stealthDetection > 0.12f;
+            if (!showAlarm && !showSuspicion)
+            {
+                if (_alertIcon && _alertIcon.gameObject.activeSelf)
+                    _alertIcon.gameObject.SetActive(false);
+                return;
+            }
+            EnsureAlertIcon();
+            if (!_alertIcon) return;
+            if (!_alertIcon.gameObject.activeSelf) _alertIcon.gameObject.SetActive(true);
+            _alertIcon.text = showAlarm ? "!" : "?";
+            _alertIcon.color = showAlarm ? new Color(1f, 0.22f, 0.16f, 1f) : new Color(1f, 0.78f, 0.18f, 1f);
+            Camera cam = Camera.main;
+            if (cam)
+            {
+                Vector3 toCam = _alertIcon.transform.position - cam.transform.position;
+                if (toCam.sqrMagnitude > 0.01f)
+                    _alertIcon.transform.rotation = Quaternion.LookRotation(toCam);
+            }
         }
 
         private void StartTacticalReposition()
@@ -734,24 +977,16 @@ namespace MobileTacticalFPS.Gameplay
             if (!_agent || !_agent.enabled || !_agent.isOnNavMesh)
                 return;
 
-            _isRepositioning = true;
-            _nextRepositionTime = Time.time + 1.5f; // Reposition for ~1.5s
-
             // Sample a nearby NavMesh point 3-5m sideways
             Vector3 sideOffset = transform.right * UnityEngine.Random.Range(-5f, 5f);
             Vector3 targetPos = transform.position + sideOffset;
 
-            // Use NavMesh.SamplePosition to find a valid point
-            if (NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 3f, NavMesh.AllAreas))
-            {
-                _repositionTarget = hit.position;
-            }
-            else
-            {
-                // Fallback to simple offset if sample fails
-                _repositionTarget = targetPos;
-            }
+            if (!NavMesh.SamplePosition(targetPos, out NavMeshHit hit, 3f, NavMesh.AllAreas))
+                return;
 
+            _repositionTarget = hit.position;
+            _isRepositioning = true;
+            _repositionUntil = Time.time + 1.5f;
             _agent.isStopped = false;
             _agent.SetDestination(_repositionTarget);
         }
@@ -764,7 +999,7 @@ namespace MobileTacticalFPS.Gameplay
                 return;
             }
 
-            if (Time.time >= _nextRepositionTime)
+            if (Time.time >= _repositionUntil)
             {
                 _isRepositioning = false;
                 return;
@@ -782,7 +1017,24 @@ namespace MobileTacticalFPS.Gameplay
 
             Vector3 origin = muzzlePoint ? muzzlePoint.position : (transform.position + Vector3.up * 1.4f);
             Vector3 playerTarget = GetPlayerTargetPoint();
-            Vector3 baseDir = (playerTarget - origin).normalized;
+            Vector3 toTarget = playerTarget - origin;
+            float distToTarget = toTarget.magnitude;
+            if (distToTarget < 0.01f) return;
+            Vector3 baseDir = toTarget / distToTarget;
+
+            // Ensure muzzle actually clears waist-high cover instead of shooting endlessly into it.
+            RaycastHit[] muzzleHits = Physics.RaycastAll(origin, baseDir, distToTarget, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            Array.Sort(muzzleHits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (RaycastHit mh in muzzleHits)
+            {
+                if (!mh.collider || mh.collider.transform.IsChildOf(transform)) continue;
+                if (!mh.collider.transform.IsChildOf(_playerTransform))
+                {
+                    StartTacticalReposition();
+                    return;
+                }
+                break;
+            }
 
             float spread = shotSpreadDegrees;
 
@@ -794,9 +1046,14 @@ namespace MobileTacticalFPS.Gameplay
             if (_playerMotor && _playerMotor.PlanarSpeed > 4f)
                 spread *= 1.20f;
 
+            // Apply spread in the shot's local right/up frame so east-west shots keep vertical spread.
+            Vector3 localRight = Vector3.Cross(Vector3.up, baseDir);
+            if (localRight.sqrMagnitude < 0.0001f) localRight = transform.right;
+            else localRight.Normalize();
+            Vector3 localUp = Vector3.Cross(baseDir, localRight).normalized;
             float sx = UnityEngine.Random.Range(-spread, spread);
             float sy = UnityEngine.Random.Range(-spread, spread);
-            Vector3 shotDir = (Quaternion.Euler(sx, sy, 0f) * baseDir).normalized;
+            Vector3 shotDir = (Quaternion.AngleAxis(sx, localRight) * (Quaternion.AngleAxis(sy, localUp) * baseDir)).normalized;
             float maxDist = detectionRange + 15f;
             Vector3 tracerEnd = origin + shotDir * maxDist;
 
@@ -824,11 +1081,17 @@ namespace MobileTacticalFPS.Gameplay
                         });
                     }
                 }
+                else
+                {
+                    MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnImpact(
+                        hit.point, hit.normal, MobileTacticalFPS.VFX.ImpactSurface.Concrete);
+                }
                 break;
             }
 
             if (muzzleFlashPrefab && muzzlePoint)
                 Instantiate(muzzleFlashPrefab, origin, muzzlePoint.rotation);
+            TriggerEnemyMuzzleLight(origin);
 
             if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
                 AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip, origin, 0.34f, 0.08f, 0.88f);
@@ -884,10 +1147,17 @@ namespace MobileTacticalFPS.Gameplay
             if (!_isCollapsing || !visualRoot)
                 return;
 
-            _deathAnimProgress = Mathf.Min(1f, _deathAnimProgress + dt / 0.36f);
+            _deathAnimProgress = Mathf.Min(1f, _deathAnimProgress + dt / Mathf.Max(0.1f, _deathCollapseDuration));
             float ease = 1f - Mathf.Pow(1f - _deathAnimProgress, 3f);
-            visualRoot.localRotation = Quaternion.Euler(86f * ease, 0f, 0f);
+            visualRoot.localRotation = Quaternion.AngleAxis(86f * ease, _deathFallLocalAxis);
             visualRoot.localPosition = new Vector3(0f, Mathf.Lerp(0f, 0.14f, ease), 0f);
+
+            if (_deathAnimProgress >= 0.85f && !_deathDustSpawned)
+            {
+                _deathDustSpawned = true;
+                MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnImpact(
+                    transform.position + Vector3.up * 0.12f, Vector3.up, MobileTacticalFPS.VFX.ImpactSurface.Dirt);
+            }
 
             if (_deathAnimProgress >= 1f)
                 _isCollapsing = false;
@@ -911,8 +1181,7 @@ namespace MobileTacticalFPS.Gameplay
 
             // Aim at the actual center of the player's current capsule so a
             // crouching player is not silently "under" the aim point.
-            CharacterController controller = _playerTransform.GetComponent<CharacterController>();
-            float height = controller ? controller.height : 1.8f;
+            float height = _playerMotor ? _playerMotor.CurrentHeight : 1.8f;
             return _playerTransform.position + Vector3.up * (height * 0.62f);
         }
 

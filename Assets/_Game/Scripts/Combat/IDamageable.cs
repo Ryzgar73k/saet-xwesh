@@ -23,6 +23,8 @@ namespace MobileTacticalFPS.Combat
         public GameObject Victim;
         /// <summary>Optional: whether the victim was already dead before this damage was applied.</summary>
         public bool VictimWasDead;
+        /// <summary>True when a bullet struck the target's head hitbox.</summary>
+        public bool IsHeadshot;
     }
 
     public interface IDamageable
