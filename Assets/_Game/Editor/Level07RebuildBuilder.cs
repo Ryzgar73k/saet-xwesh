@@ -1,0 +1,367 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using FpsGame.Gameplay;
+using MobileTacticalFPS.Gameplay;
+using MobileTacticalFPS.Mission;
+using MobileTacticalFPS.Player;
+using Unity.AI.Navigation;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.SceneManagement;
+using UnityEngine.Splines;
+
+namespace MobileTacticalFPS.Editor
+{
+    /// <summary>
+    /// Level 07 (Combined Arms) — Option A Stylized Low-Poly Deep Indigo-Amber Twilight Canyon.
+    /// Preserves all 3 convoy vehicles, 1 escort helicopter, 5 Enemies_L7 infantry (9 targets total),
+    /// elevated command ridge (Player maxHealth=135f, RPG 1+9=10 rockets), and re-bakes NavMeshSurface_L7.
+    /// </summary>
+    public static class Level07RebuildBuilder
+    {
+        private const string ScenePath = "Assets/_Game/Scenes/Level07_CombinedArms.unity";
+        private const string RootName = "L07_Blockout";
+        private const string MaterialFolder = "Assets/_Game/Materials/Level07";
+        private static float _roadZ = 30f;
+
+        public static StylizedTheme CreateTheme() => new StylizedTheme
+        {
+            Prefix = "L07",
+            MaterialFolder = MaterialFolder,
+            // Deep indigo-violet twilight canyon with warm fiery amber rim light
+            SandColor = new Color(0.66f, 0.45f, 0.36f),
+            SlopeColor = new Color(0.46f, 0.28f, 0.29f),
+            RockSlopeColor = new Color(0.30f, 0.21f, 0.28f),
+            HighRidgeColor = new Color(0.56f, 0.34f, 0.33f),
+            ShadowTint = new Color(0.16f, 0.14f, 0.30f, 1f),
+            RimColor = new Color(1.0f, 0.62f, 0.34f, 1f),
+            RimStrength = 0.22f,
+
+            SunEuler = new Vector3(12f, 136f, 0f),
+            SunColor = new Color(1.0f, 0.62f, 0.38f),
+            SunIntensity = 1.38f,
+            FogColor = new Color(0.34f, 0.24f, 0.38f),
+            FogStart = 50f,
+            FogEnd = 210f,
+            AmbientSky = new Color(0.24f, 0.26f, 0.56f),
+            AmbientEquator = new Color(0.52f, 0.32f, 0.36f),
+            AmbientGround = new Color(0.18f, 0.14f, 0.22f),
+
+            SkyZenith = new Color(0.06f, 0.08f, 0.28f, 1f),
+            SkyHorizon = new Color(0.86f, 0.38f, 0.28f, 1f),
+            SkyGround = new Color(0.28f, 0.16f, 0.24f, 1f),
+            SkySunColor = new Color(1.0f, 0.70f, 0.38f, 1f),
+            SkyCloudTint = new Color(0.92f, 0.54f, 0.44f, 1f),
+            SkySunSize = 0.0022f,
+            SkySunGlow = 0.78f,
+            SkyExposure = 0.98f,
+
+            CloudTop = new Color(0.96f, 0.64f, 0.50f, 1f),
+            CloudBottom = new Color(0.34f, 0.24f, 0.42f, 1f),
+
+            MountainNear = new Color(0.34f, 0.20f, 0.32f),
+            MountainInner = new Color(0.24f, 0.16f, 0.34f),
+            MountainOuter = new Color(0.16f, 0.13f, 0.30f),
+
+            RockA = new Color(0.42f, 0.28f, 0.29f),
+            RockWarm = new Color(0.52f, 0.32f, 0.29f),
+            RockDark = new Color(0.28f, 0.20f, 0.26f),
+            DesertSage = new Color(0.30f, 0.32f, 0.26f),
+            DryGrass = new Color(0.54f, 0.40f, 0.28f),
+            DeadWood = new Color(0.30f, 0.22f, 0.20f),
+
+            BloomIntensity = 0.42f,
+            BloomThreshold = 0.90f,
+            VignetteIntensity = 0.22f,
+            PostExposure = 0.14f,
+            Contrast = 15f,
+            Saturation = 12f
+        };
+
+        public static float GroundHeight(float x, float z)
+        {
+            // Flat elevated south command ridge (x:-10..10, z:-4..6) at y=4.0m
+            if (Mathf.Abs(x) <= 10f && z >= -4f && z <= 6f)
+                return 4.0f;
+
+            // Keep wide valley combat floor & convoy highway completely flat at y=0
+            if (Mathf.Abs(z - _roadZ) <= 12f || (Mathf.Abs(x) <= 32f && z >= 18f && z <= 42f))
+                return 0f;
+
+            float ridgeX = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(10f, 20f, Mathf.Abs(x)));
+            float ridgeZ = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(6f, 14f, z))
+                         * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-16f, -4f, z));
+            float ridge = 4.0f * ridgeX * ridgeZ;
+
+            float sideWallX = Mathf.Clamp01(Mathf.InverseLerp(50f, 74f, Mathf.Abs(x)));
+            float northWallZ = Mathf.Clamp01(Mathf.InverseLerp(45f, 68f, z));
+            float southWallZ = Mathf.Clamp01(Mathf.InverseLerp(-14f, -34f, z));
+            float edge = Mathf.Clamp01(Mathf.Max(sideWallX, Mathf.Max(northWallZ, southWallZ)));
+
+            float relief = 1.2f + Mathf.Sin(x * 0.05f) * 0.5f + Mathf.Cos(z * 0.055f) * 0.5f;
+            float ridges =
+                StylizedLevelKit.RidgeBump(x, z, -74f, 40f, 28f, 34f, 17.5f, 12f) +
+                StylizedLevelKit.RidgeBump(x, z, 74f, 40f, 28f, 34f, 18.0f, -12f) +
+                StylizedLevelKit.RidgeBump(x, z, -28f, 68f, 36f, 22f, 18.5f, 8f) +
+                StylizedLevelKit.RidgeBump(x, z, 32f, 68f, 36f, 22f, 17.5f, -8f) +
+                StylizedLevelKit.RidgeBump(x, z, 0f, -46f, 48f, 22f, 13.5f, 0f);
+
+            float h = ridge + (relief + ridges) * edge;
+            float padLock = Mathf.Min(
+                StylizedLevelKit.PadClearFactor(x, z, -30f, 44f, 8f, 14f),
+                StylizedLevelKit.PadClearFactor(x, z, 32f, 44f, 8f, 14f));
+            return Mathf.Max(0f, h * Mathf.Lerp(0.05f, 1f, padLock));
+        }
+
+        [MenuItem("MobileTacticalFPS/Level 07/Rebuild Stylized Canyon")]
+        public static void Rebuild()
+        {
+            Scene previous = SceneManager.GetActiveScene();
+            string prevPath = previous.IsValid() ? previous.path : string.Empty;
+            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            try
+            {
+                Build(scene);
+                EditorSceneManager.SaveScene(scene);
+                AssetDatabase.SaveAssets();
+                Debug.Log("[Level07Rebuild] Stylized twilight canyon rebuilt cleanly.");
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(prevPath) && prevPath != ScenePath && System.IO.File.Exists(prevPath))
+                    EditorSceneManager.OpenScene(prevPath, OpenSceneMode.Single);
+            }
+        }
+
+        public static void RebuildHeadless()
+        {
+            try
+            {
+                Rebuild();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static void Build(Scene scene)
+        {
+            StylizedTheme theme = CreateTheme();
+
+            Vector3[] roadPts = ReadConvoyRoadPoints(out float avgRoadZ);
+            _roadZ = avgRoadZ;
+            Debug.Log($"[Level07Rebuild] GroundConvoySpline avgZ={_roadZ:F2}, pts={roadPts.Length}");
+
+            StylizedLevelKit.RetireLegacyEnvironment(scene, RootName, "ForestSafetyGroundCollider", "Terrain_Continuous");
+
+            GameObject root = new GameObject(RootName);
+            SceneManager.MoveGameObjectToScene(root, scene);
+
+            Material coverMat = StylizedLevelKit.FlatMat(theme, "Cover", theme.CoverColor, 0.12f);
+            Material trimMat = StylizedLevelKit.FlatMat(theme, "ConcreteTrim", theme.ConcreteTrim, 0.16f);
+            Material steelMat = StylizedLevelKit.FlatMat(theme, "DarkSteel", theme.DarkSteel, 0.38f, 0.62f);
+            Material woodMat = StylizedLevelKit.FlatMat(theme, "WeatheredWood", theme.Wood, 0.08f);
+            Material roadMat = StylizedLevelKit.FlatMat(theme, "Road", theme.RoadColor, 0.18f);
+            Material amberMat = StylizedLevelKit.FlatMat(theme, "GateAccent", new Color(0.95f, 0.58f, 0.18f), 0.18f);
+            Material redMat = StylizedLevelKit.FlatMat(theme, "DangerCrimson", new Color(0.80f, 0.20f, 0.16f), 0.16f);
+            Material bulbMat = StylizedLevelKit.UnlitMat(theme, "LanternBulb", new Color(3.0f, 1.85f, 0.90f, 1f));
+
+            // 1. Faceted twilight canyon terrain (84x76x2 = 44,688 verts < 65,535)
+            StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -110f, -68f, 84, 76, 2.6f, GroundHeight);
+
+            // 2. Elevated command ridge concrete pad (zero z-fighting) + low front parapet
+            const float padTopY = 4.14f;
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Ridge_ConcretePad", 0f, 1.6f, 0f, 15f, 8.5f,
+                (x, z) => 4.0f, roadMat, 0.14f);
+            StylizedLevelKit.DecorativeBox(root.transform, "PadTrim_N", new Vector3(0f, padTopY + 0.012f, 5.6f), Quaternion.identity, new Vector3(14.6f, 0.024f, 0.24f), amberMat);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_ParapetW", -5.8f, 4.9f, new Vector3(2.4f, 0.72f, 0.58f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_ParapetE", 5.8f, 4.9f, new Vector3(2.4f, 0.72f, 0.58f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_AmmoCrate", StylizedLevelKit.Box003, -5.8f, 2.5f, 15f, (x, z) => padTopY, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Barrel", StylizedLevelKit.Barrel005, 5.8f, 2.4f, -15f, (x, z) => padTopY, true);
+
+            // 3. Clean matte asphalt highway along GroundConvoySpline
+            StylizedLevelKit.BuildRoad(root.transform, theme, roadPts, 4.8f, (x, z) => 0.02f, addDashes: true);
+
+            // 4. Valley tactical cover (clear of all 5 Enemies_L7 soldiers and convoy highway!)
+            StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_SW", -18f, 21.0f, new Vector3(3.4f, 1.12f, 0.68f), 10f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_SC", 8f, 21.0f, new Vector3(3.4f, 1.12f, 0.68f), -10f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_NW", -22f, 39.2f, new Vector3(3.6f, 1.18f, 0.72f), -8f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_NE", 16f, 39.2f, new Vector3(3.6f, 1.18f, 0.72f), 8f, GroundHeight, coverMat, trimMat, steelMat, true);
+
+            // 5. Foundation-padded tents, radio & twin searchlight watchtowers (addSentry: false preserves 9-target roster!)
+            StylizedLevelKit.BuildPropFoundation(root.transform, "CampTentW_Pad", -30f, 44f, 18f, 7.6f, 5.6f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Camp_TentW", StylizedLevelKit.Tent002, -30f, 44f, 18f, GroundHeight, true, 1f, -0.04f);
+
+            StylizedLevelKit.BuildPropFoundation(root.transform, "CampTentE_Pad", 32f, 44f, -18f, 7.6f, 5.6f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Camp_TentE", StylizedLevelKit.Tent010, 32f, 44f, -18f, GroundHeight, true, 1f, -0.04f);
+
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Radio_Pad", 2f, 44f, 6f, 4.8f, 7.8f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Valley_Radio", StylizedLevelKit.Radiostation001, 2f, 44f, 6f, GroundHeight, true, 1f, -0.04f);
+
+            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_West", "A",
+                -38f, 42f, 132f, GroundHeight,
+                addSearchlight: true, range: 60f, spotAngle: 26f, intensity: 95f,
+                traverseSpeed: 0.34f, endDwell: 0.8f, startPhase: 0.1f,
+                scanXZ: new[] { new Vector2(-20f, 28f), new Vector2(4f, 32f) },
+                addSentry: false, sentryLocalFace: Vector3.forward);
+
+            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_East", "B",
+                40f, 42f, 228f, GroundHeight,
+                addSearchlight: true, range: 60f, spotAngle: 26f, intensity: 95f,
+                traverseSpeed: 0.38f, endDwell: 0.8f, startPhase: 0.55f,
+                scanXZ: new[] { new Vector2(22f, 28f), new Vector2(-2f, 32f) },
+                addSentry: false, sentryLocalFace: Vector3.forward);
+
+            // Continuous utility line north of highway
+            float poleZ = _roadZ + 11.5f;
+            Vector2[] poles = {
+                new Vector2(-68f, poleZ), new Vector2(-42f, poleZ), new Vector2(-14f, poleZ),
+                new Vector2(14f, poleZ), new Vector2(42f, poleZ), new Vector2(68f, poleZ)
+            };
+            StylizedLevelKit.BuildContinuousUtilityLine(root.transform, "PowerPole", poles, GroundHeight,
+                woodMat, steelMat, out Vector3[] leftIns, out Vector3[] rightIns);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_Radio", leftIns[2],
+                new Vector3(2f, GroundHeight(2f, 44f) + 2.55f, 44f), 0.7f, steelMat);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_TowerW", rightIns[1],
+                new Vector3(-38f, GroundHeight(-38f, 42f) + 9.6f, 42f), 0.9f, steelMat);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_TowerE", rightIns[4],
+                new Vector3(40f, GroundHeight(40f, 42f) + 9.6f, 42f), 0.9f, steelMat);
+
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_W", -26f, _roadZ - 7.5f, 12f, GroundHeight, steelMat, amberMat, redMat);
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_E", 26f, _roadZ - 7.5f, -12f, GroundHeight, steelMat, amberMat, redMat);
+
+            // 6. Twilight canyon rocks, dead pines & dry scrub (zero green trees/shrubs!)
+            var rocks = new (float x, float z, Vector3 s, float yaw, float tilt)[]
+            {
+                (-46f, 16f, new Vector3(3.6f, 1.8f, 2.8f), 25f, 6f),
+                (46f, 16f, new Vector3(3.5f, 1.7f, 2.7f), -42f, -5f),
+                (-54f, 48f, new Vector3(4.2f, 2.1f, 3.2f), 68f, 5f),
+                (54f, 48f, new Vector3(4.0f, 2.0f, 3.0f), -75f, -6f),
+                (-20f, -6f, new Vector3(3.2f, 1.6f, 2.5f), 40f, 4f),
+                (20f, -6f, new Vector3(3.2f, 1.6f, 2.5f), -35f, -5f),
+                (0f, 54f, new Vector3(4.0f, 2.0f, 3.2f), 15f, 5f)
+            };
+            for (int i = 0; i < rocks.Length; i++)
+                StylizedLevelKit.PlaceGroundedRock(root.transform, theme, $"TwilightRock_{i}",
+                    StylizedLevelKit.GenericRock, rocks[i].x, rocks[i].z, rocks[i].yaw, rocks[i].tilt, rocks[i].s, GroundHeight, true);
+
+            Vector2[] deadPines = {
+                new Vector2(-40f, 18f), new Vector2(40f, 18f), new Vector2(-48f, 36f),
+                new Vector2(48f, 36f), new Vector2(-18f, 48f), new Vector2(18f, 48f),
+                new Vector2(-24f, -4f), new Vector2(24f, -4f)
+            };
+            for (int i = 0; i < deadPines.Length; i++)
+                StylizedLevelKit.PlaceDeadPine(root.transform, theme, $"DeadPine_{i}",
+                    deadPines[i].x, deadPines[i].y, i * 49f, 0.9f + (i % 3) * 0.14f, GroundHeight);
+
+            Vector2[] clusters = {
+                new Vector2(-28f, 18f), new Vector2(28f, 18f), new Vector2(-36f, 22f),
+                new Vector2(36f, 22f), new Vector2(-12f, 44f), new Vector2(12f, 44f)
+            };
+            for (int i = 0; i < clusters.Length; i++)
+                StylizedLevelKit.PlaceDesertCluster(root.transform, theme, i, clusters[i].x, clusters[i].y, GroundHeight);
+
+            // 7. Warm twilight camp lanterns (vivid contrast against indigo twilight!)
+            GameObject lanterns = new GameObject("Camp_Lanterns");
+            lanterns.transform.SetParent(root.transform, false);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeW", -6.8f, -1.8f, 2.3f, 14f, 4.0f, new Color(1f, 0.68f, 0.30f), (x, z) => padTopY, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeE", 6.8f, -1.8f, 2.3f, 14f, 4.0f, new Color(1f, 0.68f, 0.30f), (x, z) => padTopY, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_Radio", 5.5f, 42.5f, 2.4f, 16f, 5.2f, new Color(1f, 0.72f, 0.36f), GroundHeight, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_TentW", -24.5f, 42f, 2.4f, 16f, 5.0f, new Color(1f, 0.70f, 0.34f), GroundHeight, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_TentE", 26.5f, 42f, 2.4f, 16f, 5.0f, new Color(1f, 0.70f, 0.34f), GroundHeight, steelMat, bulbMat);
+
+            // 8. Twilight horizon ridges, 3D clouds, ambience, lighting & Layer 2 perimeter bounds
+            Vector2 horizonCenter = new Vector2(0f, 28f);
+            StylizedLevelKit.BuildHorizonMountains(root.transform, theme, horizonCenter, 145f, 205f, 275f, 1.02f);
+            StylizedLevelKit.BuildStylizedSkyClouds(root.transform, theme, horizonCenter, 14, 140f, 88f, 1.0f);
+            StylizedLevelKit.BuildAmbience(root.transform, theme, 0.16f);
+            StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
+            StylizedLevelKit.BuildPerimeterBounds(root.transform, -48f, 48f, -10f, 48f, 22f);
+
+            // 9. Headlights on all 3 convoy vehicles
+            ConvoyVehicle[] vehicles = UnityEngine.Object.FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (ConvoyVehicle v in vehicles)
+            {
+                StylizedLevelKit.BuildVehicleHeadlights(v, theme, 68f);
+                EditorUtility.SetDirty(v.gameObject);
+            }
+
+            // 10. Clean EditMode airborne pose for escort helicopter (runtime Awake evaluates spline)
+            AirTarget heli = UnityEngine.Object.FindAnyObjectByType<AirTarget>();
+            if (heli)
+            {
+                heli.transform.SetPositionAndRotation(new Vector3(12f, 22f, 46f), Quaternion.Euler(0f, 115f, 0f));
+                EditorUtility.SetDirty(heli.transform);
+            }
+
+            // 11. Snap Player cleanly onto command ridge pad (keep maxHealth=135f and RPG 1+9=10!)
+            PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
+            if (player)
+            {
+                CharacterController cc = player.GetComponent<CharacterController>();
+                if (cc) cc.enabled = false;
+                player.transform.SetPositionAndRotation(new Vector3(0f, padTopY + 0.04f, 2.20f), Quaternion.identity);
+                if (cc) cc.enabled = true;
+                EditorUtility.SetDirty(player.transform);
+            }
+
+            // 12. Re-bake existing NavMeshSurface_L7 (PhysicsColliders) after terrain & props!
+            NavMeshSurface nms = UnityEngine.Object.FindAnyObjectByType<NavMeshSurface>();
+            if (!nms)
+            {
+                GameObject nmsGo = new GameObject("NavMeshSurface_L7");
+                nmsGo.transform.SetParent(root.transform, false);
+                nms = nmsGo.AddComponent<NavMeshSurface>();
+            }
+            nms.collectObjects = CollectObjects.All;
+            nms.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
+            nms.BuildNavMesh();
+
+            EnemySoldierAI[] soldiers = UnityEngine.Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (EnemySoldierAI s in soldiers)
+            {
+                if (NavMesh.SamplePosition(s.transform.position, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+                {
+                    s.transform.position = hit.position;
+                    EditorUtility.SetDirty(s.transform);
+                }
+                Debug.Log($"[Level07Rebuild] Soldier {s.name} pos={s.transform.position}");
+            }
+
+            Debug.Log($"[Level07Rebuild] Summary: convoy={vehicles.Length}, heli={(heli ? 1 : 0)}, soldiers={soldiers.Length}, navMeshBaked=true");
+            EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static Vector3[] ReadConvoyRoadPoints(out float avgZ)
+        {
+            var pts = new List<Vector3>();
+            GameObject spGo = GameObject.Find("GroundConvoySpline");
+            SplineContainer sc = spGo ? spGo.GetComponent<SplineContainer>() : null;
+            if (sc && sc.Spline != null && sc.Spline.Count >= 2)
+            {
+                float sumZ = 0f;
+                for (int i = 0; i < sc.Spline.Count; i++)
+                {
+                    Vector3 wp = sc.transform.TransformPoint(sc.Spline[i].Position);
+                    pts.Add(new Vector3(wp.x, 0f, wp.z));
+                    sumZ += wp.z;
+                }
+                avgZ = sumZ / pts.Count;
+                Vector3 d0 = (pts[0] - pts[1]).normalized;
+                Vector3 d1 = (pts[pts.Count - 1] - pts[pts.Count - 2]).normalized;
+                pts.Insert(0, pts[0] + d0 * 28f);
+                pts.Add(pts[pts.Count - 1] + d1 * 28f);
+                return pts.ToArray();
+            }
+            avgZ = 30f;
+            return new[] { new Vector3(-84f, 0f, 30f), new Vector3(0f, 0f, 30f), new Vector3(84f, 0f, 30f) };
+        }
+    }
+}
+#endif

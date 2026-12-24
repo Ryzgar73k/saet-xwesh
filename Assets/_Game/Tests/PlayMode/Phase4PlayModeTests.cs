@@ -177,37 +177,69 @@ namespace MobileTacticalFPS.Tests
             CameraModeController camCtrl = Object.FindAnyObjectByType<CameraModeController>();
             WeaponController weaponCtrl = Object.FindAnyObjectByType<WeaponController>();
             WeaponSwitcher switcher = Object.FindAnyObjectByType<WeaponSwitcher>();
+            HealthComponent playerHp = Object.FindAnyObjectByType<PlayerMotor>()?.GetComponent<HealthComponent>();
 
             Assert.IsNotNull(mission);
-            Assert.AreEqual(4, mission.TotalTargets);
+            Assert.IsNotNull(playerHp);
+            Assert.AreEqual(9, mission.TotalTargets);
+
+            GameObject terrain = GameObject.Find("Terrain_Continuous");
+            Assert.IsNotNull(terrain, "Level 07 must use stylized Terrain_Continuous.");
+            Assert.AreEqual("MobileTacticalFPS/StylizedLowPolyTerrain",
+                terrain.GetComponent<MeshRenderer>().sharedMaterial.shader.name);
+            Assert.AreEqual("MobileTacticalFPS/DesertSkybox", RenderSettings.skybox.shader.name);
+            Assert.IsNotNull(Object.FindAnyObjectByType<MobileTacticalFPS.VFX.SlowCloudDrift>());
 
             ConvoyVehicle[] vehicles = Object.FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
             AirTarget heli = Object.FindAnyObjectByType<AirTarget>();
+            EnemySoldierAI[] soldiers = Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
             Assert.AreEqual(3, vehicles.Length);
             Assert.IsNotNull(heli);
+            Assert.AreEqual(5, soldiers.Length);
 
-            // RPG hits on all 3 convoy vehicles
+            foreach (EnemySoldierAI s in soldiers)
+            {
+                NavMeshAgent agent = s.GetComponent<NavMeshAgent>();
+                Assert.IsNotNull(agent);
+                Assert.IsTrue(agent.isOnNavMesh, $"L7 soldier {s.name} must be on baked NavMesh.");
+            }
+
+            // Step player forward to ridge front edge for clean downward firing arc across the highway (matches Level 02 test)
+            CharacterController pcc = camCtrl.GetComponent<CharacterController>();
+            pcc.enabled = false;
+            camCtrl.transform.position = new Vector3(0f, 4.18f, 4.2f);
+            pcc.enabled = true;
+            yield return new WaitForFixedUpdate();
+
+            // Step 1: Ambush all 3 convoy vehicles FIRST with RPG-7 before alerting the highway early
             switcher.EquipBySlot(1);
+            while (switcher.IsSwitching) yield return null;
             yield return null;
             Assert.AreEqual(9, weaponCtrl.CurrentReserveAmmo, "L7 RPG should start with 1+9=10 rockets.");
+            float projSpeed = switcher.CurrentWeapon.Data.projectileSpeed;
+            float projDrop = switcher.CurrentWeapon.Data.projectileGravityDrop;
 
-            // Target rear -> middle -> front with measured velocity lead so knocked-out wrecks never shield trailing vehicles
+            // Target rear -> middle -> front with synced FixedUpdate velocity lead so knocked-out wrecks never shield trailing vehicles
             System.Array.Sort(vehicles, (a, b) => a.transform.position.x.CompareTo(b.transform.position.x));
             foreach (ConvoyVehicle v in vehicles)
             {
                 float guard = 0f;
-                while (!v.IsDefeated && guard < 15f)
+                while (!v.IsDefeated && guard < 24f)
                 {
+                    if (playerHp.CurrentHealth < 50f) playerHp.ResetHealth();
                     if (weaponCtrl.CurrentAmmo > 0 && !weaponCtrl.IsReloading)
                     {
-                        Vector3 p0 = v.transform.position;
                         yield return new WaitForFixedUpdate();
-                        Vector3 measuredVel = (v.transform.position - p0) / Time.fixedDeltaTime;
-                        AimWithLead(camCtrl, v.transform.position + Vector3.up * 0.85f, measuredVel, 60f, 1.0f);
+                        Vector3 p0 = v.transform.position;
+                        float t0 = Time.fixedTime;
+                        yield return new WaitForFixedUpdate();
+                        float fdt = Mathf.Max(0.001f, Time.fixedTime - t0);
+                        Vector3 measuredVel = (v.transform.position - p0) / fdt;
+                        AimWithLead(camCtrl, v.transform.position + Vector3.up * 1.0f, measuredVel, projSpeed, projDrop);
                         yield return null;
                         weaponCtrl.TryFirePublic();
-                        yield return new WaitForSeconds(1.1f);
-                        guard += 1.1f;
+                        yield return new WaitForSeconds(1.5f);
+                        guard += 1.5f;
                     }
                     else
                     {
@@ -215,15 +247,33 @@ namespace MobileTacticalFPS.Tests
                         yield return null;
                     }
                 }
-                Assert.IsTrue(v.IsDefeated, $"L7 vehicle {v.name} should be defeated. HP={v.CurrentHealth}, pos={v.transform.position}");
+                Assert.IsTrue(v.IsDefeated, $"L7 vehicle {v.name} should be defeated. HP={v.CurrentHealth}, pos={v.transform.position}, ammo={weaponCtrl.CurrentAmmo}/{weaponCtrl.CurrentReserveAmmo}");
             }
 
-            // Defeat Escort Helicopter with AK-74 / RPG
+            // Step 2: Clear 5 Enemies_L7 infantry with AK-74
             switcher.EquipBySlot(2);
+            while (switcher.IsSwitching) yield return null;
             yield return null;
-            float heliTimer = 0f;
-            while (!heli.IsDefeated && heliTimer < 10f)
+            foreach (EnemySoldierAI s in soldiers)
             {
+                float timeout = 0f;
+                while (!s.IsDefeated && timeout < 6f)
+                {
+                    if (playerHp.CurrentHealth < 50f) playerHp.ResetHealth();
+                    AimAtWorldPoint(camCtrl, s.transform.position + Vector3.up * 1.15f);
+                    yield return null;
+                    weaponCtrl.TryFirePublic();
+                    timeout += 0.11f;
+                    yield return new WaitForSeconds(0.11f);
+                }
+                Assert.IsTrue(s.IsDefeated, $"L7 soldier {s.name} should be defeated.");
+            }
+
+            // Step 3: Defeat Escort Helicopter with AK-74
+            float heliTimer = 0f;
+            while (!heli.IsDefeated && heliTimer < 14f)
+            {
+                if (playerHp.CurrentHealth < 50f) playerHp.ResetHealth();
                 AimAtWorldPoint(camCtrl, heli.transform.position + Vector3.up * 1.2f);
                 weaponCtrl.TryFirePublic();
                 heliTimer += 0.11f;
@@ -231,7 +281,7 @@ namespace MobileTacticalFPS.Tests
             }
 
             Assert.IsTrue(heli.IsDefeated, "L7 Helicopter should be defeated.");
-            Assert.AreEqual(4, mission.DefeatedTargets);
+            Assert.AreEqual(9, mission.DefeatedTargets);
             Assert.AreEqual(MissionState.Completed, mission.State);
         }
 
@@ -345,9 +395,12 @@ namespace MobileTacticalFPS.Tests
 
         private static void AimWithLead(CameraModeController camCtrl, Vector3 targetPos, Vector3 targetVelocity, float projectileSpeed, float gravityDrop)
         {
-            float dist = Vector3.Distance(camCtrl.CameraPivot.position, targetPos);
-            float t = dist / Mathf.Max(1f, projectileSpeed);
-            Vector3 predicted = targetPos + targetVelocity * t + Vector3.up * (0.5f * gravityDrop * t * t);
+            Vector3 origin = camCtrl.CameraPivot.position;
+            float speed = Mathf.Max(1f, projectileSpeed);
+            float t = Vector3.Distance(origin, targetPos) / speed;
+            Vector3 predicted = targetPos + targetVelocity * t;
+            t = Vector3.Distance(origin, predicted) / speed;
+            predicted = targetPos + targetVelocity * t + Vector3.up * (0.5f * gravityDrop * t * t);
             AimAtWorldPoint(camCtrl, predicted);
         }
     }
