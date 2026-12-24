@@ -409,8 +409,6 @@ namespace MobileTacticalFPS.Editor
             text.alignment = TextAlignmentOptions.Center;
             text.rectTransform.sizeDelta = new Vector2(2f, 2f);
             text.color = new Color(1f, 0.96f, 0.84f, 1f);
-            text.outlineWidth = 0.28f;
-            text.outlineColor = new Color(0f, 0f, 0f, 0.95f);
             text.text = number.ToString();
             state.Configure(site, number, label);
         }

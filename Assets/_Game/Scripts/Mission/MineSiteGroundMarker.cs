@@ -35,6 +35,15 @@ namespace MobileTacticalFPS.Mission
                 Transform child = transform.Find("SiteNumber");
                 if (child) labelObject = child.gameObject;
             }
+            if (labelObject)
+            {
+                TMPro.TextMeshPro tmp = labelObject.GetComponent<TMPro.TextMeshPro>();
+                if (tmp)
+                {
+                    tmp.outlineWidth = 0.28f;
+                    tmp.outlineColor = new Color(0f, 0f, 0f, 0.95f);
+                }
+            }
         }
 
         private void Update()

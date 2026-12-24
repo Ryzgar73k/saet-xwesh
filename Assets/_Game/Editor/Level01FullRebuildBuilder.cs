@@ -90,13 +90,21 @@ namespace MobileTacticalFPS.Editor
             Material path = LevelMaterial("Path", new Color(0.95f, 0.85f, 0.66f),
                 "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.06f, 0.30f);
             Material markings = LevelMaterial("Markings", new Color(0.95f, 0.80f, 0.36f));
+            Material concreteTrim = LevelMaterial("ConcreteTrim", new Color(0.46f, 0.48f, 0.50f),
+                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.14f, 0.28f, new Vector2(3f, 1f));
+            Material darkSteel = LevelMaterial("DarkSteel", new Color(0.20f, 0.22f, 0.25f),
+                null, null, 0.44f, 0.2f);
+            darkSteel.SetFloat("_Metallic", 0.78f);
+            EditorUtility.SetDirty(darkSteel);
             BuildTerrain(root.transform, ground);
             BuildRoad(root.transform, road);
+            BuildRoadWeathering(root.transform);
             BuildTrail(root.transform, path);
             BuildRoadMarkings(root.transform, markings);
-            BuildLandmarks(root.transform, cover, ground);
+            BuildLandmarks(root.transform, cover, concreteTrim, darkSteel);
             BuildPerimeterBounds(root.transform);
             BuildDressing(root.transform);
+            BuildHorizonMountains(root.transform);
             BuildAmbience(root.transform);
             ConfigureLighting(root.transform);
             BuildCampLanterns(root.transform);
@@ -330,6 +338,119 @@ namespace MobileTacticalFPS.Editor
             go.transform.SetParent(parent, false);
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             go.GetComponent<MeshRenderer>().sharedMaterial = material;
+
+            // Blended gravel road shoulder underneath the asphalt ribbon (±6.2m vs ±4.6m)
+            Material shoulderMat = LevelMaterial("RoadShoulder", new Color(0.56f, 0.50f, 0.43f),
+                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png",
+                0.06f, 0.55f, new Vector2(2f, 2f));
+            Vector3[] sv = new Vector3[center.Length * 2];
+            Vector2[] suvs = new Vector2[center.Length * 2];
+            float sDist = 0f;
+            for (int i = 0; i < center.Length; i++)
+            {
+                if (i > 0) sDist += Vector3.Distance(center[i - 1], center[i]);
+                Vector3 direction = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
+                Vector3 side = new Vector3(-direction.z, 0f, direction.x).normalized * 6.2f;
+                sv[i * 2] = OnGround(center[i] - side, 0.025f);
+                sv[i * 2 + 1] = OnGround(center[i] + side, 0.025f);
+                suvs[i * 2] = new Vector2(0f, sDist * 0.14f);
+                suvs[i * 2 + 1] = new Vector2(1f, sDist * 0.14f);
+            }
+            Mesh shoulderMesh = new Mesh { name = "L01_RoadShoulder" };
+            shoulderMesh.vertices = sv; shoulderMesh.uv = suvs; shoulderMesh.triangles = t; shoulderMesh.RecalculateNormals();
+            shoulderMesh = SaveMesh(shoulderMesh, "L01_RoadShoulder");
+            GameObject shoulderGo = new GameObject("Road_GravelShoulder", typeof(MeshFilter), typeof(MeshRenderer));
+            shoulderGo.transform.SetParent(parent, false);
+            shoulderGo.GetComponent<MeshFilter>().sharedMesh = shoulderMesh;
+            shoulderGo.GetComponent<MeshRenderer>().sharedMaterial = shoulderMat;
+            GameObjectUtility.SetStaticEditorFlags(shoulderGo, StaticEditorFlags.BatchingStatic);
+        }
+
+        private static void BuildRoadWeathering(Transform parent)
+        {
+            GameObject tempQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Mesh quadMesh = tempQuad.GetComponent<MeshFilter>().sharedMesh;
+            UnityEngine.Object.DestroyImmediate(tempQuad);
+
+            Material crackMat = TransparentDecalMaterial("RoadCrackDecal", "Assets/_Game/Textures/Decal_Crack.png", new Color(0.18f, 0.16f, 0.15f, 0.36f));
+            Material trackMat = TransparentDecalMaterial("RoadTireTrackDecal", "Assets/_Game/Textures/Decal_TireTrack.png", new Color(0.14f, 0.13f, 0.12f, 0.32f));
+
+            GameObject group = new GameObject("Road_Weathering");
+            group.transform.SetParent(parent, false);
+
+            if (trackMat)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    float x = -18f + i * 16f;
+                    AddFlatDecal(group.transform, $"Road_TireTrack_{i}", quadMesh, trackMat,
+                        x, 18f, 0.056f, 14f, 4.8f, 90f);
+                }
+            }
+            if (crackMat)
+            {
+                float[] crackXs = { -22f, -6f, 10f, 29f, 48f, 66f };
+                float[] crackZs = { 16.4f, 19.6f, 17.5f, 19.2f, 16.8f, 18.8f };
+                for (int i = 0; i < crackXs.Length; i++)
+                {
+                    AddFlatDecal(group.transform, $"Road_Crack_{i}", quadMesh, crackMat,
+                        crackXs[i], crackZs[i], 0.058f, 4.2f, 4.2f, i * 47f);
+                }
+            }
+        }
+
+        private static Material TransparentDecalMaterial(string name, string texturePath, Color tint)
+        {
+            Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
+            if (!tex) return null;
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            string path = MaterialFolder + "/L01_" + name + ".mat";
+            Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!mat)
+            {
+                mat = new Material(shader) { name = "L01_" + name };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            else if (mat.shader != shader)
+            {
+                mat.shader = shader;
+            }
+            if (mat.HasProperty("_Surface"))
+            {
+                mat.SetFloat("_Surface", 1f);
+                mat.SetFloat("_Blend", 0f);
+                mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.SetFloat("_ZWrite", 0f);
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.SetOverrideTag("RenderType", "Transparent");
+                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 10;
+            }
+            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void AddFlatDecal(Transform parent, string name, Mesh quadMesh, Material mat,
+            float x, float z, float lift, float width, float length, float yaw)
+        {
+            GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(
+                new Vector3(x, GroundHeight(x, z) + lift, z),
+                Quaternion.Euler(90f, yaw, 0f));
+            go.transform.localScale = new Vector3(width, length, 1f);
+            go.GetComponent<MeshFilter>().sharedMesh = quadMesh;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = true;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
         }
 
         private static void BuildTrail(Transform parent, Material material)
@@ -628,6 +749,92 @@ namespace MobileTacticalFPS.Editor
             DressCoverProps(parent, military);
         }
 
+        private static void BuildHorizonMountains(Transform parent)
+        {
+            // Two continuous, low, organic desert-ridge rings fading into the pre-dawn fog.
+            // Replaces pointy cartoon pyramid prefabs with realistic wide canyon mesas.
+            Material innerMat = LevelMaterial("DistantMountain_Inner", new Color(0.28f, 0.27f, 0.31f),
+                "Assets/_Game/Textures/DesertSand_Albedo.png", null, 0.04f, 0.2f, new Vector2(8f, 2f));
+            Material outerMat = LevelMaterial("DistantMountain_Outer", new Color(0.23f, 0.24f, 0.30f),
+                "Assets/_Game/Textures/DesertSand_Albedo.png", null, 0.03f, 0.15f, new Vector2(10f, 2f));
+
+            GameObject group = new GameObject("Horizon_Mountains");
+            group.transform.SetParent(parent, false);
+
+            Vector2 center = new Vector2(-15f, 10f);
+            BuildRidgeRing(group.transform, "Horizon_RidgeInner", center, 215f, 18f, 10f, 22f, 1.3f, innerMat, 96);
+            BuildRidgeRing(group.transform, "Horizon_RidgeOuter", center, 275f, 26f, 22f, 36f, 2.9f, outerMat, 96);
+        }
+
+        private static void BuildRidgeRing(Transform parent, string name, Vector2 center,
+            float baseRadius, float radiusVar, float minHeight, float maxHeight, float phase,
+            Material mat, int segments)
+        {
+            // Cylindrical skirt + rolling ridge crest + broad back slope so the ring is opaque from any angle
+            int ringVerts = segments + 1;
+            Vector3[] verts = new Vector3[ringVerts * 2];
+            Vector2[] uvs = new Vector2[verts.Length];
+            int[] tris = new int[segments * 6];
+
+            for (int i = 0; i <= segments; i++)
+            {
+                float u = i / (float)segments;
+                float a = u * Mathf.PI * 2f;
+                float radialWobble = Mathf.Sin(a * 3f + phase) * 0.45f
+                                   + Mathf.Sin(a * 7f - phase * 1.4f) * 0.30f
+                                   + Mathf.Cos(a * 11f + phase * 0.7f) * 0.25f;
+                float rBase = baseRadius + radialWobble * radiusVar;
+
+                // Broad, natural desert plateau/mesa silhouette (clamped harmonics avoid sharp spikes)
+                float hNoise = 0.5f
+                             + 0.24f * Mathf.Sin(a * 4f + phase * 0.9f)
+                             + 0.16f * Mathf.Sin(a * 9f + phase * 1.7f)
+                             + 0.11f * Mathf.Cos(a * 15f - phase * 0.6f)
+                             + 0.06f * Mathf.Sin(a * 23f + phase * 2.3f);
+                // Flatten peak tops slightly for authentic arid ridge character
+                float plateau = Mathf.Pow(Mathf.Clamp01(hNoise), 0.85f);
+                float h = Mathf.Lerp(minHeight, maxHeight, plateau);
+
+                float cos = Mathf.Cos(a);
+                float sin = Mathf.Sin(a);
+                float bx = center.x + cos * (rBase - 18f);
+                float bz = center.y + sin * (rBase - 18f);
+                float tx = center.x + cos * rBase;
+                float tz = center.y + sin * rBase;
+
+                verts[i * 2] = new Vector3(bx, -10f, bz);
+                verts[i * 2 + 1] = new Vector3(tx, h, tz);
+                uvs[i * 2] = new Vector2(u * 12f, 0f);
+                uvs[i * 2 + 1] = new Vector2(u * 12f, 1f);
+
+                if (i < segments)
+                {
+                    int k = i * 6;
+                    int v0 = i * 2;
+                    // Face inward toward the playable valley
+                    tris[k] = v0; tris[k + 1] = v0 + 1; tris[k + 2] = v0 + 2;
+                    tris[k + 3] = v0 + 1; tris[k + 4] = v0 + 3; tris[k + 5] = v0 + 2;
+                }
+            }
+
+            Mesh mesh = new Mesh { name = "L01_" + name };
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            mesh = SaveMesh(mesh, "L01_" + name);
+
+            GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+        }
+
         private static void DressCoverProps(Transform parent, string military)
         {
             string b06 = military + "Decorations/Barrier_006.prefab";
@@ -744,8 +951,20 @@ namespace MobileTacticalFPS.Editor
             GameObject obj = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
             obj.name = name;
             obj.transform.localScale = Vector3.Scale(obj.transform.localScale, nonUniformScale);
-            obj.transform.SetPositionAndRotation(OnGround(new Vector3(x, 0f, z), -0.38f),
+            obj.transform.SetPositionAndRotation(OnGround(new Vector3(x, 0f, z), -0.55f),
                 Quaternion.Euler(tiltDeg, yaw, tiltDeg * 0.6f));
+            // Seat deeply on steep slopes by checking lowest terrain height across the rock footprint
+            Renderer r = obj.GetComponentInChildren<Renderer>();
+            if (r)
+            {
+                Bounds b = r.bounds;
+                float minGround = Mathf.Min(
+                    Mathf.Min(GroundHeight(b.min.x, b.min.z), GroundHeight(b.max.x, b.min.z)),
+                    Mathf.Min(GroundHeight(b.min.x, b.max.z), GroundHeight(b.max.x, b.max.z)));
+                float desiredBottom = minGround - 0.65f;
+                if (b.min.y > desiredBottom)
+                    obj.transform.position -= Vector3.up * (b.min.y - desiredBottom);
+            }
             foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
                 UnityEngine.Object.DestroyImmediate(collider);
             if (solid) FitBoxCollider(obj);
@@ -1199,34 +1418,231 @@ namespace MobileTacticalFPS.Editor
             GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
         }
 
-        private static void BuildLandmarks(Transform parent, Material cover, Material ground)
+        private static void BuildLandmarks(Transform parent, Material cover, Material trim, Material steel)
         {
             // Terrain heightfield + Polytope rock walls now form Dry Creek canyon, the north
             // bend ridge and east concealment mounds — zero giant earth cubes remain.
 
             // The lookout faces north/east. Its parapet and rear wall never intersect that sightline.
             Block(parent, "Observation_RearCover", new Vector3(-48f, 0f, -1f), new Vector3(8f, 2.4f, 1.5f), cover);
+            DressConcreteWall(parent, "Observation_RearCover", new Vector3(-48f, 0f, -1f), new Vector3(8f, 2.4f, 1.5f), 0f, trim, steel, false, false);
+
             Block(parent, "Observation_Parapet", new Vector3(-49f, 0f, 10f), new Vector3(8f, 1.15f, 1f), cover);
+            DressConcreteWall(parent, "Observation_Parapet", new Vector3(-49f, 0f, 10f), new Vector3(8f, 1.15f, 1f), 0f, trim, steel, true, false);
+
             // Split ambush shelter: tall west wall blocks convoy sight completely (-14..12.5),
             // east detonation parapet (12.5..34) is 1.68m top so standing at Cover sees all 3 Hummers
             // approaching while crouching conceals the player completely.
             Block(parent, "Ambush_SouthShelter", new Vector3(-0.75f, 0f, 7f),
                 new Vector3(26.5f, 2.8f, 1.5f), cover);
+            DressConcreteWall(parent, "Ambush_SouthShelter", new Vector3(-0.75f, 0f, 7f),
+                new Vector3(26.5f, 2.8f, 1.5f), 0f, trim, steel, false, false);
+
             Block(parent, "Ambush_DetonationParapet", new Vector3(23.25f, 0f, 7f),
                 new Vector3(21.5f, 1.83f, 1.5f), cover);
+            DressConcreteWall(parent, "Ambush_DetonationParapet", new Vector3(23.25f, 0f, 7f),
+                new Vector3(21.5f, 1.83f, 1.5f), 0f, trim, steel, true, true);
+
             Block(parent, "DetonationPost", new Vector3(27f, 0f, -5f), new Vector3(2.4f, 2.4f, 2.4f), cover);
+            DressConcreteWall(parent, "DetonationPost", new Vector3(27f, 0f, -5f), new Vector3(2.4f, 2.4f, 2.4f), 0f, trim, steel, false, false);
+
             Block(parent, "EastExit_Bunker", new Vector3(62f, 0f, -2f), new Vector3(8f, 3.4f, 5f), cover, -20f);
+            DressBunkerArchitecture(parent, new Vector3(62f, 0f, -2f), new Vector3(8f, 3.4f, 5f), -20f, trim, steel);
+
             Block(parent, "EastExit_CoverA", new Vector3(57f, 0f, -10f), new Vector3(5f, 1.38f, 1.2f), cover, -25f);
+            DressConcreteWall(parent, "EastExit_CoverA", new Vector3(57f, 0f, -10f), new Vector3(5f, 1.38f, 1.2f), -25f, trim, steel, true, false);
+
             Block(parent, "EastExit_CoverB", new Vector3(69f, 0f, -14f), new Vector3(5f, 1.38f, 1.2f), cover, 22f);
+            DressConcreteWall(parent, "EastExit_CoverB", new Vector3(69f, 0f, -14f), new Vector3(5f, 1.38f, 1.2f), 22f, trim, steel, true, false);
+
             // Two additional tactical micro-covers along the eastern extraction corridor
             Block(parent, "Extraction_MicroCoverA", new Vector3(77f, 0f, -25f), new Vector3(4.2f, 1.28f, 1.0f), cover, 14f);
+            DressConcreteWall(parent, "Extraction_MicroCoverA", new Vector3(77f, 0f, -25f), new Vector3(4.2f, 1.28f, 1.0f), 14f, trim, steel, true, false);
+
             Block(parent, "Extraction_ApproachCover", new Vector3(85f, 0f, -26f),
                 new Vector3(4.5f, 1.38f, 1.1f), cover, -20f);
+            DressConcreteWall(parent, "Extraction_ApproachCover", new Vector3(85f, 0f, -26f),
+                new Vector3(4.5f, 1.38f, 1.1f), -20f, trim, steel, true, false);
+
             Block(parent, "Extraction_MicroCoverB", new Vector3(96f, 0f, -38f), new Vector3(4.2f, 1.28f, 1.0f), cover, -16f);
+            DressConcreteWall(parent, "Extraction_MicroCoverB", new Vector3(96f, 0f, -38f), new Vector3(4.2f, 1.28f, 1.0f), -16f, trim, steel, true, false);
+
             Block(parent, "Extraction_RelayCover", new Vector3(104f, 0f, -40f),
                 new Vector3(4.5f, 1.38f, 1.1f), cover, 20f);
+            DressConcreteWall(parent, "Extraction_RelayCover", new Vector3(104f, 0f, -40f),
+                new Vector3(4.5f, 1.38f, 1.1f), 20f, trim, steel, true, false);
+
             Block(parent, "Extraction_GateLeft", new Vector3(124f, 0f, -50f), new Vector3(1.2f, 2.8f, 1.2f), cover);
             Block(parent, "Extraction_GateRight", new Vector3(124f, 0f, -42f), new Vector3(1.2f, 2.8f, 1.2f), cover);
+            DressExtractionGantry(parent, trim, steel);
+        }
+
+        private static GameObject DecorativeBox(Transform parent, string name, Vector3 pos, Quaternion rot, Vector3 scale, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            UnityEngine.Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.SetPositionAndRotation(pos, rot);
+            go.transform.localScale = scale;
+            if (mat) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            return go;
+        }
+
+        private static void DressConcreteWall(Transform parent, string baseName, Vector3 centerXZ, Vector3 scale,
+            float yaw, Material trimMat, Material steelMat, bool capFlushWithTop, bool buttressesSouthOnly)
+        {
+            float cx = centerXZ.x, cz = centerXZ.z;
+            float centerH = GroundHeight(cx, cz);
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            float topY = centerH + scale.y - (baseName.Contains("Parapet") ? 0.15f : 0f);
+
+            // Coping cap: flush with top for parapets so sightlines/heights NEVER change!
+            float capH = 0.14f;
+            float capCenterY = capFlushWithTop ? (topY - capH * 0.5f + 0.002f) : (topY + capH * 0.5f - 0.02f);
+            // Keep Ambush_DetonationParapet cap south-safe (do not overhang north onto z > 7.75 if buttressesSouthOnly)
+            float capDepth = buttressesSouthOnly ? scale.z + 0.06f : scale.z + 0.16f;
+            float capOffsetZ = buttressesSouthOnly ? -0.03f : 0f;
+            Vector3 capPos = new Vector3(cx, capCenterY, cz) + rot * new Vector3(0f, 0f, capOffsetZ);
+            DecorativeBox(parent, baseName + "_CopingCap", capPos, rot,
+                new Vector3(scale.x + 0.14f, capH, capDepth), trimMat);
+
+            // Foundation plinth skirt grounding wall cleanly in sand
+            float skirtH = 0.34f;
+            Vector3 skirtPos = new Vector3(cx, centerH + skirtH * 0.5f - 0.14f, cz);
+            DecorativeBox(parent, baseName + "_BaseSkirt", skirtPos, rot,
+                new Vector3(scale.x + 0.18f, skirtH, buttressesSouthOnly ? scale.z + 0.10f : scale.z + 0.18f), trimMat);
+
+            // Vertical pilasters/buttresses spaced every ~5m
+            int pilasterCount = Mathf.Max(2, Mathf.FloorToInt(scale.x / 5f) + 1);
+            float maxButtressTop = buttressesSouthOnly ? Mathf.Min(topY - 0.08f, centerH + 1.60f) : (topY - 0.08f);
+            float pilasterH = Mathf.Max(0.45f, maxButtressTop - (centerH - 0.25f));
+            float pilasterCenterY = (centerH - 0.25f) + pilasterH * 0.5f;
+            float span = Mathf.Max(0f, scale.x - 0.8f);
+            for (int i = 0; i < pilasterCount; i++)
+            {
+                float lx = pilasterCount == 1 ? 0f : Mathf.Lerp(-span * 0.5f, span * 0.5f, i / (float)(pilasterCount - 1));
+                int sideStart = -1;
+                int sideEnd = buttressesSouthOnly ? -1 : 1; // south local -Z only on detonation parapet
+                for (int side = sideStart; side <= sideEnd; side += 2)
+                {
+                    float lz = side * (scale.z * 0.5f + 0.13f);
+                    Vector3 worldPos = new Vector3(cx, pilasterCenterY, cz) + rot * new Vector3(lx, 0f, lz);
+                    DecorativeBox(parent, $"{baseName}_Pilaster_{i}_{(side < 0 ? "S" : "N")}", worldPos, rot,
+                        new Vector3(0.36f, pilasterH, 0.26f), trimMat);
+                }
+            }
+
+            // Subtle dark-steel corner edge strips on larger walls for crisp architectural silhouette
+            if (scale.x >= 4.0f && steelMat)
+            {
+                float stripH = Mathf.Max(0.4f, pilasterH - 0.1f);
+                for (int sx = -1; sx <= 1; sx += 2)
+                {
+                    Vector3 edgePos = new Vector3(cx, pilasterCenterY, cz) + rot * new Vector3(sx * (scale.x * 0.5f + 0.01f), 0f, -scale.z * 0.5f - 0.01f);
+                    DecorativeBox(parent, $"{baseName}_SteelTrim_{(sx < 0 ? "W" : "E")}", edgePos, rot,
+                        new Vector3(0.08f, stripH, 0.08f), steelMat);
+                }
+            }
+        }
+
+        private static void DressBunkerArchitecture(Transform parent, Vector3 centerXZ, Vector3 scale,
+            float yaw, Material trimMat, Material steelMat)
+        {
+            float cx = centerXZ.x, cz = centerXZ.z;
+            float baseH = GroundHeight(cx, cz);
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            Transform group = new GameObject("EastExit_Bunker_Details").transform;
+            group.SetParent(parent, false);
+
+            // 4 corner buttress pillars
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    Vector3 p = new Vector3(cx, baseH + scale.y * 0.5f, cz)
+                        + rot * new Vector3(sx * (scale.x * 0.5f - 0.05f), 0f, sz * (scale.z * 0.5f - 0.05f));
+                    DecorativeBox(group, $"Bunker_Corner_{sx}_{sz}", p, rot, new Vector3(0.65f, scale.y + 0.4f, 0.65f), trimMat);
+                }
+
+            // Dark-steel firing-slit embrasure frames on west & south faces
+            Vector3 westSlit = new Vector3(cx, baseH + 2.25f, cz) + rot * new Vector3(-(scale.x * 0.5f + 0.04f), 0f, 0f);
+            DecorativeBox(group, "Bunker_Embrasure_West", westSlit, rot, new Vector3(0.12f, 0.48f, 2.8f), steelMat);
+            Vector3 southSlit = new Vector3(cx, baseH + 2.25f, cz) + rot * new Vector3(0f, 0f, -(scale.z * 0.5f + 0.04f));
+            DecorativeBox(group, "Bunker_Embrasure_South", southSlit, rot, new Vector3(3.4f, 0.48f, 0.12f), steelMat);
+
+            // Roof comms antenna mast
+            GameObject mast = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            mast.name = "Bunker_CommsAntenna";
+            mast.transform.SetParent(group, false);
+            UnityEngine.Object.DestroyImmediate(mast.GetComponent<Collider>());
+            Vector3 mastPos = new Vector3(cx, baseH + scale.y + 1.85f, cz) + rot * new Vector3(2.8f, 0f, 1.4f);
+            mast.transform.SetPositionAndRotation(mastPos, rot);
+            mast.transform.localScale = new Vector3(0.08f, 1.6f, 0.08f);
+            mast.GetComponent<MeshRenderer>().sharedMaterial = steelMat;
+            GameObjectUtility.SetStaticEditorFlags(mast, StaticEditorFlags.BatchingStatic);
+
+            // Sandbag trim along roof edge
+            string b07 = "Assets/ThirdParty/Military_Free/Prefabs/Decorations/Barrier_007.prefab";
+            GameObject sandbagPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(b07);
+            if (sandbagPrefab)
+            {
+                GameObject sb = (GameObject)PrefabUtility.InstantiatePrefab(sandbagPrefab, group);
+                sb.name = "Bunker_RoofSandbag";
+                foreach (Collider c in sb.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.DestroyImmediate(c);
+                sb.transform.SetPositionAndRotation(
+                    new Vector3(cx, baseH + scale.y + 0.25f, cz) + rot * new Vector3(-1.4f, 0f, -1.8f), rot);
+                GameObjectUtility.SetStaticEditorFlags(sb, StaticEditorFlags.BatchingStatic);
+            }
+
+            // Subtle warm interior slit glow light (shadowless)
+            GameObject glow = new GameObject("Bunker_SlitGlowLight", typeof(Light));
+            glow.transform.SetParent(group, false);
+            glow.transform.position = new Vector3(cx, baseH + 2.25f, cz) + rot * new Vector3(-1.2f, 0f, -(scale.z * 0.5f + 0.65f));
+            Light l = glow.GetComponent<Light>();
+            l.type = LightType.Point;
+            l.range = 7f;
+            l.intensity = 2.2f;
+            l.color = new Color(1f, 0.56f, 0.24f);
+            l.shadows = LightShadows.None;
+            l.renderMode = LightRenderMode.Auto;
+        }
+
+        private static void DressExtractionGantry(Transform parent, Material trimMat, Material steelMat)
+        {
+            float baseH = GroundHeight(124f, -46f);
+            Transform group = new GameObject("Extraction_GateGantry").transform;
+            group.SetParent(parent, false);
+
+            // Overhead steel checkpoint beam spanning z = -50..-42
+            DecorativeBox(group, "Gate_OverheadBeam", new Vector3(124f, baseH + 3.25f, -46f),
+                Quaternion.identity, new Vector3(0.75f, 0.45f, 9.2f), steelMat);
+            // Concrete caps on both gate pillars
+            DecorativeBox(group, "Gate_CapL", new Vector3(124f, baseH + 2.86f, -50f),
+                Quaternion.identity, new Vector3(1.45f, 0.22f, 1.45f), trimMat);
+            DecorativeBox(group, "Gate_CapR", new Vector3(124f, baseH + 2.86f, -42f),
+                Quaternion.identity, new Vector3(1.45f, 0.22f, 1.45f), trimMat);
+            // Angled steel corner gussets
+            DecorativeBox(group, "Gate_GussetL", new Vector3(124f, baseH + 2.75f, -48.9f),
+                Quaternion.Euler(45f, 0f, 0f), new Vector3(0.32f, 0.22f, 1.4f), steelMat);
+            DecorativeBox(group, "Gate_GussetR", new Vector3(124f, baseH + 2.75f, -43.1f),
+                Quaternion.Euler(-45f, 0f, 0f), new Vector3(0.32f, 0.22f, 1.4f), steelMat);
+
+            // Two warm amber warning beacons atop the gantry
+            Material beaconMat = UnlitColorMaterial("GateBeacon", new Color(2.4f, 1.5f, 0.35f, 1f));
+            foreach (float bz in new[] { -49.2f, -42.8f })
+            {
+                GameObject bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                UnityEngine.Object.DestroyImmediate(bulb.GetComponent<Collider>());
+                bulb.name = bz < -46f ? "Gate_BeaconL" : "Gate_BeaconR";
+                bulb.transform.SetParent(group, false);
+                bulb.transform.position = new Vector3(124f, baseH + 3.62f, bz);
+                bulb.transform.localScale = Vector3.one * 0.28f;
+                MeshRenderer mr = bulb.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = beaconMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+            }
         }
 
         private static void UpgradeSoldierPrefab()
