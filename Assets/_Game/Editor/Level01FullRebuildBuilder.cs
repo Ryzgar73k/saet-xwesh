@@ -1011,6 +1011,7 @@ namespace MobileTacticalFPS.Editor
             source.volume = 0.18f;
             var binder = go.AddComponent<MobileTacticalFPS.Audio.AudioVolumeBinder>();
             binder.Configure(0.18f, false);
+            go.AddComponent<MobileTacticalFPS.Audio.DryWindGustModulator>();
 
             GameObject dust = new GameObject("PreDawn_DustMotes");
             dust.transform.SetParent(parent, false);
@@ -1247,6 +1248,20 @@ namespace MobileTacticalFPS.Editor
             lensRenderer.sharedMaterial = SearchlightLensMaterial();
             lensRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lensRenderer.receiveShadows = false;
+
+            // Blinking red aviation warning beacon perched atop watchtower housing
+            GameObject beacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            UnityEngine.Object.DestroyImmediate(beacon.GetComponent<Collider>());
+            beacon.name = "Tower_AviationBeacon_" + key;
+            beacon.transform.SetParent(spot.transform, false);
+            beacon.transform.localPosition = new Vector3(0f, 0.42f, -0.05f);
+            beacon.transform.localScale = Vector3.one * 0.22f;
+            MeshRenderer beaconRenderer = beacon.GetComponent<MeshRenderer>();
+            beaconRenderer.sharedMaterial = UnlitColorMaterial("TowerBeacon", new Color(2.4f, 0.18f, 0.12f, 1f));
+            beaconRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            beaconRenderer.receiveShadows = false;
+            var beaconPulse = beacon.AddComponent<MobileTacticalFPS.VFX.BlinkingBeaconVisual>();
+            beaconPulse.Configure(key == "B" ? 1.85f : 0f);
 
             TowerSearchlight sweep = pivot.AddComponent<TowerSearchlight>();
             sweep.Configure(spot, targets, traverseSpeed, endDwell, startPhase, beamRenderer);

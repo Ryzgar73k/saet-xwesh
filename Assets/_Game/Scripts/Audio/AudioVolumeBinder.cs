@@ -12,6 +12,9 @@ namespace MobileTacticalFPS.Audio
 
         private AudioSource _source;
 
+        public float BaseVolume => baseVolume;
+        public bool UseMusicVolume => useMusicVolume;
+
         public void Configure(float volume, bool music = false)
         {
             baseVolume = Mathf.Clamp01(volume);

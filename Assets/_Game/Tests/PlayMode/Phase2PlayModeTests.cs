@@ -1931,6 +1931,33 @@ namespace MobileTacticalFPS.Tests
             Assert.IsFalse(lead.IsDustPlumeEmitting, "Destroyed convoy Hummer must stop tire dust plume.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_Atmosphere_WindModulatorAndTowerBeaconsWorkCleanly()
+        {
+            yield return LoadLevel01();
+            yield return null;
+
+            GameObject windGo = GameObject.Find("DryWind_Ambience");
+            Assert.IsNotNull(windGo, "DryWind_Ambience must exist.");
+            var windMod = windGo.GetComponent<MobileTacticalFPS.Audio.DryWindGustModulator>();
+            Assert.IsNotNull(windMod, "DryWindGustModulator must be attached to DryWind_Ambience.");
+            Assert.GreaterOrEqual(windMod.CurrentGust01, 0f);
+            Assert.LessOrEqual(windMod.CurrentGust01, 1f);
+
+            var beacons = Object.FindObjectsByType<MobileTacticalFPS.VFX.BlinkingBeaconVisual>(FindObjectsInactive.Exclude);
+            Assert.GreaterOrEqual(beacons.Length, 2, "Both watchtowers must have blinking aviation beacons.");
+
+            var missionHud = Object.FindAnyObjectByType<MobileTacticalFPS.UI.MissionHudController>();
+            Assert.IsNotNull(missionHud);
+            missionHud.SetObjectivePhase("TEST PHASE A", 0.2f);
+            yield return null;
+            missionHud.SetObjectivePhase("TEST PHASE B", 0.5f);
+            yield return new WaitForSecondsRealtime(0.35f);
+            TMPro.TMP_Text objText = GameObject.Find("ObjectiveProgress")?.GetComponent<TMPro.TMP_Text>();
+            if (objText)
+                Assert.AreEqual(1f, objText.rectTransform.localScale.x, 0.01f, "Objective pulse must recover cleanly to scale 1.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

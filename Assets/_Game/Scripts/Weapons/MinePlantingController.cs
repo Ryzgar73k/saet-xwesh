@@ -390,6 +390,8 @@ namespace MobileTacticalFPS.Weapons
             _plantedMines.Add(instance);
             AttachArmedBeacon(instance);
             RemainingMines = Mathf.Max(0, RemainingMines - 1);
+            cameraController?.TriggerLandingDip(0.28f);
+            MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnImpact(point, normal, MobileTacticalFPS.VFX.ImpactSurface.Concrete);
 
             if (AudioManager.Instance && AudioManager.Instance.MinePlantClip)
                 AudioManager.Instance.PlayAt(AudioManager.Instance.MinePlantClip, point, 0.8f, 0.04f, 0.5f);

@@ -52,6 +52,10 @@ namespace MobileTacticalFPS.UI
         private bool _wasMounted;
         private MissionSequenceController _sequence;
         private EmplacementWeapon[] _emplacements;
+        private string _lastObjectiveLabel;
+        private Coroutine _objectivePulseRoutine;
+        private Color _objectiveBaseColor = Color.white;
+        private bool _objectiveBaseColorCaptured;
 
         private const float ResultButtonWidth = 252f;
         private const float ResultButtonHeight = 72f;
@@ -113,6 +117,17 @@ namespace MobileTacticalFPS.UI
                 mineController.MineStateChanged -= RefreshResourceText;
             if (weaponController)
                 weaponController.WeaponStateChanged -= HandleWeaponChanged;
+            if (_objectivePulseRoutine != null)
+            {
+                StopCoroutine(_objectivePulseRoutine);
+                _objectivePulseRoutine = null;
+            }
+            if (objectiveProgressText)
+            {
+                objectiveProgressText.rectTransform.localScale = Vector3.one;
+                if (_objectiveBaseColorCaptured)
+                    objectiveProgressText.color = _objectiveBaseColor;
+            }
         }
 
         private void Start()
@@ -188,7 +203,24 @@ namespace MobileTacticalFPS.UI
         public void SetObjectivePhase(string label, float progress01)
         {
             if (objectiveProgressText)
+            {
+                if (!_objectiveBaseColorCaptured)
+                {
+                    _objectiveBaseColor = objectiveProgressText.color;
+                    _objectiveBaseColorCaptured = true;
+                }
+                bool changed = !string.IsNullOrEmpty(label)
+                    && !string.IsNullOrEmpty(_lastObjectiveLabel)
+                    && !string.Equals(_lastObjectiveLabel, label, System.StringComparison.Ordinal);
                 objectiveProgressText.text = label ?? string.Empty;
+                if (changed && isActiveAndEnabled)
+                {
+                    if (_objectivePulseRoutine != null)
+                        StopCoroutine(_objectivePulseRoutine);
+                    _objectivePulseRoutine = StartCoroutine(ObjectivePulseRoutine());
+                }
+                _lastObjectiveLabel = label;
+            }
 
             if (objectiveProgressFill)
             {
@@ -203,6 +235,28 @@ namespace MobileTacticalFPS.UI
                     new Color(0.24f, 0.90f, 0.52f, 1f),
                     clamped);
             }
+        }
+
+        private System.Collections.IEnumerator ObjectivePulseRoutine()
+        {
+            const float duration = 0.28f;
+            Color flashColor = new Color(1f, 0.88f, 0.38f, 1f);
+            float elapsed = 0f;
+            while (elapsed < duration && objectiveProgressText)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+                float ease = 1f - (1f - t) * (1f - t);
+                objectiveProgressText.rectTransform.localScale = Vector3.one * Mathf.Lerp(1.12f, 1f, ease);
+                objectiveProgressText.color = Color.Lerp(flashColor, _objectiveBaseColor, ease);
+                yield return null;
+            }
+            if (objectiveProgressText)
+            {
+                objectiveProgressText.rectTransform.localScale = Vector3.one;
+                objectiveProgressText.color = _objectiveBaseColor;
+            }
+            _objectivePulseRoutine = null;
         }
 
         // ── Emplacement status ────────────────────────────────────────────────
