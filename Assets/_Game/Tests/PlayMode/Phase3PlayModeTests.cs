@@ -203,7 +203,14 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(weaponCtrl);
             Assert.IsNotNull(combined);
             Assert.AreEqual(MissionState.InProgress, mission.State);
-            Assert.AreEqual(2, mission.TotalTargets);
+            Assert.AreEqual(5, mission.TotalTargets);
+
+            GameObject terrain = GameObject.Find("Terrain_Continuous");
+            Assert.IsNotNull(terrain, "Level 05 must use stylized Terrain_Continuous.");
+            Assert.AreEqual("MobileTacticalFPS/StylizedLowPolyTerrain",
+                terrain.GetComponent<MeshRenderer>().sharedMaterial.shader.name);
+            Assert.AreEqual("MobileTacticalFPS/DesertSkybox", RenderSettings.skybox.shader.name);
+            Assert.IsNotNull(Object.FindAnyObjectByType<MobileTacticalFPS.VFX.SlowCloudDrift>());
 
             // Auto-mount verification
             Assert.IsTrue(turret.IsMounted, "Bixi turret should auto-mount at start of Level 5.");
@@ -237,12 +244,12 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(turret.MinPitch, turret.CurrentPitch, 0.01f);
 
             AirTarget[] jets = Object.FindObjectsByType<AirTarget>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
-            Assert.AreEqual(2, jets.Length);
+            Assert.AreEqual(5, jets.Length);
 
             foreach (AirTarget jet in jets)
             {
                 float timer = 0f;
-                while (!jet.IsDefeated && timer < 20f)
+                while (!jet.IsDefeated && timer < 25f)
                 {
                     if (AimTurretAtWorldPoint(turret, jet.transform.position))
                     {
@@ -256,7 +263,7 @@ namespace MobileTacticalFPS.Tests
             }
 
             Assert.Greater(turret.ShotsFired, 0);
-            Assert.AreEqual(2, mission.DefeatedTargets);
+            Assert.AreEqual(5, mission.DefeatedTargets);
             Assert.AreEqual(MissionState.Completed, mission.State);
         }
 
