@@ -88,6 +88,7 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(switcher);
             Assert.IsNotNull(playerHp);
             Assert.AreEqual(7, mission.TotalTargets);
+            yield return WaitForObserveEnd();
 
             GameObject terrain = GameObject.Find("Terrain_Continuous");
             Assert.IsNotNull(terrain, "Level 06 must use stylized Terrain_Continuous.");
@@ -182,6 +183,7 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(mission);
             Assert.IsNotNull(playerHp);
             Assert.AreEqual(9, mission.TotalTargets);
+            yield return WaitForObserveEnd();
 
             GameObject terrain = GameObject.Find("Terrain_Continuous");
             Assert.IsNotNull(terrain, "Level 07 must use stylized Terrain_Continuous.");
@@ -304,6 +306,7 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(mission);
             Assert.IsNotNull(raidZone);
             Assert.AreEqual(raidZone.UseThreePhaseRaid ? 1 : 8, mission.TotalTargets);
+            yield return WaitForObserveEnd();
 
             GameObject terrain = GameObject.Find("Terrain_Continuous");
             Assert.IsNotNull(terrain, "Level 08 must use stylized Terrain_Continuous.");
@@ -453,6 +456,18 @@ namespace MobileTacticalFPS.Tests
                 Assert.IsTrue(btn.interactable, $"LevelButton_{i + 1:00} for {expectedScenes[i]} must be interactable.");
                 Assert.IsTrue(Application.CanStreamedLevelBeLoaded(expectedScenes[i]), $"Build settings must include {expectedScenes[i]}.");
             }
+        }
+
+        private static IEnumerator WaitForObserveEnd()
+        {
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            float wait = 0f;
+            while (seq && seq.IsObserveOrBriefingActive && wait < 12f)
+            {
+                wait += Time.deltaTime;
+                yield return null;
+            }
+            yield return null;
         }
 
         private static void AimAtWorldPoint(CameraModeController camCtrl, Vector3 worldPoint)

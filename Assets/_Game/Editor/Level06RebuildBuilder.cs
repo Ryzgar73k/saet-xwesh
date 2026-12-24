@@ -212,12 +212,18 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildPropFoundation(root.transform, "Radio_Pad", 17f, 40f, 14f, 4.8f, 7.8f, GroundHeight, trimMat);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Valley_Radio", StylizedLevelKit.Radiostation001, 17f, 40f, 14f, GroundHeight, true, 1f, -0.04f);
 
-            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Valley_Watchtower", "A",
+            GameObject watchtower = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Valley_Watchtower", "A",
                 -30f, 38f, 138f, GroundHeight,
                 addSearchlight: true, range: 52f, spotAngle: 26f, intensity: 65f,
                 traverseSpeed: 0.36f, endDwell: 0.7f, startPhase: 0.15f,
                 scanXZ: new[] { new Vector2(-14f, 24f), new Vector2(12f, 28f) },
-                addSentry: false, sentryLocalFace: Vector3.forward);
+                addSentry: true, sentryLocalFace: Vector3.forward);
+            WatchtowerSentry sentry = watchtower ? watchtower.GetComponentInChildren<WatchtowerSentry>(true) : null;
+            if (sentry)
+            {
+                sentry.ConfigureCombat(60f, 68f, 5.0f, 0.95f, 2.5f, 2, 4.5f, true);
+                EditorUtility.SetDirty(sentry);
+            }
 
             // Continuous utility line north of highway
             float poleZ = _roadZ + 8.5f;
@@ -301,7 +307,10 @@ namespace MobileTacticalFPS.Editor
                 EditorUtility.SetDirty(player.transform);
             }
 
-            // 11. Dedicated NavMeshSurface_L06 (PhysicsColliders) baked AFTER terrain & props!
+            // 11. Destroy prior MissionFlow_L06 (including prior reinforcement clones) BEFORE discovering initial 5 soldiers
+            var (seq, pres, _) = MissionFlowKit.SetupSequenceAndHud(scene, "MissionFlow_L06", out Transform flowRoot);
+
+            // 12. Dedicated NavMeshSurface_L06 (PhysicsColliders) baked AFTER terrain & props!
             GameObject nmsGo = new GameObject("NavMeshSurface_L06");
             nmsGo.transform.SetParent(root.transform, false);
             NavMeshSurface nms = nmsGo.AddComponent<NavMeshSurface>();
@@ -309,7 +318,16 @@ namespace MobileTacticalFPS.Editor
             nms.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
             nms.BuildNavMesh();
 
-            EnemySoldierAI[] soldiers = UnityEngine.Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            EnemySoldierAI[] allFoundSoldiers = UnityEngine.Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            var initialSoldierList = new List<EnemySoldierAI>();
+            foreach (EnemySoldierAI s in allFoundSoldiers)
+            {
+                if (!s || s.name.StartsWith("L06_Reinf_", StringComparison.Ordinal)) continue;
+                initialSoldierList.Add(s);
+            }
+            initialSoldierList.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+            EnemySoldierAI[] soldiers = initialSoldierList.ToArray();
+
             foreach (EnemySoldierAI s in soldiers)
             {
                 if (NavMesh.SamplePosition(s.transform.position, out NavMeshHit hit, 5f, NavMesh.AllAreas))
@@ -317,10 +335,154 @@ namespace MobileTacticalFPS.Editor
                     s.transform.position = hit.position;
                     EditorUtility.SetDirty(s.transform);
                 }
+
+                SerializedObject sSo = new SerializedObject(s);
+                SerializedProperty dmgProp = sSo.FindProperty("damagePerShot");
+                if (dmgProp != null) dmgProp.floatValue = 6.0f;
+                SerializedProperty cdProp = sSo.FindProperty("burstCooldown");
+                if (cdProp != null) cdProp.floatValue = 1.55f;
+                sSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(s);
                 Debug.Log($"[Level06Rebuild] Soldier {s.name} pos={s.transform.position}");
             }
 
-            Debug.Log($"[Level06Rebuild] Summary: convoy={vehicles.Length}, soldiers={soldiers.Length}, navMeshBaked=true");
+            Array.Sort(vehicles, (a, b) => string.CompareOrdinal(a.name, b.name));
+
+            // 13. Pre-place 2 inactive alarm reinforcement soldiers east on baked NavMesh (TotalTargets stays 7!)
+            var reinfList = new List<GameObject>();
+            if (soldiers.Length > 0)
+            {
+                GameObject reinfRoot = new GameObject("L06_Reinforcements");
+                reinfRoot.transform.SetParent(flowRoot, false);
+                Vector3[] reinfSpawnPositions =
+                {
+                    new Vector3(31f, 0f, _roadZ - 3.5f),
+                    new Vector3(34f, 0f, _roadZ + 4.5f)
+                };
+                EnemySoldierAI template = soldiers[0];
+                for (int i = 0; i < reinfSpawnPositions.Length; i++)
+                {
+                    GameObject clone = UnityEngine.Object.Instantiate(template.gameObject, reinfRoot.transform);
+                    clone.name = $"L06_Reinf_{i + 1}";
+                    Vector3 pos = reinfSpawnPositions[i];
+                    pos.y = GroundHeight(pos.x, pos.z);
+                    if (NavMesh.SamplePosition(pos, out NavMeshHit rHit, 8f, NavMesh.AllAreas))
+                        pos = rHit.position;
+
+                    Vector3 lookDir = new Vector3(-pos.x, 0f, -pos.z);
+                    if (lookDir.sqrMagnitude < 0.001f) lookDir = Vector3.left;
+                    clone.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(lookDir.normalized, Vector3.up));
+
+                    NavMeshAgent rAgent = clone.GetComponent<NavMeshAgent>();
+                    if (rAgent) rAgent.enabled = true;
+
+                    EnemySoldierAI rAi = clone.GetComponent<EnemySoldierAI>();
+                    if (rAi)
+                    {
+                        SerializedObject rSo = new SerializedObject(rAi);
+                        SerializedProperty nameProp = rSo.FindProperty("targetDisplayName");
+                        if (nameProp != null) nameProp.stringValue = "Takviye Asker";
+                        SerializedProperty hpProp = rSo.FindProperty("maxHealth");
+                        if (hpProp != null) hpProp.floatValue = 75f;
+                        SerializedProperty rDmgProp = rSo.FindProperty("damagePerShot");
+                        if (rDmgProp != null) rDmgProp.floatValue = 5.5f;
+                        SerializedProperty rCdProp = rSo.FindProperty("burstCooldown");
+                        if (rCdProp != null) rCdProp.floatValue = 1.75f;
+                        SerializedProperty wpProp = rSo.FindProperty("patrolWaypoints");
+                        if (wpProp != null) wpProp.arraySize = 0;
+                        rSo.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(rAi);
+                    }
+
+                    clone.SetActive(false);
+                    EditorUtility.SetDirty(clone);
+                    reinfList.Add(clone);
+                    Debug.Log($"[Level06Rebuild] Reinforcement {clone.name} pos={pos} (inactive)");
+                }
+            }
+
+            // 14. Wire AlarmReinforcementController, ConvoyAmbushDirector, and 3-phase MissionSequenceController
+            GameObject missionGo = seq.gameObject;
+            AlarmReinforcementController reinf = missionGo.GetComponent<AlarmReinforcementController>();
+            if (!reinf) reinf = missionGo.AddComponent<AlarmReinforcementController>();
+            reinf.Configure(reinfList.ToArray(), 2.2f);
+            reinf.ConfigureDetails(
+                "L06_Reinforcements",
+                "Komuta: Alarm verildi! Doğudan takviye birlikler vadiye iniyor.",
+                "ALARM · DOĞUDAN TAKVİYE GELİYOR",
+                MissionFlowKit.LoadVoice("level06_reinforcements.wav"),
+                maxHp: 75f,
+                damagePerShot: 5.5f,
+                burstCooldown: 1.75f);
+            EditorUtility.SetDirty(reinf);
+
+            ConvoyAmbushDirector ambush = missionGo.GetComponent<ConvoyAmbushDirector>();
+            if (!ambush) ambush = missionGo.AddComponent<ConvoyAmbushDirector>();
+            ambush.Configure(
+                vehicles,
+                panicMultiplier: 1.65f,
+                panicClip: MissionFlowKit.LoadVoice("level06_convoy.wav"),
+                announcement: null,
+                threatBanner: null,
+                reinforcements: reinf,
+                returnFire: true,
+                returnDamage: 4.5f,
+                returnInterval: 2.1f);
+            EditorUtility.SetDirty(ambush);
+
+            Vector3 focusPos = new Vector3(0f, 1.6f, _roadZ - 4f);
+            if (soldiers.Length > 0)
+            {
+                Vector3 sum = Vector3.zero;
+                foreach (EnemySoldierAI s in soldiers)
+                    sum += s.transform.position;
+                Vector3 avg = sum / soldiers.Length;
+                focusPos = new Vector3(avg.x, Mathf.Max(1.6f, avg.y + 1.4f), Mathf.Lerp(avg.z, _roadZ, 0.45f));
+            }
+            Transform focusTarget = MissionFlowKit.CreateFocusPoint(flowRoot, "Focus_ValleyRoad", focusPos);
+            Transform observeLocation = player ? player.transform : focusTarget;
+
+            MissionPhase[] phases =
+            {
+                new MissionPhase
+                {
+                    objective = "GÜN BATIMI VADİSİNİ GÖZLE",
+                    kind = MissionPhaseKind.Observe,
+                    location = observeLocation,
+                    observationTarget = focusTarget,
+                    autoAdvanceAfterFocus = true,
+                    lockUntilRadioEnds = true,
+                    cameraFocusSeconds = 2.2f,
+                    holdSeconds = 0.25f,
+                    radioClip = MissionFlowKit.LoadVoice("level06_observe.wav"),
+                    radioSubtitle = "Komuta: Gün batımı vadisini tara. Piyade birliği ve zırhlı konvoy yol üzerinde.",
+                    subtitleSeconds = 5.0f
+                },
+                new MissionPhase
+                {
+                    objective = "VADİ PİYADESİNİ TEMİZLE",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = Array.ConvertAll(soldiers, s => (MonoBehaviour)s),
+                    radioClip = MissionFlowKit.LoadVoice("level06_infantry.wav"),
+                    radioSubtitle = "Önce vadi piyadesini temizle ve siperleri kullan.",
+                    subtitleSeconds = 4.5f
+                },
+                new MissionPhase
+                {
+                    objective = "ZIRHLI KONVOYU İMHA ET",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = Array.ConvertAll(vehicles, v => (MonoBehaviour)v),
+                    radioClip = MissionFlowKit.LoadVoice("level06_convoy.wav"),
+                    radioSubtitle = "Şimdi zırhlı konvoyu roketle durdur. Kaçmalarına izin verme.",
+                    subtitleSeconds = 5.0f
+                }
+            };
+            seq.Configure(phases);
+            EditorUtility.SetDirty(seq);
+            EditorUtility.SetDirty(pres);
+            EditorUtility.SetDirty(missionGo);
+
+            Debug.Log($"[Level06Rebuild] Summary: convoy={vehicles.Length}, soldiers={soldiers.Length}, reinforcements={reinfList.Count}, sentry={(sentry ? "on" : "off")}, navMeshBaked=true");
             EditorSceneManager.MarkSceneDirty(scene);
         }
 
