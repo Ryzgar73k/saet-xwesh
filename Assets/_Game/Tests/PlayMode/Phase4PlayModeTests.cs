@@ -300,8 +300,17 @@ namespace MobileTacticalFPS.Tests
             WeaponSwitcher switcher = Object.FindAnyObjectByType<WeaponSwitcher>();
             HealthComponent playerHp = Object.FindAnyObjectByType<PlayerMotor>()?.GetComponent<HealthComponent>();
 
+            HangarCaptureZone raidZone = Object.FindAnyObjectByType<HangarCaptureZone>();
             Assert.IsNotNull(mission);
-            Assert.AreEqual(8, mission.TotalTargets);
+            Assert.IsNotNull(raidZone);
+            Assert.AreEqual(raidZone.UseThreePhaseRaid ? 1 : 8, mission.TotalTargets);
+
+            GameObject terrain = GameObject.Find("Terrain_Continuous");
+            Assert.IsNotNull(terrain, "Level 08 must use stylized Terrain_Continuous.");
+            Assert.AreEqual("MobileTacticalFPS/StylizedLowPolyTerrain",
+                terrain.GetComponent<MeshRenderer>().sharedMaterial.shader.name);
+            Assert.AreEqual("MobileTacticalFPS/DesertSkybox", RenderSettings.skybox.shader.name);
+            Assert.IsNotNull(Object.FindAnyObjectByType<MobileTacticalFPS.VFX.SlowCloudDrift>());
 
             // Verify unified courtyard -> hangar interior NavMesh connectivity
             NavMeshPath path = new NavMeshPath();
@@ -323,12 +332,13 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(hpBefore - 60f, headshotTarget.CurrentHealth, 0.5f, "Headshot should apply 2x bullet damage.");
 
             switcher.EquipBySlot(1);
+            while (switcher.IsSwitching) yield return null;
             yield return null;
 
+            CharacterController cc = camCtrl.GetComponent<CharacterController>();
             foreach (EnemySoldierAI s in soldiers)
             {
                 // Move player safely in front of soldier if obscured by hangar wall/crates so raycast hits cleanly
-                CharacterController cc = camCtrl.GetComponent<CharacterController>();
                 cc.enabled = false;
                 camCtrl.transform.position = s.transform.position - s.transform.forward * 4.5f;
                 cc.enabled = true;
@@ -346,7 +356,57 @@ namespace MobileTacticalFPS.Tests
                 Assert.IsTrue(s.IsDefeated, $"Hangar soldier {s.name} should be cleared.");
             }
 
-            Assert.AreEqual(8, mission.DefeatedTargets);
+            // Complete 3-phase HangarCaptureZone raid (stand in capture zone -> clear counterattack wave)
+            HangarCaptureZone zone = Object.FindAnyObjectByType<HangarCaptureZone>();
+            if (zone != null && zone.UseThreePhaseRaid && mission.State != MissionState.Completed)
+            {
+                cc.enabled = false;
+                camCtrl.transform.position = new Vector3(0f, 0.08f, 25f);
+                cc.enabled = true;
+                yield return new WaitForFixedUpdate();
+
+                float capTimer = 0f;
+                while (zone.RaidPhase != HangarRaidPhase.CounterAttackDefense && mission.State != MissionState.Completed && capTimer < 16f)
+                {
+                    if (playerHp.CurrentHealth < 50f) playerHp.ResetHealth();
+                    capTimer += Time.deltaTime;
+                    yield return null;
+                }
+
+                // Clear spawned counterattack wave guards
+                float waveGuard = 0f;
+                while (mission.State != MissionState.Completed && waveGuard < 25f)
+                {
+                    EnemySoldierAI[] remaining = Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.InstanceID);
+                    EnemySoldierAI alive = null;
+                    foreach (EnemySoldierAI r in remaining)
+                    {
+                        if (r && !r.IsDefeated) { alive = r; break; }
+                    }
+                    if (alive == null)
+                    {
+                        waveGuard += 0.1f;
+                        yield return new WaitForSeconds(0.1f);
+                        continue;
+                    }
+                    cc.enabled = false;
+                    camCtrl.transform.position = alive.transform.position - alive.transform.forward * 4.5f;
+                    cc.enabled = true;
+                    yield return new WaitForFixedUpdate();
+
+                    float t = 0f;
+                    while (alive && !alive.IsDefeated && t < 6f)
+                    {
+                        if (playerHp.CurrentHealth < 50f) playerHp.ResetHealth();
+                        AimAtWorldPoint(camCtrl, alive.transform.position + Vector3.up * 1.15f);
+                        weaponCtrl.TryFirePublic();
+                        t += 0.11f;
+                        yield return new WaitForSeconds(0.11f);
+                    }
+                    waveGuard += t + 0.1f;
+                }
+            }
+
             Assert.AreEqual(MissionState.Completed, mission.State);
 
             // L8 final mission: ResultPanel shows ANA MENÜ and hides SONRAKİ BÖLÜM

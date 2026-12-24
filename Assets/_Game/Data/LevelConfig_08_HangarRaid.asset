@@ -15,7 +15,7 @@ MonoBehaviour:
   levelId: level_08
   displayTitle: "B\xD6L\xDCM 8: HANGAR BASKINI"
   sceneName: Level08_HangarRaid
-  nextSceneName: test-scene
+  nextSceneName: 
   cameraPolicy: 2
   startingCameraMode: 0
   startingWeapons:

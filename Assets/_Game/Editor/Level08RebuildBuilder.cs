@@ -1,0 +1,426 @@
+#if UNITY_EDITOR
+using System;
+using FpsGame.Gameplay;
+using MobileTacticalFPS.Gameplay;
+using MobileTacticalFPS.Mission;
+using MobileTacticalFPS.Player;
+using Unity.AI.Navigation;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.AI;
+using UnityEngine.SceneManagement;
+
+namespace MobileTacticalFPS.Editor
+{
+    /// <summary>
+    /// Level 08 (Hangar Raid Finale) — Option A Stylized Low-Poly Moonlit Desert Night Base.
+    /// Features dramatic cool silver-blue moonlight vs warm sodium-amber hangar interior lighting,
+    /// wide 10m x 5.2m doorway, left/right courtyard stealth lanes, 2 searchlight watchtowers
+    /// (addSentry: false preserves 8-guard 3-phase HangarCaptureZone roster), and unified
+    /// indoor/outdoor NavMeshSurface_L08 (PhysicsColliders).
+    /// </summary>
+    public static class Level08RebuildBuilder
+    {
+        private const string ScenePath = "Assets/_Game/Scenes/Level08_HangarRaid.unity";
+        private const string RootName = "L08_Blockout";
+        private const string MaterialFolder = "Assets/_Game/Materials/Level08";
+
+        public static StylizedTheme CreateTheme() => new StylizedTheme
+        {
+            Prefix = "L08",
+            MaterialFolder = MaterialFolder,
+            // Crisp moonlit desert night base — readable silver-blue silhouettes against warm sodium lights
+            SandColor = new Color(0.32f, 0.36f, 0.48f),
+            SlopeColor = new Color(0.22f, 0.26f, 0.38f),
+            RockSlopeColor = new Color(0.15f, 0.18f, 0.28f),
+            HighRidgeColor = new Color(0.26f, 0.30f, 0.42f),
+            ShadowTint = new Color(0.08f, 0.11f, 0.20f, 1f),
+            RimColor = new Color(0.68f, 0.80f, 1.0f, 1f),
+            RimStrength = 0.24f,
+
+            SunEuler = new Vector3(26f, 132f, 0f),
+            SunColor = new Color(0.72f, 0.82f, 1.0f),
+            SunIntensity = 1.05f,
+            FogColor = new Color(0.12f, 0.16f, 0.28f),
+            FogStart = 44f,
+            FogEnd = 190f,
+            AmbientSky = new Color(0.22f, 0.28f, 0.48f),
+            AmbientEquator = new Color(0.18f, 0.22f, 0.36f),
+            AmbientGround = new Color(0.11f, 0.13f, 0.20f),
+
+            SkyZenith = new Color(0.03f, 0.05f, 0.14f, 1f),
+            SkyHorizon = new Color(0.18f, 0.25f, 0.42f, 1f),
+            SkyGround = new Color(0.08f, 0.11f, 0.20f, 1f),
+            SkySunColor = new Color(0.86f, 0.92f, 1.0f, 1f),
+            SkyCloudTint = new Color(0.46f, 0.56f, 0.78f, 1f),
+            SkySunSize = 0.0028f,
+            SkySunGlow = 0.65f,
+            SkyExposure = 0.98f,
+
+            CloudTop = new Color(0.56f, 0.66f, 0.88f, 1f),
+            CloudBottom = new Color(0.18f, 0.24f, 0.40f, 1f),
+
+            MountainNear = new Color(0.16f, 0.20f, 0.32f),
+            MountainInner = new Color(0.12f, 0.16f, 0.28f),
+            MountainOuter = new Color(0.08f, 0.11f, 0.22f),
+
+            RockA = new Color(0.24f, 0.28f, 0.38f),
+            RockWarm = new Color(0.30f, 0.34f, 0.44f),
+            RockDark = new Color(0.16f, 0.20f, 0.30f),
+            DesertSage = new Color(0.20f, 0.25f, 0.24f),
+            DryGrass = new Color(0.32f, 0.32f, 0.30f),
+            DeadWood = new Color(0.20f, 0.20f, 0.24f),
+
+            RoadColor = new Color(0.16f, 0.18f, 0.23f),
+            CoverColor = new Color(0.42f, 0.44f, 0.49f),
+            ConcreteTrim = new Color(0.28f, 0.31f, 0.37f),
+            DarkSteel = new Color(0.16f, 0.19f, 0.24f),
+
+            BloomIntensity = 0.48f,
+            BloomThreshold = 0.86f,
+            VignetteIntensity = 0.24f,
+            PostExposure = 0.22f,
+            Contrast = 14f,
+            Saturation = 8f
+        };
+
+        public static float GroundHeight(float x, float z)
+        {
+            // Keep terrain tucked safely BELOW Compound_ConcreteApron (top y=0.0, bottom y=-0.30) to prevent any z-fighting!
+            float padMaskX = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(22.5f, 25.5f, Mathf.Abs(x)));
+            float padMaskZ = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(30.5f, 33.5f, Mathf.Abs(z - 10f)));
+            float apronDepression = -0.45f * (1f - Mathf.Max(padMaskX, padMaskZ));
+
+            // Keep outer compound flat near y=0 (x:-30..30, z:-24..46)
+            if (Mathf.Abs(x) <= 30f && z >= -24f && z <= 46f)
+                return apronDepression;
+
+            float outX = Mathf.Clamp01(Mathf.InverseLerp(30f, 52f, Mathf.Abs(x)));
+            float outZ = Mathf.Clamp01(Mathf.Max(Mathf.InverseLerp(46f, 68f, z), Mathf.InverseLerp(-24f, -44f, z)));
+            float edge = Mathf.Clamp01(Mathf.Max(outX, outZ));
+
+            float relief = 1.1f + Mathf.Sin(x * 0.055f) * 0.5f + Mathf.Cos(z * 0.055f) * 0.5f;
+            float ridges =
+                StylizedLevelKit.RidgeBump(x, z, -58f, 24f, 24f, 38f, 14.5f, 8f) +
+                StylizedLevelKit.RidgeBump(x, z, 58f, 24f, 24f, 38f, 15.0f, -8f) +
+                StylizedLevelKit.RidgeBump(x, z, 0f, 76f, 48f, 22f, 17.5f, 0f) +
+                StylizedLevelKit.RidgeBump(x, z, -36f, 68f, 28f, 20f, 14.5f, 18f) +
+                StylizedLevelKit.RidgeBump(x, z, 36f, 68f, 28f, 20f, 14.0f, -18f) +
+                StylizedLevelKit.RidgeBump(x, z, 0f, -54f, 46f, 22f, 12.0f, 0f);
+
+            return Mathf.Max(0f, (relief + ridges) * edge);
+        }
+
+        [MenuItem("MobileTacticalFPS/Level 08/Rebuild Stylized Night Base")]
+        public static void Rebuild()
+        {
+            Scene previous = SceneManager.GetActiveScene();
+            string prevPath = previous.IsValid() ? previous.path : string.Empty;
+            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            try
+            {
+                Build(scene);
+                EditorSceneManager.SaveScene(scene);
+                AssetDatabase.SaveAssets();
+                Debug.Log("[Level08Rebuild] Stylized moonlit night hangar base rebuilt cleanly.");
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(prevPath) && prevPath != ScenePath && System.IO.File.Exists(prevPath))
+                    EditorSceneManager.OpenScene(prevPath, OpenSceneMode.Single);
+            }
+        }
+
+        public static void RebuildHeadless()
+        {
+            try
+            {
+                Rebuild();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static void Build(Scene scene)
+        {
+            StylizedTheme theme = CreateTheme();
+            StylizedLevelKit.RetireLegacyEnvironment(scene, RootName, "ForestSafetyGroundCollider", "Terrain_Continuous", "NavMeshSurface_L08", "ProBuilder_MilitaryHangar");
+
+            GameObject root = new GameObject(RootName);
+            SceneManager.MoveGameObjectToScene(root, scene);
+
+            Material coverMat = StylizedLevelKit.FlatMat(theme, "Cover", theme.CoverColor, 0.14f);
+            Material trimMat = StylizedLevelKit.FlatMat(theme, "ConcreteTrim", theme.ConcreteTrim, 0.16f);
+            Material steelMat = StylizedLevelKit.FlatMat(theme, "DarkSteel", theme.DarkSteel, 0.42f, 0.65f);
+            Material hangarWallMat = StylizedLevelKit.FlatMat(theme, "HangarWall", new Color(0.30f, 0.34f, 0.40f), 0.18f, 0.18f);
+            Material hangarRoofMat = StylizedLevelKit.FlatMat(theme, "HangarRoof", new Color(0.22f, 0.25f, 0.31f), 0.24f, 0.30f);
+            Material floorMat = StylizedLevelKit.FlatMat(theme, "BaseApron", new Color(0.20f, 0.22f, 0.27f), 0.20f);
+            Material woodMat = StylizedLevelKit.FlatMat(theme, "WeatheredWood", theme.Wood, 0.08f);
+            Material amberMat = StylizedLevelKit.FlatMat(theme, "HazardAmber", new Color(0.95f, 0.64f, 0.14f), 0.20f);
+            Material redMat = StylizedLevelKit.FlatMat(theme, "DangerCrimson", new Color(0.78f, 0.18f, 0.15f), 0.18f);
+            Material warmBulbMat = StylizedLevelKit.UnlitMat(theme, "SodiumBulb", new Color(3.6f, 2.2f, 0.95f, 1f));
+            Material coolBulbMat = StylizedLevelKit.UnlitMat(theme, "FloodBulb", new Color(2.2f, 2.8f, 3.8f, 1f));
+            Material hummerMat = StylizedLevelKit.FlatMat(theme, "ParkedOlive", new Color(0.28f, 0.30f, 0.22f), 0.18f);
+
+            // 1. Surrounding moonlit faceted desert terrain (84x80x2 = 40,320... wait 84*80*6=40320 < 65535)
+            StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -105f, -72f, 84, 80, 2.5f, GroundHeight);
+
+            // 2. Unified flat concrete compound apron (courtyard z:-20..12 + hangar floor z:12..38)
+            // Keep top flush at y=0.0f so NavMeshSurface & player spawn/guards sit cleanly at y=0!
+            GameObject apron = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            apron.name = "Compound_ConcreteApron";
+            apron.transform.SetParent(root.transform, false);
+            apron.transform.position = new Vector3(0f, -0.15f, 10f);
+            apron.transform.localScale = new Vector3(46f, 0.30f, 62f);
+            apron.GetComponent<Renderer>().sharedMaterial = floorMat;
+
+            // Painted courtyard entry guide lane leading directly into hangar doorway (lifted cleanly above apron y=0)
+            StylizedLevelKit.DecorativeBox(root.transform, "LaneStripe_W", new Vector3(-4.8f, 0.025f, 0f), Quaternion.identity, new Vector3(0.22f, 0.02f, 26f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "LaneStripe_E", new Vector3(4.8f, 0.025f, 0f), Quaternion.identity, new Vector3(0.22f, 0.02f, 26f), amberMat);
+            // Interior hangar bay safety rectangle around HangarCaptureZone (0, 0, 25)
+            StylizedLevelKit.DecorativeBox(root.transform, "BayTrim_W", new Vector3(-10.2f, 0.025f, 25f), Quaternion.identity, new Vector3(0.24f, 0.02f, 24f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "BayTrim_E", new Vector3(10.2f, 0.025f, 25f), Quaternion.identity, new Vector3(0.24f, 0.02f, 24f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "BayTrim_N", new Vector3(0f, 0.025f, 36.8f), Quaternion.identity, new Vector3(20.6f, 0.02f, 0.24f), amberMat);
+
+            // 3. Architectural Stylized Low-Poly Hangar (x:-12..12, z:12..38, height:7.5m, wide 10m x 5.2m doorway!)
+            GameObject hangar = new GameObject("Stylized_MilitaryHangar");
+            hangar.transform.SetParent(root.transform, false);
+
+            // Side, back & front split walls (exact 10m x 5.2m clear doorway opening!)
+            SolidBox(hangar.transform, "HangarWall_Left", new Vector3(-12f, 3.75f, 25f), new Vector3(0.8f, 7.5f, 26.8f), hangarWallMat);
+            SolidBox(hangar.transform, "HangarWall_Right", new Vector3(12f, 3.75f, 25f), new Vector3(0.8f, 7.5f, 26.8f), hangarWallMat);
+            SolidBox(hangar.transform, "HangarWall_Back", new Vector3(0f, 3.75f, 38f), new Vector3(24.8f, 7.5f, 0.8f), hangarWallMat);
+            SolidBox(hangar.transform, "HangarFront_Left", new Vector3(-8.5f, 3.75f, 12f), new Vector3(7.0f, 7.5f, 0.8f), hangarWallMat);
+            SolidBox(hangar.transform, "HangarFront_Right", new Vector3(8.5f, 3.75f, 12f), new Vector3(7.0f, 7.5f, 0.8f), hangarWallMat);
+            SolidBox(hangar.transform, "HangarFront_DoorHeader", new Vector3(0f, 6.35f, 12f), new Vector3(10.2f, 2.3f, 0.9f), hangarWallMat);
+            SolidBox(hangar.transform, "HangarRoof", new Vector3(0f, 7.75f, 25f), new Vector3(25.8f, 0.55f, 27.6f), hangarRoofMat);
+            // Rooftop HVAC vents for clean low-poly industrial silhouette
+            StylizedLevelKit.DecorativeBox(hangar.transform, "RoofVent_A", new Vector3(-5.8f, 8.38f, 21.5f), Quaternion.identity, new Vector3(2.8f, 0.72f, 2.2f), trimMat);
+            StylizedLevelKit.DecorativeBox(hangar.transform, "RoofVent_B", new Vector3(5.8f, 8.38f, 29.0f), Quaternion.identity, new Vector3(3.2f, 0.72f, 2.4f), trimMat);
+
+            // Architectural pilasters, roof beams & hazard doorway lintel
+            for (float z = 14f; z <= 36f; z += 5.5f)
+            {
+                StylizedLevelKit.DecorativeBox(hangar.transform, $"Pilaster_L_{z}", new Vector3(-12.5f, 3.75f, z), Quaternion.identity, new Vector3(0.55f, 7.5f, 0.7f), trimMat);
+                StylizedLevelKit.DecorativeBox(hangar.transform, $"Pilaster_R_{z}", new Vector3(12.5f, 3.75f, z), Quaternion.identity, new Vector3(0.55f, 7.5f, 0.7f), trimMat);
+                StylizedLevelKit.DecorativeBox(hangar.transform, $"RoofBeam_{z}", new Vector3(0f, 7.15f, z), Quaternion.identity, new Vector3(23.6f, 0.45f, 0.45f), steelMat);
+            }
+            // Doorway steel jambs & bold amber-red hazard lintel
+            StylizedLevelKit.DecorativeBox(hangar.transform, "DoorJamb_L", new Vector3(-5.05f, 2.6f, 11.9f), Quaternion.identity, new Vector3(0.32f, 5.2f, 1.0f), steelMat);
+            StylizedLevelKit.DecorativeBox(hangar.transform, "DoorJamb_R", new Vector3(5.05f, 2.6f, 11.9f), Quaternion.identity, new Vector3(0.32f, 5.2f, 1.0f), steelMat);
+            StylizedLevelKit.DecorativeBox(hangar.transform, "HazardLintel_Amber", new Vector3(0f, 5.38f, 11.50f), Quaternion.identity, new Vector3(10.6f, 0.36f, 0.16f), amberMat);
+            StylizedLevelKit.DecorativeBox(hangar.transform, "HazardLintel_Red", new Vector3(0f, 5.76f, 11.50f), Quaternion.identity, new Vector3(10.6f, 0.22f, 0.16f), redMat);
+
+            // Warm sodium-amber interior ceiling light bars & real point lights (vivid night contrast!)
+            float[] lightZs = { 17.5f, 25.0f, 32.5f };
+            for (int i = 0; i < lightZs.Length; i++)
+            {
+                StylizedLevelKit.DecorativeBox(hangar.transform, $"LightFixture_{i}", new Vector3(0f, 7.22f, lightZs[i]), Quaternion.identity, new Vector3(3.4f, 0.12f, 0.42f), warmBulbMat);
+                GameObject lGo = new GameObject($"HangarSodiumLight_{i}");
+                lGo.transform.SetParent(hangar.transform, false);
+                lGo.transform.position = new Vector3(0f, 6.45f, lightZs[i]);
+                Light l = lGo.AddComponent<Light>();
+                l.type = LightType.Point;
+                l.color = new Color(1.0f, 0.70f, 0.34f);
+                l.intensity = 30f;
+                l.range = 26f;
+                l.shadows = LightShadows.None;
+            }
+            // Subtle cool exterior doorway flood light
+            StylizedLevelKit.DecorativeBox(hangar.transform, "DoorFlood_Bar", new Vector3(0f, 6.9f, 11.42f), Quaternion.identity, new Vector3(4.2f, 0.18f, 0.22f), coolBulbMat);
+
+            // Interior cover crates tucked along side walls (completely clear of (0,0,-11)->(0,0,32) lane & guards!)
+            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntCrate_SW", StylizedLevelKit.Box003, -9.2f, 16.5f, 8f, (x, z) => 0f, true);
+            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntCrate_SE", StylizedLevelKit.Box005, 9.2f, 17.0f, -12f, (x, z) => 0f, true);
+            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntBarrel_W", StylizedLevelKit.Barrel005, -9.4f, 26.2f, 20f, (x, z) => 0f, true);
+            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntBarrel_E", StylizedLevelKit.Barrel005, 9.4f, 27.5f, -18f, (x, z) => 0f, true);
+            // Low stylized parked vehicle prop tucked deep in NE back corner (clear of guard_08 & central lane!)
+            BuildStylizedParkedVehicle(hangar.transform, new Vector3(8.8f, 0f, 35.8f), -90f, hummerMat, steelMat, amberMat);
+
+            // 4. Courtyard left & right stealth cover lanes (clear of Player (-4.2,-13.2) & guards!)
+            StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_EntryW", -6.5f, -8.0f, new Vector3(3.8f, 1.35f, 0.72f), 14f, (x, z) => 0f, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_EntryE", 6.5f, -7.2f, new Vector3(3.8f, 1.35f, 0.72f), -14f, (x, z) => 0f, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_MidW", -10.8f, 0.5f, new Vector3(4.0f, 1.35f, 0.76f), 6f, (x, z) => 0f, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_MidE", 10.8f, 1.0f, new Vector3(4.0f, 1.35f, 0.76f), -6f, (x, z) => 0f, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "CourtCrate_W", StylizedLevelKit.Box003, -14.2f, -3.5f, 22f, (x, z) => 0f, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "CourtTires_E", StylizedLevelKit.Tires001, 14.5f, -2.5f, -15f, (x, z) => 0f, false);
+
+            // 5. Perimeter compound tents, radio & twin searchlight watchtowers (addSentry: false preserves 8 guards!)
+            StylizedLevelKit.BuildPropFoundation(root.transform, "TentW_Pad", -19f, -6f, 90f, 7.6f, 5.6f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Base_TentW", StylizedLevelKit.Tent002, -19f, -6f, 90f, GroundHeight, true, 1f, -0.04f);
+
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Radio_Pad", 19f, -6f, -90f, 4.8f, 7.8f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Base_Radio", StylizedLevelKit.Radiostation001, 19f, -6f, -90f, GroundHeight, true, 1f, -0.04f);
+
+            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_West", "A",
+                -24f, 18f, 128f, GroundHeight,
+                addSearchlight: true, range: 52f, spotAngle: 26f, intensity: 110f,
+                traverseSpeed: 0.34f, endDwell: 0.75f, startPhase: 0.08f,
+                scanXZ: new[] { new Vector2(-10f, -2f), new Vector2(4f, 8f) },
+                addSentry: false, sentryLocalFace: Vector3.forward);
+
+            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_East", "B",
+                24f, 18f, 232f, GroundHeight,
+                addSearchlight: true, range: 52f, spotAngle: 26f, intensity: 110f,
+                traverseSpeed: 0.38f, endDwell: 0.75f, startPhase: 0.52f,
+                scanXZ: new[] { new Vector2(10f, -2f), new Vector2(-4f, 8f) },
+                addSentry: false, sentryLocalFace: Vector3.forward);
+
+            // Unbroken utility powerline feeding hangar and both watchtowers
+            Vector2[] poles = {
+                new Vector2(-34f, 6f), new Vector2(-24f, 6f), new Vector2(24f, 6f), new Vector2(34f, 6f)
+            };
+            StylizedLevelKit.BuildContinuousUtilityLine(root.transform, "PowerPole_W", new[] { poles[0], poles[1] }, GroundHeight,
+                woodMat, steelMat, out Vector3[] lw, out Vector3[] rw);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_TowerW", rw[1],
+                new Vector3(-24f, 9.6f, 18f), 0.7f, steelMat);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_HangarW", lw[1],
+                new Vector3(-12f, 6.8f, 12.2f), 0.6f, steelMat);
+
+            StylizedLevelKit.BuildContinuousUtilityLine(root.transform, "PowerPole_E", new[] { poles[2], poles[3] }, GroundHeight,
+                woodMat, steelMat, out Vector3[] le, out Vector3[] re);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_TowerE", le[0],
+                new Vector3(24f, 9.6f, 18f), 0.7f, steelMat);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_HangarE", re[0],
+                new Vector3(12f, 6.8f, 12.2f), 0.6f, steelMat);
+
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_W", -13.5f, -15f, 18f, GroundHeight, steelMat, amberMat, redMat);
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_E", 13.5f, -15f, -18f, GroundHeight, steelMat, amberMat, redMat);
+
+            // 6. Night desert rocks & dead pines outside the compound fence
+            var rocks = new (float x, float z, Vector3 s, float yaw, float tilt)[]
+            {
+                (-36f, 22f, new Vector3(3.8f, 1.9f, 3.0f), 25f, 6f),
+                (36f, 22f, new Vector3(3.6f, 1.8f, 2.8f), -42f, -5f),
+                (-34f, -18f, new Vector3(3.4f, 1.7f, 2.6f), 68f, 5f),
+                (34f, -18f, new Vector3(3.4f, 1.7f, 2.6f), -75f, -6f),
+                (-22f, 48f, new Vector3(4.0f, 2.0f, 3.1f), 15f, 5f),
+                (22f, 48f, new Vector3(4.0f, 2.0f, 3.1f), -25f, -5f)
+            };
+            for (int i = 0; i < rocks.Length; i++)
+                StylizedLevelKit.PlaceGroundedRock(root.transform, theme, $"NightRock_{i}",
+                    StylizedLevelKit.GenericRock, rocks[i].x, rocks[i].z, rocks[i].yaw, rocks[i].tilt, rocks[i].s, GroundHeight, true);
+
+            Vector2[] deadPines = {
+                new Vector2(-32f, -6f), new Vector2(32f, -6f), new Vector2(-34f, 34f),
+                new Vector2(34f, 34f), new Vector2(-18f, -26f), new Vector2(18f, -26f)
+            };
+            for (int i = 0; i < deadPines.Length; i++)
+                StylizedLevelKit.PlaceDeadPine(root.transform, theme, $"DeadPine_{i}",
+                    deadPines[i].x, deadPines[i].y, i * 61f, 0.9f + (i % 3) * 0.12f, GroundHeight);
+
+            // 7. Warm courtyard lanterns contrasting cool moonlight
+            GameObject lanterns = new GameObject("Camp_Lanterns");
+            lanterns.transform.SetParent(root.transform, false);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_EntryW", -10.5f, -12.5f, 2.6f, 18f, 6.0f, new Color(1f, 0.72f, 0.36f), (x, z) => 0f, steelMat, warmBulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_EntryE", 10.5f, -12.5f, 2.6f, 18f, 6.0f, new Color(1f, 0.72f, 0.36f), (x, z) => 0f, steelMat, warmBulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_DoorW", -7.2f, 10.2f, 2.6f, 18f, 6.0f, new Color(1f, 0.72f, 0.36f), (x, z) => 0f, steelMat, warmBulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_DoorE", 7.2f, 10.2f, 2.6f, 18f, 6.0f, new Color(1f, 0.72f, 0.36f), (x, z) => 0f, steelMat, warmBulbMat);
+
+            // 8. Moonlit horizon ridges, 3D clouds, ambience, lighting & Layer 2 perimeter bounds
+            Vector2 horizonCenter = new Vector2(0f, 16f);
+            StylizedLevelKit.BuildHorizonMountains(root.transform, theme, horizonCenter, 130f, 185f, 250f, 0.96f);
+            StylizedLevelKit.BuildStylizedSkyClouds(root.transform, theme, horizonCenter, 12, 125f, 78f, 0.96f);
+            StylizedLevelKit.BuildAmbience(root.transform, theme, 0.14f);
+            StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
+            StylizedLevelKit.BuildPerimeterBounds(root.transform, -22.5f, 22.5f, -19.5f, 40f, 18f);
+
+            // 9. Keep Player cleanly grounded at (-4.20, 0.08, -13.20)
+            PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
+            if (player)
+            {
+                CharacterController cc = player.GetComponent<CharacterController>();
+                if (cc) cc.enabled = false;
+                player.transform.SetPositionAndRotation(new Vector3(-4.20f, 0.08f, -13.20f), Quaternion.identity);
+                if (cc) cc.enabled = true;
+                EditorUtility.SetDirty(player.transform);
+            }
+
+            // 10. Unified indoor/outdoor NavMeshSurface_L08 (PhysicsColliders) baked AFTER hangar + terrain + cover!
+            GameObject nmsGo = new GameObject("NavMeshSurface_L08");
+            nmsGo.transform.SetParent(root.transform, false);
+            NavMeshSurface nms = nmsGo.AddComponent<NavMeshSurface>();
+            nms.collectObjects = CollectObjects.All;
+            nms.useGeometry = NavMeshCollectGeometry.PhysicsColliders;
+            nms.BuildNavMesh();
+
+            EnemySoldierAI[] soldiers = UnityEngine.Object.FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            foreach (EnemySoldierAI s in soldiers)
+            {
+                if (NavMesh.SamplePosition(s.transform.position, out NavMeshHit hit, 4f, NavMesh.AllAreas))
+                {
+                    s.transform.position = hit.position;
+                    EditorUtility.SetDirty(s.transform);
+                }
+                Debug.Log($"[Level08Rebuild] Soldier {s.name} pos={s.transform.position}");
+            }
+
+            NavMeshPath testPath = new NavMeshPath();
+            bool ok = NavMesh.CalculatePath(new Vector3(0f, 0f, -11f), new Vector3(0f, 0f, 32f), NavMesh.AllAreas, testPath);
+            Debug.Log($"[Level08Rebuild] NavMesh path (0,0,-11)->(0,0,32): found={ok} status={testPath.status}");
+
+            GameObject entA = GameObject.Find("ReinforcementEntrance_A");
+            GameObject entB = GameObject.Find("ReinforcementEntrance_B");
+            if (entA) Debug.Log($"[Level08Rebuild] EntranceA onNavMesh={NavMesh.SamplePosition(entA.transform.position, out _, 1.5f, NavMesh.AllAreas)}");
+            if (entB) Debug.Log($"[Level08Rebuild] EntranceB onNavMesh={NavMesh.SamplePosition(entB.transform.position, out _, 1.5f, NavMesh.AllAreas)}");
+
+            EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static GameObject SolidBox(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            go.transform.localScale = scale;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private static GameObject LocalSolidBox(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = scale;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private static GameObject LocalDecoBox(Transform parent, string name, Vector3 localPos, Vector3 scale, Material mat)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            UnityEngine.Object.DestroyImmediate(go.GetComponent<Collider>());
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = scale;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private static void BuildStylizedParkedVehicle(Transform parent, Vector3 pos, float yaw,
+            Material bodyMat, Material steelMat, Material amberMat)
+        {
+            GameObject v = new GameObject("Hangar_ParkedHummerProp");
+            v.transform.SetParent(parent, false);
+            v.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+            LocalSolidBox(v.transform, "Chassis", new Vector3(0f, 0.72f, 0f), new Vector3(2.15f, 0.78f, 4.4f), bodyMat);
+            LocalSolidBox(v.transform, "Cab", new Vector3(0f, 1.48f, -0.35f), new Vector3(1.92f, 0.85f, 2.35f), bodyMat);
+            LocalDecoBox(v.transform, "Windshield", new Vector3(0f, 1.52f, 0.84f), new Vector3(1.68f, 0.52f, 0.08f), steelMat);
+            LocalDecoBox(v.transform, "HeadL", new Vector3(-0.72f, 0.76f, 2.22f), new Vector3(0.32f, 0.16f, 0.08f), amberMat);
+            LocalDecoBox(v.transform, "HeadR", new Vector3(0.72f, 0.76f, 2.22f), new Vector3(0.32f, 0.16f, 0.08f), amberMat);
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    LocalDecoBox(v.transform, $"Wheel_{sx}_{sz}", new Vector3(sx * 1.05f, 0.42f, sz * 1.45f), new Vector3(0.36f, 0.84f, 0.84f), steelMat);
+        }
+    }
+}
+#endif
