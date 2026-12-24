@@ -85,6 +85,7 @@ namespace MobileTacticalFPS.UI
 
         // Low-health pulse
         private float _lowHealthPulsePhase;
+        private float _lastHeartbeatAt = -10f;
         private const float LowHealthThreshold = 0.30f;
         private const float LowHealthPulseSpeed = 2.4f;
 
@@ -518,10 +519,16 @@ namespace MobileTacticalFPS.UI
                 _lowHealthPulsePhase += LowHealthPulseSpeed * dt;
                 float pulse = (Mathf.Sin(_lowHealthPulsePhase) + 1f) * 0.5f;
                 damageOverlayGroup.alpha = Mathf.Lerp(0.14f, 0.32f, pulse);
+                if (Time.timeScale > 0.01f && Time.time - _lastHeartbeatAt >= 0.95f)
+                {
+                    _lastHeartbeatAt = Time.time;
+                    MobileTacticalFPS.Audio.ProceduralCombatAudio.PlayHeartbeat();
+                }
             }
             else
             {
                 _lowHealthPulsePhase = 0f;
+                _lastHeartbeatAt = -10f;
             }
         }
 

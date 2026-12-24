@@ -26,6 +26,11 @@ namespace MobileTacticalFPS.Audio
         private static AudioClip s_stealthTick;
         private static AudioClip s_alarmStinger;
         private static AudioClip s_dryFire;
+        private static AudioClip s_weaponSwitch;
+        private static AudioClip s_crouchRustle;
+        private static AudioClip s_shellPing;
+        private static AudioClip s_heartbeat;
+        private static AudioClip s_reconPing;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetCache()
@@ -45,6 +50,11 @@ namespace MobileTacticalFPS.Audio
             DestroyClip(ref s_stealthTick);
             DestroyClip(ref s_alarmStinger);
             DestroyClip(ref s_dryFire);
+            DestroyClip(ref s_weaponSwitch);
+            DestroyClip(ref s_crouchRustle);
+            DestroyClip(ref s_shellPing);
+            DestroyClip(ref s_heartbeat);
+            DestroyClip(ref s_reconPing);
         }
 
         private static void DestroyClip(ref AudioClip clip)
@@ -115,6 +125,36 @@ namespace MobileTacticalFPS.Audio
         {
             if (!AudioManager.Instance) return;
             AudioManager.Instance.PlayUi(GetDryFireClickClip(), 0.42f);
+        }
+
+        public static void PlayWeaponSwitch()
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetWeaponSwitchClip(), 0.34f);
+        }
+
+        public static void PlayCrouchRustle(Vector3 pos, bool down)
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayAt(GetCrouchRustleClip(), pos, down ? 0.22f : 0.18f, 0.08f, 0.15f);
+        }
+
+        public static void PlayShellPing(Vector3 pos)
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayAt(GetShellPingClip(), pos, 0.18f, 0.14f, 0.55f);
+        }
+
+        public static void PlayHeartbeat()
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetHeartbeatClip(), 0.38f);
+        }
+
+        public static void PlayReconPing()
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetReconPingClip(), 0.32f);
         }
 
         // ── Public cached clip getters ──────────────────────────────────────────
@@ -339,6 +379,94 @@ namespace MobileTacticalFPS.Audio
             if (s_dryFire) return s_dryFire;
             s_dryFire = BuildClickClip("Proc_DryFire", 1650f, 0.055f, 0.72f);
             return s_dryFire;
+        }
+
+        public static AudioClip GetWeaponSwitchClip()
+        {
+            if (s_weaponSwitch) return s_weaponSwitch;
+            int n = (int)(SampleRate * 0.13f);
+            float[] data = new float[n];
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                lp = Mathf.Lerp(lp, HashNoise(i + 211), 0.18f);
+                float brush = lp * Mathf.Sin(Mathf.Clamp01(t / 0.11f) * Mathf.PI) * 0.45f;
+                float tLatch = Mathf.Max(0f, t - 0.065f);
+                float latch = t >= 0.065f
+                    ? (Mathf.Sin(2f * Mathf.PI * 1450f * tLatch) * 0.5f + HashNoise(i + 19) * 0.5f) * Mathf.Exp(-tLatch * 68f) * 0.75f
+                    : 0f;
+                data[i] = Mathf.Clamp(brush + latch, -1f, 1f);
+            }
+            s_weaponSwitch = MakeClip("Proc_WeaponSwitch", data, false);
+            return s_weaponSwitch;
+        }
+
+        public static AudioClip GetCrouchRustleClip()
+        {
+            if (s_crouchRustle) return s_crouchRustle;
+            int n = (int)(SampleRate * 0.11f);
+            float[] data = new float[n];
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Sin(Mathf.Clamp01(t / 0.11f) * Mathf.PI);
+                lp = Mathf.Lerp(lp, HashNoise(i + 389), 0.14f);
+                data[i] = Mathf.Clamp(lp * env * 0.85f, -1f, 1f);
+            }
+            s_crouchRustle = MakeClip("Proc_CrouchRustle", data, false);
+            return s_crouchRustle;
+        }
+
+        public static AudioClip GetShellPingClip()
+        {
+            if (s_shellPing) return s_shellPing;
+            int n = (int)(SampleRate * 0.09f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Exp(-t * 48f);
+                float ring = Mathf.Sin(2f * Mathf.PI * 4800f * t) * 0.5f
+                           + Mathf.Sin(2f * Mathf.PI * 6100f * t) * 0.35f;
+                data[i] = Mathf.Clamp(ring * env * 0.75f, -1f, 1f);
+            }
+            s_shellPing = MakeClip("Proc_ShellPing", data, false);
+            return s_shellPing;
+        }
+
+        public static AudioClip GetHeartbeatClip()
+        {
+            if (s_heartbeat) return s_heartbeat;
+            int n = (int)(SampleRate * 0.36f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float lub = t < 0.14f ? Mathf.Sin(2f * Mathf.PI * 56f * t) * Mathf.Exp(-t * 22f) * 0.9f : 0f;
+                float td = t - 0.17f;
+                float dub = td >= 0f ? Mathf.Sin(2f * Mathf.PI * 44f * td) * Mathf.Exp(-td * 24f) * 0.72f : 0f;
+                data[i] = Mathf.Clamp(lub + dub, -1f, 1f);
+            }
+            s_heartbeat = MakeClip("Proc_Heartbeat", data, false);
+            return s_heartbeat;
+        }
+
+        public static AudioClip GetReconPingClip()
+        {
+            if (s_reconPing) return s_reconPing;
+            int n = (int)(SampleRate * 0.14f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Sin(Mathf.Clamp01(t / 0.01f) * Mathf.PI * 0.5f) * Mathf.Exp(-t * 20f);
+                float freq = Mathf.Lerp(1480f, 2200f, t / 0.14f);
+                data[i] = Mathf.Clamp(Mathf.Sin(2f * Mathf.PI * freq * t) * env * 0.65f, -1f, 1f);
+            }
+            s_reconPing = MakeClip("Proc_ReconPing", data, false);
+            return s_reconPing;
         }
 
         // ── Helpers ─────────────────────────────────────────────────────────────

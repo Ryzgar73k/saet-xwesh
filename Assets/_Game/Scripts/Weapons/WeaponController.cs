@@ -81,6 +81,11 @@ namespace MobileTacticalFPS.Weapons
         private float   _sprintBlend;
         private Light   _muzzleLight;
         private float   _muzzleLightTimer;
+        private ParticleSystem _shellCasingPs;
+        private ParticleSystem _muzzleSmokePs;
+        private Material _shellMat;
+        private Material _smokeMat;
+        private int _shotCountForPing;
 
         public bool IsMuzzleLightActive => _muzzleLight && _muzzleLight.enabled;
         public float SprintPoseBlend    => _sprintBlend;
@@ -658,6 +663,8 @@ namespace MobileTacticalFPS.Weapons
                 // Rifle/pistol micro-shake.
                 cameraController?.AddWeaponKickShake(0.012f, 0.06f);
                 FireHitscan(data, cam, muzzlePos);
+                SpawnShellCasing(item);
+                SpawnMuzzleSmoke(muzzlePos);
             }
 
             if (muzzleFlashPrefab)
@@ -1325,8 +1332,19 @@ namespace MobileTacticalFPS.Weapons
             Vector3 sprintOffset = Vector3.Lerp(Vector3.zero, new Vector3(-0.045f, -0.055f, -0.03f), _sprintBlend);
             Quaternion sprintRot = Quaternion.Slerp(Quaternion.identity, Quaternion.Euler(10f, -24f, 14f), _sprintBlend);
 
+            // Organic subtle ADS breath sway (steadier while crouched)
+            Vector3 breathOffset = Vector3.zero;
+            if (_adsBlend > 0.05f)
+            {
+                float breathScale = (playerMotor && playerMotor.IsCrouching) ? 0.45f : 1.0f;
+                breathOffset = new Vector3(
+                    Mathf.Sin(Time.time * 1.35f) * 0.0014f,
+                    Mathf.Sin(Time.time * 2.7f) * 0.0011f,
+                    0f) * (_adsBlend * breathScale);
+            }
+
             // Apply melee offsets for crowbar swing.
-            item.transform.localPosition = basePos + sprintOffset + _smoothedSwayBob + _recoilPosOffset + reloadDrop + _meleePosOffset;
+            item.transform.localPosition = basePos + sprintOffset + _smoothedSwayBob + breathOffset + _recoilPosOffset + reloadDrop + _meleePosOffset;
             item.transform.localRotation = item.EquipLocalRotation
                 * Quaternion.Euler(_recoilPitchOffset, 0f, _viewmodelRollKick)
                 * sprintRot
@@ -1406,6 +1424,8 @@ namespace MobileTacticalFPS.Weapons
             CancelMeleeSwing();
             // Old weapon's fire-rate cooldown must not carry over to the new one.
             _nextFireTime = 0f;
+            if (from != to && to != null)
+                ProceduralCombatAudio.PlayWeaponSwitch();
         }
 
         private void HandleWeaponChanged(WeaponItem previous, WeaponItem current)
@@ -1563,10 +1583,108 @@ namespace MobileTacticalFPS.Weapons
             WeaponStateChanged?.Invoke(item, CurrentAmmo, MagazineSize, IsReloading);
         }
 
+        private void SpawnShellCasing(WeaponItem item)
+        {
+            if (!item) return;
+            if (!_shellCasingPs)
+            {
+                GameObject go = new GameObject("ShellCasingFX");
+                _shellCasingPs = go.AddComponent<ParticleSystem>();
+                var main = _shellCasingPs.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 16;
+                main.startLifetime = 0.55f;
+                main.startSpeed = new ParticleSystem.MinMaxCurve(1.8f, 2.6f);
+                main.startSize = 0.024f;
+                main.gravityModifier = 1.6f;
+                main.startColor = new Color(0.86f, 0.70f, 0.30f, 1f);
+                var emission = _shellCasingPs.emission;
+                emission.enabled = false;
+                var shape = _shellCasingPs.shape;
+                shape.enabled = true;
+                shape.shapeType = ParticleSystemShapeType.Cone;
+                shape.angle = 18f;
+                shape.radius = 0.01f;
+                var r = go.GetComponent<ParticleSystemRenderer>();
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+                if (sh)
+                {
+                    _shellMat = new Material(sh) { name = "Proc_ShellCasing" };
+                    if (_shellMat.HasProperty("_BaseColor")) _shellMat.SetColor("_BaseColor", new Color(0.88f, 0.72f, 0.32f, 1f));
+                    if (_shellMat.HasProperty("_Color")) _shellMat.SetColor("_Color", new Color(0.88f, 0.72f, 0.32f, 1f));
+                    r.sharedMaterial = _shellMat;
+                }
+            }
+            Vector3 ejectPos = item.transform.TransformPoint(new Vector3(0.06f, 0.03f, 0.12f));
+            Vector3 ejectDir = (item.transform.right * 0.8f + item.transform.up * 0.65f - item.transform.forward * 0.25f).normalized;
+            _shellCasingPs.transform.SetPositionAndRotation(ejectPos, Quaternion.LookRotation(ejectDir));
+            _shellCasingPs.Emit(1);
+
+            if ((++_shotCountForPing % 2) == 0 && isActiveAndEnabled)
+                StartCoroutine(DelayedShellPing(transform.position + transform.right * 0.55f));
+        }
+
+        private IEnumerator DelayedShellPing(Vector3 pos)
+        {
+            yield return new WaitForSeconds(0.32f);
+            ProceduralCombatAudio.PlayShellPing(pos);
+        }
+
+        private void SpawnMuzzleSmoke(Vector3 muzzlePos)
+        {
+            if (!_muzzleSmokePs)
+            {
+                GameObject go = new GameObject("MuzzleSmokeFX");
+                _muzzleSmokePs = go.AddComponent<ParticleSystem>();
+                var main = _muzzleSmokePs.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 20;
+                main.startLifetime = 0.45f;
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.3f, 0.7f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.09f, 0.16f);
+                main.gravityModifier = -0.12f;
+                main.startColor = new Color(0.76f, 0.78f, 0.82f, 0.26f);
+                var emission = _muzzleSmokePs.emission;
+                emission.enabled = false;
+                var shape = _muzzleSmokePs.shape;
+                shape.enabled = true;
+                shape.shapeType = ParticleSystemShapeType.Sphere;
+                shape.radius = 0.04f;
+                var colOverLife = _muzzleSmokePs.colorOverLifetime;
+                colOverLife.enabled = true;
+                Gradient g = new Gradient();
+                g.SetKeys(
+                    new[] { new GradientColorKey(new Color(0.85f, 0.85f, 0.88f), 0f), new GradientColorKey(new Color(0.62f, 0.65f, 0.70f), 1f) },
+                    new[] { new GradientAlphaKey(0.30f, 0f), new GradientAlphaKey(0f, 1f) });
+                colOverLife.color = g;
+                var r = go.GetComponent<ParticleSystemRenderer>();
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                if (sh)
+                {
+                    _smokeMat = new Material(sh) { name = "Proc_MuzzleSmoke" };
+                    r.sharedMaterial = _smokeMat;
+                }
+            }
+            _muzzleSmokePs.transform.position = muzzlePos;
+            _muzzleSmokePs.Emit(1);
+        }
+
         private void OnDestroy()
         {
             if (_tracerMaterial) Destroy(_tracerMaterial);
             if (_muzzleLight) { Destroy(_muzzleLight.gameObject); _muzzleLight = null; }
+            if (_shellCasingPs) { Destroy(_shellCasingPs.gameObject); _shellCasingPs = null; }
+            if (_muzzleSmokePs) { Destroy(_muzzleSmokePs.gameObject); _muzzleSmokePs = null; }
+            if (_shellMat) Destroy(_shellMat);
+            if (_smokeMat) Destroy(_smokeMat);
         }
     }
 }

@@ -1815,6 +1815,56 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNull(scorch.GetComponent<Collider>(), "BlastScorch decal must be collider-free.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_Gunplay_DirectionalDeathAndNewAudioClipsWorkCleanly()
+        {
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetWeaponSwitchClip());
+            Assert.Greater(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetWeaponSwitchClip().samples, 0);
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetCrouchRustleClip());
+            Assert.Greater(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetCrouchRustleClip().samples, 0);
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetShellPingClip());
+            Assert.Greater(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetShellPingClip().samples, 0);
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetHeartbeatClip());
+            Assert.Greater(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetHeartbeatClip().samples, 0);
+            Assert.IsNotNull(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetReconPingClip());
+            Assert.Greater(MobileTacticalFPS.Audio.ProceduralCombatAudio.GetReconPingClip().samples, 0);
+
+            yield return LoadLevel01();
+            yield return null;
+
+            EnemySoldierAI guard = GameObject.Find("Counterattack_1")?.GetComponent<EnemySoldierAI>();
+            Assert.IsNotNull(guard);
+            // Frontal hit moving opposite soldier forward tips soldier backward around local left (-X) axis
+            guard.TakeDamage(new MobileTacticalFPS.Combat.DamageInfo
+            {
+                Amount = 200f,
+                HitPoint = guard.transform.position + Vector3.up * 1.1f,
+                HitNormal = guard.transform.forward,
+                Direction = -guard.transform.forward,
+                Type = MobileTacticalFPS.Combat.DamageType.Bullet
+            });
+            Assert.IsTrue(guard.IsDefeated, "Frontal fatal bullet must defeat guard.");
+            Assert.Greater(Vector3.Dot(guard.LastDeathFallLocalAxis, Vector3.left), 0.7f,
+                $"Expected backward tip around Vector3.left, got {guard.LastDeathFallLocalAxis}.");
+            yield return new WaitForSeconds(0.45f);
+
+            WeaponSwitcher switcher = Object.FindAnyObjectByType<WeaponSwitcher>();
+            WeaponController wc = Object.FindAnyObjectByType<WeaponController>();
+            Assert.IsNotNull(switcher);
+            Assert.IsNotNull(wc);
+            wc.SetExternalLock(false);
+            if (!switcher.CurrentWeapon || switcher.CurrentWeapon.SlotNumber != 3)
+                Assert.IsTrue(switcher.EquipBySlot(3));
+            float wait = 0f;
+            while ((switcher.IsSwitching || !switcher.CurrentWeapon || switcher.CurrentWeapon.SlotNumber != 3) && wait < 2f)
+            {
+                wait += Time.deltaTime;
+                yield return null;
+            }
+            Assert.IsTrue(wc.TryFirePublic(), "AK-74 must fire cleanly with shell ejection and muzzle smoke.");
+            yield return null;
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

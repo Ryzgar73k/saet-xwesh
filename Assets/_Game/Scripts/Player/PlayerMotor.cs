@@ -107,6 +107,7 @@ namespace MobileTacticalFPS.Player
             if (_inputSource == null)
                 return;
 
+            bool prevCrouch = _isCrouching;
             bool desiredCrouch = _inputSource.IsCrouching;
             if (!desiredCrouch && _isCrouching && !CanStandUp())
             {
@@ -117,6 +118,8 @@ namespace MobileTacticalFPS.Player
             }
 
             _isCrouching = desiredCrouch;
+            if (_isCrouching != prevCrouch)
+                MobileTacticalFPS.Audio.ProceduralCombatAudio.PlayCrouchRustle(transform.position, _isCrouching);
         }
 
         private bool CanStandUp()

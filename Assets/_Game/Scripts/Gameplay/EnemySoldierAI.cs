@@ -116,7 +116,14 @@ namespace MobileTacticalFPS.Gameplay
         private float _lastKnownPosUpdatedAt;
         private float _deathAnimProgress = 1f;
         private bool _isCollapsing;
+        private Vector3 _deathFallLocalAxis = Vector3.right;
+        private float _deathFallSign = 1f;
+        private float _deathCollapseDuration = 0.36f;
+        private bool _deathDustSpawned;
         private float _flinchTimer;
+
+        public Vector3 LastDeathFallLocalAxis => _deathFallLocalAxis;
+        public float LastDeathFallSign => _deathFallSign;
         private Light _muzzleLight;
         private float _muzzleLightTimer;
         private TMPro.TextMeshPro _alertIcon;
@@ -447,9 +454,13 @@ namespace MobileTacticalFPS.Gameplay
             bool silentStealthKill = _currentHealth <= 0f
                                      && info.Type == DamageType.Melee
                                      && !_alerted;
+            Vector3 fatalDir = info.Direction.sqrMagnitude > 0.001f
+                ? info.Direction
+                : (info.Source ? (transform.position - info.Source.transform.position) : transform.forward);
+            bool dramaticKill = mult > 1.5f || info.Type == DamageType.Explosion || info.Type == DamageType.Rocket;
             if (silentStealthKill)
             {
-                Die();
+                Die(fatalDir, dramaticKill);
                 return;
             }
 
@@ -464,7 +475,7 @@ namespace MobileTacticalFPS.Gameplay
 
             if (_currentHealth <= 0f)
             {
-                Die();
+                Die(fatalDir, dramaticKill);
                 return;
             }
         }
@@ -492,7 +503,9 @@ namespace MobileTacticalFPS.Gameplay
             return s_guardCache;
         }
 
-        private void Die()
+        private void Die() => Die(transform.forward, false);
+
+        private void Die(Vector3 hitDir, bool dramatic)
         {
             if (IsDefeated)
                 return;
@@ -504,6 +517,17 @@ namespace MobileTacticalFPS.Gameplay
             _isRepositioning = false;
             _coverMoveInProgress = false;
             _hasPendingAllyAlarm = false;
+
+            Vector3 flatDir = new Vector3(hitDir.x, 0f, hitDir.z);
+            if (flatDir.sqrMagnitude < 0.0001f) flatDir = transform.forward;
+            else flatDir.Normalize();
+            Vector3 localDir = transform.InverseTransformDirection(flatDir);
+            Vector3 fallAxis = Vector3.Cross(Vector3.up, localDir);
+            if (fallAxis.sqrMagnitude < 0.0001f) fallAxis = Vector3.right;
+            _deathFallLocalAxis = fallAxis.normalized;
+            _deathFallSign = _deathFallLocalAxis.x >= 0f ? 1f : -1f;
+            _deathCollapseDuration = dramatic ? 0.27f : 0.38f;
+            _deathDustSpawned = false;
 
             if (_agent)
             {
@@ -1057,10 +1081,17 @@ namespace MobileTacticalFPS.Gameplay
             if (!_isCollapsing || !visualRoot)
                 return;
 
-            _deathAnimProgress = Mathf.Min(1f, _deathAnimProgress + dt / 0.36f);
+            _deathAnimProgress = Mathf.Min(1f, _deathAnimProgress + dt / Mathf.Max(0.1f, _deathCollapseDuration));
             float ease = 1f - Mathf.Pow(1f - _deathAnimProgress, 3f);
-            visualRoot.localRotation = Quaternion.Euler(86f * ease, 0f, 0f);
+            visualRoot.localRotation = Quaternion.AngleAxis(86f * ease, _deathFallLocalAxis);
             visualRoot.localPosition = new Vector3(0f, Mathf.Lerp(0f, 0.14f, ease), 0f);
+
+            if (_deathAnimProgress >= 0.85f && !_deathDustSpawned)
+            {
+                _deathDustSpawned = true;
+                MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnImpact(
+                    transform.position + Vector3.up * 0.12f, Vector3.up, MobileTacticalFPS.VFX.ImpactSurface.Dirt);
+            }
 
             if (_deathAnimProgress >= 1f)
                 _isCollapsing = false;
