@@ -2203,6 +2203,110 @@ namespace MobileTacticalFPS.Tests
             Assert.IsFalse(guard1.IsAlerted, "Extraction guards must stay unalerted on their post.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_V2_NoOpeningMovementOrCameraLock_AndFreeOrderMinePlanting()
+        {
+            yield return LoadLevel01();
+            yield return null;
+
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController cam = Object.FindAnyObjectByType<CameraModeController>();
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            MinePlantingController mines = Object.FindAnyObjectByType<MinePlantingController>();
+
+            Assert.IsNotNull(player);
+            Assert.IsNotNull(cam);
+            Assert.IsNotNull(seq);
+            Assert.IsNotNull(mines);
+
+            Assert.IsFalse(player.IsMovementLocked, "Level 01 V2 must not freeze player movement at start.");
+
+            PlaceOnGround(player, ApproachX, ApproachZ);
+            yield return null;
+            PlaceOnGround(player, LookoutX, LookoutZ);
+            yield return null;
+            Assert.AreEqual(2, seq.PhaseIndex);
+            Assert.IsFalse(cam.IsMissionFocusActive, "Level 01 V2 Observe must allow free look without camera lock.");
+
+            float wait = 0f;
+            while (seq.PhaseIndex == 2 && wait < 5f)
+            {
+                Transform focus = seq.CurrentPhase.observationTarget;
+                if (focus) AimAtPoint(cam, focus.position);
+                wait += Time.deltaTime;
+                yield return null;
+            }
+            Assert.AreEqual(3, seq.PhaseIndex, "Observation should smoothly unlock mine planting.");
+            Assert.IsTrue(mines.PlantingEnabled);
+
+            // Plant site 3 BEFORE site 1 to prove free-order mine placement
+            PlaceOnGround(player, MineSiteX[2], 18f);
+            yield return null;
+            yield return EquipSlot(player, 1);
+            yield return null;
+            Assert.IsTrue(mines.TryPlantMine(), "Player should be able to plant mine site 3 first in Level 01 V2.");
+            Assert.AreEqual(1, mines.PlantedMineCount);
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_V2_ArchitecturalLandmarks_ExistWithCleanShadersAndNavMesh()
+        {
+            yield return LoadLevel01();
+            yield return null;
+
+            string[] required =
+            {
+                "Canyon_OverheadFootbridge",
+                "CheckpointGantry_West",
+                "CheckpointGantry_East",
+                "Killzone_FuelDepot",
+                "Killzone_RadarArray",
+                "Outpost_FuelDepot",
+                "Outpost_Barracks_N",
+                "Outpost_Command_S",
+                "Outpost_RadarArray",
+                "Extraction_ParkedHummer"
+            };
+            foreach (string landmarkName in required)
+            {
+                GameObject go = GameObject.Find(landmarkName);
+                Assert.IsNotNull(go, $"Level 01 V2 landmark missing: {landmarkName}");
+                foreach (Renderer r in go.GetComponentsInChildren<Renderer>(true))
+                    foreach (Material m in r.sharedMaterials)
+                        Assert.IsTrue(m && m.shader && m.shader.name != "Hidden/InternalErrorShader",
+                            $"Broken shader on {landmarkName}/{r.name}");
+            }
+
+            UnityEngine.AI.NavMeshPath path = new UnityEngine.AI.NavMeshPath();
+            bool ok = UnityEngine.AI.NavMesh.CalculatePath(
+                new Vector3(CoverX, 0.2f, CoverZ),
+                new Vector3(124f, 0.2f, -46f),
+                UnityEngine.AI.NavMesh.AllAreas,
+                path);
+            Assert.IsTrue(ok && path.status == UnityEngine.AI.NavMeshPathStatus.PathComplete,
+                $"Cover -> Extraction NavMesh must stay Complete with V2 landmarks (status={path.status}).");
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_V2_ConvoyPassesUnderCheckpointsCleanly()
+        {
+            yield return LoadLevel01();
+            yield return null;
+
+            GameObject westGantry = GameObject.Find("CheckpointGantry_West");
+            GameObject eastGantry = GameObject.Find("CheckpointGantry_East");
+            Assert.IsNotNull(westGantry);
+            Assert.IsNotNull(eastGantry);
+
+            // Verify no solid collider blocks the central convoy lane through either gantry at vehicle height (y=0.5..4.5m)
+            Assert.IsFalse(Physics.CheckBox(westGantry.transform.position + Vector3.up * 2.5f,
+                new Vector3(3.2f, 1.8f, 0.6f), westGantry.transform.rotation, ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore),
+                "CheckpointGantry_West central lane must remain clear for convoy.");
+            Assert.IsFalse(Physics.CheckBox(eastGantry.transform.position + Vector3.up * 2.5f,
+                new Vector3(3.2f, 1.8f, 0.6f), eastGantry.transform.rotation, ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore),
+                "CheckpointGantry_East central lane must remain clear for convoy.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

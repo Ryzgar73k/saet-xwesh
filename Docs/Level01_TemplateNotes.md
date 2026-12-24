@@ -75,4 +75,20 @@ Tüm çekirdek sistemler modülerdir ve yeni sahneler tarafından otomatik miras
 ## 10. PC + Mobil URP & Doğrulama Standardı
 - `Mobile_RPAsset` (`ShadowDistance: 80`, `AdditionalLightsShadowmapResolution: 1024`) ve `PC_RPAsset` (`ShadowDistance: 95`) her görsel değişiklikte GPU çekimleriyle birlikte doğrulanır (`ProjectSettings/GraphicsSettings.asset` değiştirilmez; geçici çekimler `QualitySettings.renderPipeline` kullanır).
 - Static dekorasyonlarda `BatchingStatic` (`NavMeshSurface` zaten `PhysicsColliders` toplar; `NavigationStatic` gereksiz uyarı üretmez).
-- Her aşama sonunda 0 derleme hatası + PlayMode test suite (`Level01_|Phase4_1ControlsFixTests`, güncel: **41/41 Passed**) ve temiz lokal commit.
+- Her aşama sonunda 0 derleme hatası + PlayMode test suite (`Level01_|Phase4_1ControlsFixTests`, güncel: **44/44 Passed** — 38 eski + 3 yeni V2 + 3 kontrol; ek olarak `Observe` regresyonu L1–L8 **9/9 Passed**) ve temiz lokal commit.
+
+## 11. Level 1 V2 Altın Şablon (Dal: `feat/level01-v2-gold-template`)
+- **3 Ayrışan Bölge & Mimari Landmarklar (`Level01FullRebuildBuilder.BuildLevel01V2Landmarks`):**
+  - **Bölge 1 — Kanyon Sızma Boğazı (`Spawn → Approach → Lookout`):** 7 su geçirmez prosedürel mesa uçurumu (`Zone1_Cliff_0..6`), yürüyüş hattını üstten çerçeveleyen `Canyon_OverheadFootbridge`, düz kuzey bankette `DryCreek_Wreck_01` (havada kalan `ScorchApron` diski kaldırıldı) ve açık görüş hatlı `Lookout_V2_FlankL/R` bariyerleri.
+  - **Bölge 2 — Kontrol Kapılı Pusu Boğazı (`Lookout → Killzone → Cover`):** Konvoya tam yatay/dikey açıklık veren `CheckpointGantry_West/East` (9.6m+2.8m genişlik, 6.4m yükseklik), `Zone2_Cliff_0..3`, `Killzone_FuelDepot`, `Killzone_RadarArray` (yanıp sönen havacılık ikazı) ve `Killzone_RoadsideWreck`.
+  - **Bölge 3 — Tahkimatlı Doğu Karakolu & Tahliye Avlusu:** `Outpost_FuelDepot`, avluya bakan pencereli/kapılı/sundurmali `Outpost_Barracks_N` ve `Outpost_Command_S` (derinleştirilmiş temel kaideleri), `Outpost_RadarArray`, `Courtyard_Cover_*` kademeli siperleri, `Extraction_WallBack` ve `Extraction_ParkedHummer`.
+- **Paylaşımlı V2 Kiti (`StylizedLevelKit.cs`, Level 2–8 yayılımına hazır):** `BuildFacetedMesaMesh` / `PlaceStylizedCliff` (içi boş `ThirdParty` `Cliff 1..7` yerine kapalı 3 kademeli desert mesa), `BuildCheckpointGantry`, `BuildFuelTankBattery`, `BuildRadarCommsArray`, `PlaceBurnedVehicleWreck`, `BuildCanyonFootbridge`, `BuildFortifiedOutpostBlock` (tüm yamaç temelleri derinleştirilmiş `y=-1.10..-1.25`, `h=3.00..3.50`).
+- **Akıcı Görev Temposu (`Level01MissionFlowBuilder.cs` & `MissionPresentationController.cs`):**
+  - Açılış `ReachPoint`: `lockUntilRadioEnds = false` (oyuncu hareketi dondurulmaz).
+  - `Observe`: `cameraFocusSeconds = 0f`, `holdSeconds = 0.65f` (serbest bakış). `MissionPresentationController.OnPhaseEntered` artık yalnızca `phase.cameraFocusSeconds > 0f` olduğunda `SetMissionFocus` çağırarak `CameraModeController`'ın `0.1sn` taban kilidini tetiklemez.
+  - `PlantMines`: `plantSitesInOrder = false` (3 mayın noktasına serbest sırada yerleştirme).
+- **Yeni V2 PlayMode Testleri (`Phase2PlayModeTests.cs`):**
+  - `Level01_V2_NoOpeningMovementOrCameraLock_AndFreeOrderMinePlanting`
+  - `Level01_V2_ArchitecturalLandmarks_ExistWithCleanShadersAndNavMesh`
+  - `Level01_V2_ConvoyPassesUnderCheckpointsCleanly`
+- **Doğrulama:** PC Forward+ & Mobile Forward olmak üzere **6 açı × 2 preset = 12 GPU ekran görüntüsü** görsel olarak incelendi (`DryCreek_Wreck_01` düz kuzey bankete taşındı ve `ScorchApron` kaldırıldı, `Outpost_Command_S` avluya döndürüldü, `FuelPad`/`RadarPad`/`Foundation` derinleştirildi).

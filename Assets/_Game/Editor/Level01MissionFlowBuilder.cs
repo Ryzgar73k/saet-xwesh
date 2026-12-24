@@ -230,13 +230,13 @@ namespace MobileTacticalFPS.Editor
                 throw new InvalidOperationException("Level 01 requires two extraction guards.");
             MonoBehaviour[] extractionTargets = Array.ConvertAll(extractionInfantry, v => (MonoBehaviour)v);
             AudioClip observeVoice = Voice("level01_observe.wav");
-            const float observationFocusSeconds = 2.8f;
+            const float observationFocusSeconds = 0f;
             MissionPhase[] phases =
             {
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "KURU DERE YATAĞINDAN GÖZLEM NOKTASINA İLERLE",
                     location = approach, radius = 3f, radioClip = Voice("level01_approach.wav"),
-                    lockUntilRadioEnds = true,
+                    lockUntilRadioEnds = false,
                     radioSubtitle = "Komuta: Konvoy yaklaşmadan sol patikadan gözlem noktasına ilerle."
                 },
                 new MissionPhase {
@@ -249,7 +249,7 @@ namespace MobileTacticalFPS.Editor
                     kind = MissionPhaseKind.Observe, objective = "KULELERİN TARAMA DÜZENİNİ GÖZLE",
                     location = lookout, observationTarget = sweepFocus,
                     radius = 3f, cameraFocusSeconds = observationFocusSeconds,
-                    holdSeconds = 1.0f,
+                    holdSeconds = 0.65f,
                     radioClip = observeVoice,
                     radioSubtitle = "Komuta: Kule ışıklarını izle. Boşlukta üç mayını kur."
                 },
@@ -257,7 +257,7 @@ namespace MobileTacticalFPS.Editor
                     kind = MissionPhaseKind.PlantMines, objective = "ÜÇ AYRI NOKTAYA MAYIN YERLEŞTİR",
                     location = mineArea, requiredMines = 3, mineSites = mineSites,
                     mineSiteRadius = 4f,
-                    snapMinesToSites = true, plantSitesInOrder = true, detonateAllMines = true,
+                    snapMinesToSites = true, plantSitesInOrder = false, detonateAllMines = true,
                     mineAreaHalfExtents = new Vector3(25f, 3f, 4.2f),
                     radioClip = Voice("level01_mines.wav"),
                     radioSubtitle = "Komuta: Yol üzerindeki üç işaretli noktaya birer mayın yerleştir. Araçlar aralıklı ilerleyecek."

@@ -94,6 +94,7 @@ namespace MobileTacticalFPS.Editor
             BuildRoadMarkings(root.transform, markings);
             BuildHighwayDetails(root.transform, darkSteel, concreteTrim);
             BuildLandmarks(root.transform, cover, concreteTrim, darkSteel);
+            BuildLevel01V2Landmarks(root.transform, cover, concreteTrim, darkSteel);
             BuildPerimeterBounds(root.transform);
             BuildDressing(root.transform);
             BuildHorizonMountains(root.transform);
@@ -2065,6 +2066,127 @@ namespace MobileTacticalFPS.Editor
             go.transform.localScale = new Vector3(scale.x, actualHeight, scale.z);
             go.GetComponent<MeshRenderer>().sharedMaterial = material;
             GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+        }
+
+        private static void BuildLevel01V2Landmarks(Transform parent, Material cover, Material trim, Material steel)
+        {
+            GameObject group = new GameObject("L01_V2_Landmarks");
+            group.transform.SetParent(parent, false);
+
+            Material rockA = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_StylizedRock.mat")
+                ?? StylizedFlatMaterial("StylizedRock", new Color(0.56f, 0.39f, 0.28f), 0.08f);
+            Material rockWarm = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_StylizedRockWarm.mat")
+                ?? StylizedFlatMaterial("StylizedRockWarm", new Color(0.66f, 0.45f, 0.31f), 0.08f);
+            Material rockDark = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_StylizedRockDark.mat")
+                ?? StylizedFlatMaterial("StylizedRockDark", new Color(0.42f, 0.31f, 0.26f), 0.08f);
+            Material wood = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_WeatheredWood.mat")
+                ?? StylizedFlatMaterial("WeatheredWood", new Color(0.38f, 0.27f, 0.19f), 0.08f);
+            Material amber = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_GateAccent.mat")
+                ?? StylizedFlatMaterial("GateAccent", new Color(0.95f, 0.68f, 0.16f), 0.22f);
+            Material crimson = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_DangerCrimson.mat")
+                ?? StylizedFlatMaterial("DangerCrimson", new Color(0.76f, 0.22f, 0.16f), 0.16f);
+            Material bulb = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_LanternBulb.mat")
+                ?? UnlitColorMaterial("LanternBulb", new Color(1f, 0.85f, 0.56f));
+            Material beaconMat = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_TowerBeacon.mat")
+                ?? UnlitColorMaterial("TowerBeacon", new Color(1f, 0.18f, 0.14f));
+            Material tankMat = StylizedFlatMaterial("FuelTank_Olive", new Color(0.48f, 0.46f, 0.36f), 0.22f, 0.25f);
+            Material charred = StylizedFlatMaterial("WreckCharred", new Color(0.20f, 0.18f, 0.17f), 0.14f, 0.45f);
+            Material charredTrim = StylizedFlatMaterial("WreckDark", new Color(0.11f, 0.10f, 0.10f), 0.08f, 0.20f);
+            Material wallMat = StylizedFlatMaterial("OutpostWall", new Color(0.72f, 0.67f, 0.57f), 0.10f);
+
+            // ── ZONE 1: Canyon Infiltration Gorge (Spawn → Approach → Lookout) ──
+            var z1Cliffs = new (int v, float x, float z, float yaw, Vector3 s, Material m)[]
+            {
+                (1, -152f, -50f,  28f, new Vector3(1.1f, 1.3f, 1.0f), rockWarm),
+                (3, -134f, -40f, -15f, new Vector3(1.2f, 1.2f, 1.0f), rockA),
+                (5, -120f, -82f, 145f, new Vector3(1.3f, 1.4f, 1.1f), rockDark),
+                (2, -100f, -22f,  42f, new Vector3(1.2f, 1.3f, 1.1f), rockWarm),
+                (4,  -85f, -68f, -62f, new Vector3(1.3f, 1.2f, 1.1f), rockA),
+                (6,  -71f, -17f,  18f, new Vector3(1.0f, 1.1f, 0.9f), rockDark),
+                (7,  -37f, -28f, -35f, new Vector3(1.2f, 1.2f, 1.0f), rockWarm),
+            };
+            for (int i = 0; i < z1Cliffs.Length; i++)
+            {
+                var c = z1Cliffs[i];
+                StylizedLevelKit.PlaceStylizedCliff(group.transform, $"Zone1_Cliff_{i}", c.v,
+                    c.x, c.z, c.yaw, c.s, 1.4f, GroundHeight, c.m, solid: false);
+            }
+
+            // Overhead military footbridge spanning the canyon trail (deck y=5.5m, piers completely outside walking corridor)
+            StylizedLevelKit.BuildCanyonFootbridge(group.transform, "Canyon_OverheadFootbridge",
+                -110f, -52f, 122f, 18f, 5.5f, GroundHeight, wood, steel, trim);
+
+            // Burned civilian vehicle wreck clearly off-trail on the flat north shoulder of Dry Creek
+            StylizedLevelKit.PlaceBurnedVehicleWreck(group.transform, "DryCreek_Wreck_01", 1,
+                -124.5f, -58.2f, 44f, -2.5f, GroundHeight, charred, charredTrim);
+
+            // Sandbag/concrete framing flanking Lookout (north sightline to (10,1.5,16) stays 100% open!)
+            const string military = "Assets/ThirdParty/Military_Free/Prefabs/";
+            Place(group.transform, "Lookout_V2_FlankL", military + "Decorations/Barrier_008.prefab", -51.5f, 3.5f, 82f, false);
+            Place(group.transform, "Lookout_V2_FlankR", military + "Decorations/Barrier_008.prefab", -42.5f, 2.5f, -72f, false);
+
+            // ── ZONE 2: Checkpoint-Gated Ambush Choke (Lookout → Killzone → Cover) ──
+            // Both gantries keep full 9.6m+2.8m clear horizontal width and 6.4m vertical clearance for the convoy!
+            StylizedLevelKit.BuildCheckpointGantry(group.transform, "CheckpointGantry_West",
+                -42f, 46f, 0f, 9.6f, 6.4f, GroundHeight, trim, steel, amber, crimson, bulb);
+            StylizedLevelKit.BuildCheckpointGantry(group.transform, "CheckpointGantry_East",
+                54f, 18f, 90f, 9.6f, 6.4f, GroundHeight, trim, steel, amber, crimson, bulb);
+
+            var z2Cliffs = new (int v, float x, float z, float yaw, Vector3 s, Material m)[]
+            {
+                (2, -30f, 45f,   8f, new Vector3(1.4f, 1.4f, 1.2f), rockDark),
+                (5,  -6f, 49f, -12f, new Vector3(1.6f, 1.5f, 1.3f), rockA),
+                (3,  22f, 50f,  22f, new Vector3(1.5f, 1.6f, 1.2f), rockWarm),
+                (6,  49f, 45f, -18f, new Vector3(1.4f, 1.4f, 1.1f), rockDark),
+            };
+            for (int i = 0; i < z2Cliffs.Length; i++)
+            {
+                var c = z2Cliffs[i];
+                StylizedLevelKit.PlaceStylizedCliff(group.transform, $"Zone2_Cliff_{i}", c.v,
+                    c.x, c.z, c.yaw, c.s, 1.8f, GroundHeight, c.m, solid: false);
+            }
+
+            // Strategic north-valley installations behind road (zero overlap with road or overtaking lane!)
+            StylizedLevelKit.BuildFuelTankBattery(group.transform, "Killzone_FuelDepot",
+                10f, 30.8f, 0f, 3, GroundHeight, trim, steel, tankMat, crimson);
+            StylizedLevelKit.BuildRadarCommsArray(group.transform, "Killzone_RadarArray",
+                -22f, 31.8f, -18f, GroundHeight, trim, steel, amber, beaconMat);
+            StylizedLevelKit.PlaceBurnedVehicleWreck(group.transform, "Killzone_RoadsideWreck", 2,
+                -11.5f, 26.8f, -14f, 5f, GroundHeight, charred, charredTrim);
+
+            // ── ZONE 3: Fortified East Outpost & Extraction Courtyard ──
+            StylizedLevelKit.BuildFuelTankBattery(group.transform, "Outpost_FuelDepot",
+                77f, -2.5f, -20f, 2, GroundHeight, trim, steel, tankMat, crimson);
+            StylizedLevelKit.BuildFortifiedOutpostBlock(group.transform, "Outpost_Barracks_N",
+                96f, -10.5f, -12f, new Vector3(11f, 4.2f, 6.5f), GroundHeight, wallMat, trim, steel, bulb);
+            StylizedLevelKit.BuildFortifiedOutpostBlock(group.transform, "Outpost_Command_S",
+                94f, -50.5f, -162f, new Vector3(10f, 4.0f, 6.0f), GroundHeight, wallMat, trim, steel, bulb);
+            StylizedLevelKit.BuildRadarCommsArray(group.transform, "Outpost_RadarArray",
+                112f, -15.5f, -35f, GroundHeight, trim, steel, amber, beaconMat);
+
+            // Courtyard stepped tactical barriers (main + flank lanes stay clear for NavMesh!)
+            Place(group.transform, "Courtyard_Cover_MidA", military + "Decorations/Barrier_006.prefab", 91f, -28f, 15f, true);
+            Place(group.transform, "Courtyard_Cover_MidB", military + "Decorations/Barrier_006.prefab", 104f, -38f, -25f, true);
+            Place(group.transform, "Courtyard_Cover_FlankN", military + "Decorations/Barrier_008.prefab", 102f, -24f, 65f, true);
+
+            // Extraction perimeter walls (clear of 3.5m radius around Extraction (124,-46))
+            DecorativeBox(group.transform, "Extraction_WallBack",
+                new Vector3(135f, GroundHeight(135f, -46f) + 1.35f, -46f), Quaternion.Euler(0f, -20f, 0f),
+                new Vector3(0.8f, 2.7f, 11f), wallMat);
+            BoxCollider wbCol = group.transform.Find("Extraction_WallBack").gameObject.AddComponent<BoxCollider>();
+            wbCol.size = Vector3.one;
+
+            // Parked Hummer extraction prop (strictly outside Extraction 3.5m trigger!)
+            GameObject hummerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(military + "Vehicles/Hummer_003.prefab");
+            if (hummerPrefab)
+            {
+                GameObject hProp = (GameObject)PrefabUtility.InstantiatePrefab(hummerPrefab, group.transform);
+                hProp.name = "Extraction_ParkedHummer";
+                hProp.transform.SetPositionAndRotation(OnGround(new Vector3(131.5f, 0f, -38.5f), 0.05f), Quaternion.Euler(0f, -112f, 0f));
+                SnapObjectBottomToGround(hProp, 0.02f);
+                if (hProp.GetComponentInChildren<Collider>(true) == null)
+                    StylizedLevelKit.FitBoxCollider(hProp);
+            }
         }
 
         private static void BuildLandmarks(Transform parent, Material cover, Material trim, Material steel)

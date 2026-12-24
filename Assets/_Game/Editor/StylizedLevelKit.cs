@@ -1636,6 +1636,382 @@ namespace MobileTacticalFPS.Editor
             }
             return false;
         }
+
+        // ── V2 Architectural Landmark & Canyon Kit (Shared for Level 1 V2 → Levels 2-8) ──
+
+        private static GameObject AddKitBox(Transform parent, string name, Vector3 localPos, Vector3 size,
+            Material mat, bool solid = false, Quaternion? localRot = null)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = localRot ?? Quaternion.identity;
+            go.transform.localScale = size;
+            if (!solid)
+            {
+                Collider c = go.GetComponent<Collider>();
+                if (c) UnityEngine.Object.DestroyImmediate(c);
+            }
+            if (mat) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            return go;
+        }
+
+        private static GameObject AddKitCyl(Transform parent, string name, Vector3 localPos, Vector3 scale,
+            Material mat, bool solid = false, Quaternion? localRot = null)
+        {
+            GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localRotation = localRot ?? Quaternion.identity;
+            go.transform.localScale = scale;
+            if (!solid)
+            {
+                Collider c = go.GetComponent<Collider>();
+                if (c) UnityEngine.Object.DestroyImmediate(c);
+            }
+            if (mat) go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            return go;
+        }
+
+        public static GameObject PlaceStylizedCliff(Transform parent, string name, int variant1To7,
+            float x, float z, float yaw, Vector3 scale, float ySink, Func<float, float, float> heightFn,
+            Material rockMat, bool solid = false)
+        {
+            // Pure procedural watertight faceted desert mesa/cliff (replaces hollow ThirdParty Cliff prefabs).
+            int seed = Mathf.Abs(variant1To7 * 97 + Mathf.RoundToInt(x * 13f + z * 7f));
+            float gy = heightFn(x, z);
+            Mesh mesh = BuildFacetedMesaMesh($"V2_MesaCliff_{variant1To7}", variant1To7, seed);
+
+            GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(new Vector3(x, gy - ySink, z), Quaternion.Euler(0f, yaw, 0f));
+            go.transform.localScale = new Vector3(
+                Mathf.Max(0.4f, scale.x),
+                Mathf.Max(0.4f, scale.y),
+                Mathf.Max(0.4f, scale.z));
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            if (rockMat) mr.sharedMaterial = rockMat;
+            mr.shadowCastingMode = ShadowCastingMode.On;
+            mr.receiveShadows = true;
+
+            if (solid)
+                FitBoxCollider(go);
+
+            GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+            return go;
+        }
+
+        private static Mesh BuildFacetedMesaMesh(string meshName, int variant, int seed)
+        {
+            // Stepped 3-tier closed desert cliff/mesa: deep skirt (y=-6) -> shoulder (0.55h) -> jagged crown (h)
+            const int sides = 9;
+            float rx = 6.8f + (variant % 3) * 1.4f;
+            float rz = 5.2f + ((variant + 1) % 3) * 1.1f;
+            float totalH = 7.8f + (variant % 4) * 1.35f;
+            float phase = (seed % 360) * Mathf.Deg2Rad;
+
+            Vector3[] bot = new Vector3[sides];
+            Vector3[] mid = new Vector3[sides];
+            Vector3[] top = new Vector3[sides];
+            Vector3 topCenter = new Vector3(0f, totalH * 1.06f, 0f);
+
+            for (int i = 0; i < sides; i++)
+            {
+                float a = (i / (float)sides) * Mathf.PI * 2f;
+                float jag = 1f + 0.22f * Mathf.Sin(a * 3f + phase) + 0.12f * Mathf.Cos(a * 5f - phase * 0.7f);
+                float midJag = jag * (0.86f + 0.08f * Mathf.Sin(a * 2f + phase * 1.4f));
+                float topJag = jag * (0.64f + 0.12f * Mathf.Cos(a * 3f + phase));
+                float hMod = 0.88f + 0.18f * Mathf.Sin(a * 2f + phase * 0.6f);
+                float ca = Mathf.Cos(a);
+                float sa = Mathf.Sin(a);
+
+                bot[i] = new Vector3(ca * rx * jag * 1.18f, -6.0f, sa * rz * jag * 1.18f);
+                mid[i] = new Vector3(ca * rx * midJag, totalH * 0.56f * hMod, sa * rz * midJag);
+                top[i] = new Vector3(ca * rx * topJag, totalH * hMod, sa * rz * topJag);
+            }
+
+            var verts = new System.Collections.Generic.List<Vector3>();
+            var norms = new System.Collections.Generic.List<Vector3>();
+            var uvs = new System.Collections.Generic.List<Vector2>();
+            var tris = new System.Collections.Generic.List<int>();
+
+            void AddTri(Vector3 a, Vector3 b, Vector3 c)
+            {
+                Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+                int s = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                norms.Add(n); norms.Add(n); norms.Add(n);
+                uvs.Add(new Vector2(a.x * 0.1f, a.y * 0.1f));
+                uvs.Add(new Vector2(b.x * 0.1f, b.y * 0.1f));
+                uvs.Add(new Vector2(c.x * 0.1f, c.y * 0.1f));
+                tris.Add(s); tris.Add(s + 1); tris.Add(s + 2);
+            }
+
+            for (int i = 0; i < sides; i++)
+            {
+                int next = (i + 1) % sides;
+                // Outward-facing left-handed Unity winding
+                AddTri(bot[i], mid[i], bot[next]);
+                AddTri(mid[i], mid[next], bot[next]);
+                AddTri(mid[i], top[i], mid[next]);
+                AddTri(top[i], top[next], mid[next]);
+                AddTri(top[i], topCenter, top[next]);
+            }
+
+            Mesh mesh = new Mesh { name = meshName };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return SaveMesh(mesh, meshName);
+        }
+
+        public static GameObject BuildCheckpointGantry(Transform parent, string name,
+            float x, float z, float yaw, float roadWidth, float clearanceHeight,
+            Func<float, float, float> heightFn,
+            Material concreteMat, Material steelMat, Material amberMat, Material crimsonMat, Material bulbMat)
+        {
+            float gy = heightFn(x, z);
+            float halfSpan = roadWidth * 0.5f + 1.4f;
+            float topY = Mathf.Max(6.2f, clearanceHeight);
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(new Vector3(x, gy, z), Quaternion.Euler(0f, yaw, 0f));
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string tag = side < 0 ? "L" : "R";
+                float sx = side * halfSpan;
+                AddKitBox(root.transform, $"Pedestal_{tag}", new Vector3(sx, 0.55f, 0f), new Vector3(1.25f, 1.50f, 1.35f), concreteMat, true);
+                AddKitBox(root.transform, $"Col_{tag}", new Vector3(sx, topY * 0.5f + 0.35f, 0f), new Vector3(0.46f, topY + 0.7f, 0.46f), steelMat, true);
+                AddKitBox(root.transform, $"Brace_{tag}", new Vector3(sx - side * 0.55f, topY - 0.55f, 0f),
+                    new Vector3(1.4f, 0.22f, 0.24f), steelMat, false, Quaternion.Euler(0f, 0f, side * 42f));
+                AddKitBox(root.transform, $"WarnBand_{tag}", new Vector3(sx, 1.85f, 0f), new Vector3(0.50f, 0.32f, 0.50f), amberMat, false);
+            }
+
+            float beamLen = halfSpan * 2f + 0.9f;
+            AddKitBox(root.transform, "UpperBeam_Bot", new Vector3(0f, topY, 0f), new Vector3(beamLen, 0.34f, 0.65f), steelMat, false);
+            AddKitBox(root.transform, "UpperBeam_Top", new Vector3(0f, topY + 0.85f, 0f), new Vector3(beamLen, 0.28f, 0.65f), steelMat, false);
+            int struts = Mathf.Max(4, Mathf.RoundToInt(beamLen / 1.8f));
+            for (int i = 0; i <= struts; i++)
+            {
+                float lx = Mathf.Lerp(-halfSpan, halfSpan, i / (float)struts);
+                AddKitBox(root.transform, $"Strut_{i}", new Vector3(lx, topY + 0.42f, 0f), new Vector3(0.16f, 0.82f, 0.52f), steelMat, false);
+            }
+            // Hazard chevron fascia on both faces of the gantry
+            AddKitBox(root.transform, "Fascia_Front", new Vector3(0f, topY + 0.38f, -0.36f), new Vector3(beamLen - 2.0f, 0.48f, 0.08f), crimsonMat, false);
+            AddKitBox(root.transform, "Fascia_Back", new Vector3(0f, topY + 0.38f, 0.36f), new Vector3(beamLen - 2.0f, 0.48f, 0.08f), crimsonMat, false);
+            for (int k = -2; k <= 2; k++)
+            {
+                AddKitBox(root.transform, $"StripeF_{k}", new Vector3(k * 1.6f, topY + 0.38f, -0.41f), new Vector3(0.75f, 0.26f, 0.04f), amberMat, false);
+                AddKitBox(root.transform, $"StripeB_{k}", new Vector3(k * 1.6f, topY + 0.38f, 0.41f), new Vector3(0.75f, 0.26f, 0.04f), amberMat, false);
+            }
+            // Overhead warm checkpoint light (shadowless for mobile budget)
+            GameObject bulb = AddKitBox(root.transform, "LampFixture", new Vector3(0f, topY - 0.18f, 0f), new Vector3(0.9f, 0.12f, 0.28f), bulbMat, false);
+            bulb.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+            GameObject ltGo = new GameObject("GantryLight", typeof(Light));
+            ltGo.transform.SetParent(root.transform, false);
+            ltGo.transform.localPosition = new Vector3(0f, topY - 0.35f, 0f);
+            Light lt = ltGo.GetComponent<Light>();
+            lt.type = LightType.Point;
+            lt.color = new Color(1f, 0.80f, 0.45f);
+            lt.range = 16f;
+            lt.intensity = 5.5f;
+            lt.shadows = LightShadows.None;
+            return root;
+        }
+
+        public static GameObject BuildFuelTankBattery(Transform parent, string name,
+            float x, float z, float yaw, int tankCount,
+            Func<float, float, float> heightFn,
+            Material concreteMat, Material steelMat, Material tankMat, Material crimsonMat)
+        {
+            int count = Mathf.Clamp(tankCount, 1, 4);
+            float gy = heightFn(x, z);
+            float padW = count * 2.5f + 2.0f;
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(new Vector3(x, gy, z), Quaternion.Euler(0f, yaw, 0f));
+
+            AddKitBox(root.transform, "FuelPad", new Vector3(0f, -1.10f, 0f), new Vector3(padW, 3.00f, 6.2f), concreteMat, true);
+            for (int i = 0; i < count; i++)
+            {
+                float lx = (i - (count - 1) * 0.5f) * 2.45f;
+                AddKitBox(root.transform, $"SaddleF_{i}", new Vector3(lx, 0.85f, 1.3f), new Vector3(1.1f, 0.95f, 0.28f), steelMat, false);
+                AddKitBox(root.transform, $"SaddleB_{i}", new Vector3(lx, 0.85f, -1.3f), new Vector3(1.1f, 0.95f, 0.28f), steelMat, false);
+                AddKitCyl(root.transform, $"Tank_{i}", new Vector3(lx, 1.85f, 0f), new Vector3(1.85f, 2.25f, 1.85f),
+                    tankMat, true, Quaternion.Euler(90f, 0f, 0f));
+                AddKitCyl(root.transform, $"Band_{i}", new Vector3(lx, 1.85f, 0f), new Vector3(1.90f, 0.24f, 1.90f),
+                    crimsonMat, false, Quaternion.Euler(90f, 0f, 0f));
+            }
+            // Shared manifold pipe connecting all tanks
+            AddKitCyl(root.transform, "ManifoldPipe", new Vector3(0f, 1.45f, -2.25f), new Vector3(0.22f, padW * 0.42f, 0.22f),
+                steelMat, false, Quaternion.Euler(0f, 0f, 90f));
+            AddKitBox(root.transform, "Curb_N", new Vector3(0f, 0.52f, 2.95f), new Vector3(padW, 0.30f, 0.24f), crimsonMat, false);
+            AddKitBox(root.transform, "Curb_S", new Vector3(0f, 0.52f, -2.95f), new Vector3(padW, 0.30f, 0.24f), steelMat, false);
+            return root;
+        }
+
+        public static GameObject BuildRadarCommsArray(Transform parent, string name,
+            float x, float z, float yaw, Func<float, float, float> heightFn,
+            Material concreteMat, Material steelMat, Material accentMat, Material beaconMat)
+        {
+            float gy = heightFn(x, z);
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(new Vector3(x, gy, z), Quaternion.Euler(0f, yaw, 0f));
+
+            AddKitBox(root.transform, "RadarPad", new Vector3(0f, -1.12f, 0f), new Vector3(5.8f, 3.00f, 5.8f), concreteMat, true);
+            AddKitBox(root.transform, "EquipCabin", new Vector3(-1.1f, 1.45f, 0f), new Vector3(2.8f, 2.2f, 3.2f), concreteMat, true);
+            AddKitBox(root.transform, "CabinTrim", new Vector3(-1.1f, 2.60f, 0f), new Vector3(2.96f, 0.18f, 3.36f), steelMat, false);
+            AddKitBox(root.transform, "CabinDoor", new Vector3(-1.1f, 1.25f, -1.62f), new Vector3(0.95f, 1.75f, 0.08f), steelMat, false);
+
+            // Lattice mast
+            AddKitBox(root.transform, "MastCore", new Vector3(1.4f, 4.4f, 0.4f), new Vector3(0.45f, 8.2f, 0.45f), steelMat, true);
+            for (int h = 1; h <= 4; h++)
+                AddKitBox(root.transform, $"MastRing_{h}", new Vector3(1.4f, h * 1.9f, 0.4f), new Vector3(0.95f, 0.14f, 0.95f), accentMat, false);
+
+            // Angled parabolic radar dish (flattened sphere + feed horn)
+            GameObject dish = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            dish.name = "RadarDish";
+            UnityEngine.Object.DestroyImmediate(dish.GetComponent<Collider>());
+            dish.transform.SetParent(root.transform, false);
+            dish.transform.localPosition = new Vector3(1.4f, 7.6f, 0.9f);
+            dish.transform.localRotation = Quaternion.Euler(-22f, 18f, 0f);
+            dish.transform.localScale = new Vector3(3.2f, 3.2f, 0.55f);
+            if (concreteMat) dish.GetComponent<MeshRenderer>().sharedMaterial = concreteMat;
+            GameObjectUtility.SetStaticEditorFlags(dish, StaticEditorFlags.BatchingStatic);
+
+            // Top blinking aviation beacon
+            GameObject mastTip = AddKitCyl(root.transform, "BeaconStem", new Vector3(1.4f, 8.95f, 0.4f), new Vector3(0.10f, 0.45f, 0.10f), steelMat, false);
+            GameObject beacon = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            beacon.name = "RadarBeacon";
+            UnityEngine.Object.DestroyImmediate(beacon.GetComponent<Collider>());
+            beacon.transform.SetParent(root.transform, false);
+            beacon.transform.localPosition = new Vector3(1.4f, 9.48f, 0.4f);
+            beacon.transform.localScale = Vector3.one * 0.42f;
+            MeshRenderer bmr = beacon.GetComponent<MeshRenderer>();
+            if (beaconMat) bmr.sharedMaterial = beaconMat;
+            bmr.shadowCastingMode = ShadowCastingMode.Off;
+            bmr.receiveShadows = false;
+            beacon.AddComponent<MobileTacticalFPS.VFX.BlinkingBeaconVisual>();
+            return root;
+        }
+
+        public static GameObject PlaceBurnedVehicleWreck(Transform parent, string name, int variant1To3,
+            float x, float z, float yaw, float tiltZ, Func<float, float, float> heightFn,
+            Material charredSteelMat, Material darkTrimMat)
+        {
+            int idx = Mathf.Clamp(variant1To3, 1, 3);
+            string path = $"Assets/ThirdParty/LowPolyEnvironment/Prefabs/Car {idx} .prefab";
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            float gy = heightFn(x, z);
+            float minCornerY = Mathf.Min(
+                Mathf.Min(heightFn(x - 1.5f, z - 1.5f), heightFn(x + 1.5f, z - 1.5f)),
+                Mathf.Min(heightFn(x - 1.5f, z + 1.5f), heightFn(x + 1.5f, z + 1.5f)));
+            float baseGroundY = Mathf.Min(gy, minCornerY);
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(new Vector3(x, baseGroundY, z), Quaternion.Euler(2.5f, yaw, tiltZ));
+
+            if (prefab)
+            {
+                GameObject car = (GameObject)PrefabUtility.InstantiatePrefab(prefab, root.transform);
+                car.name = "WreckMesh";
+                foreach (Collider c in car.GetComponentsInChildren<Collider>(true))
+                    UnityEngine.Object.DestroyImmediate(c);
+                Bounds b = default;
+                bool has = false;
+                foreach (Renderer r in car.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (!has) { b = r.bounds; has = true; } else b.Encapsulate(r.bounds);
+                    Material[] mats = new Material[Mathf.Max(1, r.sharedMaterials.Length)];
+                    for (int m = 0; m < mats.Length; m++) mats[m] = (m % 2 == 0) ? charredSteelMat : darkTrimMat;
+                    r.sharedMaterials = mats;
+                    GameObjectUtility.SetStaticEditorFlags(r.gameObject, StaticEditorFlags.BatchingStatic);
+                }
+                    if (has)
+                    car.transform.position += Vector3.up * (baseGroundY - b.min.y - 0.08f);
+            }
+            else
+            {
+                AddKitBox(root.transform, "Hull", new Vector3(0f, 0.55f, 0f), new Vector3(2.1f, 0.9f, 4.4f), charredSteelMat, false);
+                AddKitBox(root.transform, "Cab", new Vector3(0f, 1.25f, -0.35f), new Vector3(1.8f, 0.7f, 2.2f), darkTrimMat, false);
+            }
+            // No rigid flat ScorchApron cylinder — avoids hovering dark discs on sloped low-poly terrain.
+            FitBoxCollider(root);
+            return root;
+        }
+
+        public static GameObject BuildCanyonFootbridge(Transform parent, string name,
+            float x, float z, float yaw, float spanLength, float clearanceHeight,
+            Func<float, float, float> heightFn,
+            Material woodMat, Material steelMat, Material concreteMat)
+        {
+            float gy = heightFn(x, z);
+            float halfSpan = spanLength * 0.5f;
+            float deckY = Mathf.Max(5.2f, clearanceHeight);
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(new Vector3(x, gy, z), Quaternion.Euler(0f, yaw, 0f));
+
+            // Bridge piers strictly at ±halfSpan (completely clear of central canyon trail!)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string tag = side < 0 ? "L" : "R";
+                float lx = side * halfSpan;
+                AddKitBox(root.transform, $"Abutment_{tag}", new Vector3(lx, deckY * 0.5f - 0.8f, 0f), new Vector3(2.2f, deckY + 2.4f, 3.8f), concreteMat, true);
+                AddKitBox(root.transform, $"PierCap_{tag}", new Vector3(lx, deckY - 0.25f, 0f), new Vector3(2.5f, 0.45f, 4.1f), steelMat, false);
+            }
+
+            // Steel side girders & timber deck
+            AddKitBox(root.transform, "Girder_F", new Vector3(0f, deckY - 0.22f, -1.35f), new Vector3(spanLength + 1.0f, 0.42f, 0.26f), steelMat, false);
+            AddKitBox(root.transform, "Girder_B", new Vector3(0f, deckY - 0.22f, 1.35f), new Vector3(spanLength + 1.0f, 0.42f, 0.26f), steelMat, false);
+            AddKitBox(root.transform, "Deck", new Vector3(0f, deckY + 0.08f, 0f), new Vector3(spanLength + 1.2f, 0.22f, 2.85f), woodMat, false);
+            AddKitBox(root.transform, "RailTop_F", new Vector3(0f, deckY + 1.15f, -1.35f), new Vector3(spanLength + 1.0f, 0.12f, 0.12f), steelMat, false);
+            AddKitBox(root.transform, "RailTop_B", new Vector3(0f, deckY + 1.15f, 1.35f), new Vector3(spanLength + 1.0f, 0.12f, 0.12f), steelMat, false);
+            int posts = Mathf.Max(4, Mathf.RoundToInt(spanLength / 2.6f));
+            for (int i = 0; i <= posts; i++)
+            {
+                float lx = Mathf.Lerp(-halfSpan, halfSpan, i / (float)posts);
+                AddKitBox(root.transform, $"PostF_{i}", new Vector3(lx, deckY + 0.62f, -1.35f), new Vector3(0.12f, 1.05f, 0.12f), steelMat, false);
+                AddKitBox(root.transform, $"PostB_{i}", new Vector3(lx, deckY + 0.62f, 1.35f), new Vector3(0.12f, 1.05f, 0.12f), steelMat, false);
+            }
+            return root;
+        }
+
+        public static GameObject BuildFortifiedOutpostBlock(Transform parent, string name,
+            float x, float z, float yaw, Vector3 size, Func<float, float, float> heightFn,
+            Material wallMat, Material trimMat, Material steelMat, Material bulbMat)
+        {
+            float gy = heightFn(x, z);
+            GameObject root = new GameObject(name);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(new Vector3(x, gy, z), Quaternion.Euler(0f, yaw, 0f));
+
+            AddKitBox(root.transform, "Foundation", new Vector3(0f, -1.25f, 0f), new Vector3(size.x + 1.2f, 3.50f, size.z + 1.2f), trimMat, true);
+            AddKitBox(root.transform, "Body", new Vector3(0f, size.y * 0.5f + 0.35f, 0f), size, wallMat, true);
+            AddKitBox(root.transform, "RoofSlab", new Vector3(0f, size.y + 0.45f, 0f), new Vector3(size.x + 0.5f, 0.32f, size.z + 0.5f), trimMat, false);
+            // Low tactical roof parapet rim
+            AddKitBox(root.transform, "Parapet_F", new Vector3(0f, size.y + 0.85f, -size.z * 0.5f - 0.1f), new Vector3(size.x + 0.5f, 0.52f, 0.25f), wallMat, false);
+            AddKitBox(root.transform, "Parapet_B", new Vector3(0f, size.y + 0.85f, size.z * 0.5f + 0.1f), new Vector3(size.x + 0.5f, 0.52f, 0.25f), wallMat, false);
+            AddKitBox(root.transform, "Parapet_L", new Vector3(-size.x * 0.5f - 0.1f, size.y + 0.85f, 0f), new Vector3(0.25f, 0.52f, size.z + 0.5f), wallMat, false);
+            AddKitBox(root.transform, "Parapet_R", new Vector3(size.x * 0.5f + 0.1f, size.y + 0.85f, 0f), new Vector3(0.25f, 0.52f, size.z + 0.5f), wallMat, false);
+            // Steel doorway & awning + recessed dark slit windows
+            AddKitBox(root.transform, "Door", new Vector3(0f, 1.45f, -size.z * 0.5f - 0.05f), new Vector3(1.55f, 2.25f, 0.14f), steelMat, false);
+            AddKitBox(root.transform, "DoorAwning", new Vector3(0f, 2.75f, -size.z * 0.5f - 0.48f), new Vector3(2.4f, 0.16f, 0.95f), steelMat, false);
+            for (int side = -1; side <= 1; side += 2)
+                AddKitBox(root.transform, $"Window_{(side < 0 ? "L" : "R")}", new Vector3(side * (size.x * 0.28f), 2.15f, -size.z * 0.5f - 0.04f), new Vector3(1.65f, 0.65f, 0.10f), steelMat, false);
+            AddKitBox(root.transform, "DoorLamp", new Vector3(0f, 2.62f, -size.z * 0.5f - 0.52f), new Vector3(0.45f, 0.10f, 0.18f), bulbMat, false);
+            AddKitBox(root.transform, "RoofVent", new Vector3(size.x * 0.22f, size.y + 0.92f, 0.2f), new Vector3(1.4f, 0.65f, 1.1f), steelMat, false);
+            return root;
+        }
     }
 }
 #endif

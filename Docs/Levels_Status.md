@@ -3,10 +3,12 @@
 Tüm bölümler `Level01_MineAmbush` (altın şablon, `main` commit `4cd317b`) kalite çıtasına yükseltilirken her bölüm kendi atmosferi, saati ve görev kimliğini korur.
 
 **Derin Oynanış / AI / Telsiz Cila Dalı:** `feat/levels-2-8-deep-polish` (`main` `e236332` üstünden, merge/push yapılmadı)
+**Level 1 V2 Yeni Altın Şablon Pilot Dalı:** `feat/level01-v2-gold-template` (`feat/levels-2-8-deep-polish` `03d7bf2` üstünden, merge/push yapılmadı)
 
 | Bölüm | Sahne | Atmosfer / Saat | Faz & Telsiz Akışı | AI / Kule / Takviye | PC + Mobile GPU | PlayMode Testi | Commit | Durum |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `Level01_MineAmbush.unity` | Puslu Çöl Şafağı | 7+ Faz + Orijinal Sesli Telsiz | 2 Kule Nöbetçisi + Takviye + Panik Konvoy | Doğrulandı | 38/38 + 2 (`Phase2PlayModeTests`: 40/40) | `4cd317b` | Altın Şablon (Dokunulmadı) |
+| 1 V2 | `Level01_MineAmbush.unity` | Puslu Çöl Şafağı (3 Bölge + V2 Landmarklar) | Akıcı (kilit yok, serbest sıra mayın) + Orijinal Telsiz | 2 Kule Nöbetçisi + Takviye + Panik Konvoy | 12/12 PNG Temiz (6 açı × PC/Mobile) | `41/41` `Level01_` + `3/3` Kontrol (`44/44`) | `feat/level01-v2-gold-template` | Pilot Tamamlandı (İnceleme Bekliyor) |
+| 1 | `Level01_MineAmbush.unity` | Puslu Çöl Şafağı | 7+ Faz + Orijinal Sesli Telsiz | 2 Kule Nöbetçisi + Takviye + Panik Konvoy | Doğrulandı | 38/38 + 2 (`Phase2PlayModeTests`: 40/40) | `4cd317b` | Önceki Altın Şablon |
 | 2 | `Level02_RpgConvoy.unity` | Altın Sabah Kanyonu | `Observe` → Hummerlar → Ağır Tank (TTS) | `ConvoyAmbushDirector` (`1.55x` panik + geri ateş) + 1 Kule Nöbetçisi | 6/6 PNG Temiz | 2 eski + 4 yeni (`Level02DeepPlayModeTests`) | `fb7a602` | Tamamlandı |
 | 3 | `Level03_DroneDefense.unity` | Öğle Çöl Karakolu | `Observe` → Ön Dalga (3) → Yüksek İrtifa (3) (TTS) | 6 Drone telgraf/hasar aşaması (duman/alev/crash) + siper LOS | 6/6 PNG Temiz | 1 eski + 4 yeni (`Level03DeepPlayModeTests`) | `c102eef` | Tamamlandı |
 | 4 | `Level04_HelicopterDown.unity` | Öğleden Sonra Kızıl Kanyon | `Observe` → Saldırı Helikopteri (TTS) | Helikopter telgraf/bastırma + hasar aşamaları + 1 Vadi Kule Nöbetçisi | 6/6 PNG Temiz | 1 eski + 4 yeni (`Level04DeepPlayModeTests`) | `b913880` | Tamamlandı |

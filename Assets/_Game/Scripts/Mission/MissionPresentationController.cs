@@ -212,7 +212,8 @@ namespace MobileTacticalFPS.Mission
             bool suppressRadio = _sequence.ConsumeSuppressNextRadio();
             bool deferAmbushRadio = phase.kind == MissionPhaseKind.DefeatTargets && phase.detonateAllMines &&
                 _encounter && !_encounter.IsLeadVehicleNearMineLine(-6f);
-            if (phase.kind == MissionPhaseKind.Observe && phase.observationTarget && _camera && _player)
+            if (phase.kind == MissionPhaseKind.Observe && phase.cameraFocusSeconds > 0f &&
+                phase.observationTarget && _camera && _player)
             {
                 _focusHeld = true;
                 _camera.SetMissionFocus(phase.observationTarget, phase.cameraFocusSeconds);
