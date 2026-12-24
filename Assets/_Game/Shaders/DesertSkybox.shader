@@ -104,22 +104,38 @@
 
                 float3 sunDir = normalize(_SunDirection.xyz);
                 float s = saturate(dot(dir, sunDir));
-                float disc = smoothstep(1.0 - _SunSize, 1.0 - _SunSize * 0.45, s);
-                float glow = pow(s, 32.0) * _SunGlow + pow(s, 8.0) * 0.12;
-                sky += _SunColor.rgb * (disc * 1.15 + glow) * _Exposure;
+                // Warm golden-peach horizon glow band concentrated toward the sun azimuth.
+                float2 dirXZ = dir.xz;
+                float2 sunXZ = sunDir.xz;
+                float horizDot = max(0.0, dot(
+                    dirXZ / max(length(dirXZ), 1e-4),
+                    sunXZ / max(length(sunXZ), 1e-4)));
+                float azimGlow = pow(1.0 - h, 5.5) * (0.35 + 0.65 * pow(horizDot, 3.0));
+                sky += lerp(_HorizonColor.rgb, _SunColor.rgb, 0.62) * azimGlow * 0.42 * _Exposure;
 
+                float disc = smoothstep(1.0 - _SunSize, 1.0 - _SunSize * 0.45, s);
+                float glow = pow(s, 36.0) * _SunGlow + pow(s, 7.5) * 0.16;
+                sky += _SunColor.rgb * (disc * 1.25 + glow) * _Exposure;
+
+                // Crisp two-tone stylized painted cloud bands (cool plum tops vs warm sunlit undersides).
                 float2 uv = dir.xz / max(0.12, dir.y + 0.12);
                 uv = uv * 0.55 + 0.3;
                 float cloudBase = fbm(uv * 2.0);
-                float cloudDetail = fbm(uv * 6.5 + 3.7);
-                float cloud = cloudBase * 0.72 + cloudDetail * 0.28;
-                cloud = smoothstep(_CloudCover, _CloudCover + 0.10, cloud);
-                float band = smoothstep(0.03, 0.14, dir.y) * (1.0 - smoothstep(0.48, 0.85, dir.y));
-                float cloudMask = cloud * band * _CloudOpacity;
-                float3 cloudCol = _CloudColor.rgb * (0.90 + 0.18 * pow(s, 3.0));
+                float cloudDetail = fbm(uv * 5.8 + 3.7);
+                float cloud = cloudBase * 0.78 + cloudDetail * 0.22;
+                float cloudMaskShape = smoothstep(_CloudCover, _CloudCover + 0.055, cloud);
+
+                float sunSample = fbm((uv + sunXZ * 0.04) * 2.0) * 0.78 + fbm((uv + sunXZ * 0.04) * 5.8 + 3.7) * 0.22;
+                float litSide = saturate(0.5 + (cloud - sunSample) * 4.5);
+                float3 cloudTop = _ZenithColor.rgb * 1.45;
+                float3 cloudBottom = _CloudColor.rgb * (1.0 + 0.28 * pow(s, 3.0));
+                float3 cloudCol = lerp(cloudTop, cloudBottom, litSide);
+
+                float band = smoothstep(0.04, 0.14, dir.y) * (1.0 - smoothstep(0.50, 0.86, dir.y));
+                float cloudMask = cloudMaskShape * band * _CloudOpacity;
                 sky = lerp(sky, cloudCol, cloudMask);
 
-                sky = lerp(sky, _HorizonColor.rgb * 1.06, pow(1.0 - h, 11.0) * 0.28);
+                sky = lerp(sky, _HorizonColor.rgb * 1.08, pow(1.0 - h, 10.0) * 0.30);
 
                 return fixed4(sky, 1.0);
             }

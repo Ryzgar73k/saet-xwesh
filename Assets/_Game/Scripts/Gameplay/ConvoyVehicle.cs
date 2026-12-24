@@ -194,7 +194,7 @@ namespace FpsGame.Gameplay
             colOverLife.enabled = true;
             Gradient g = new Gradient();
             g.SetKeys(
-                new[] { new GradientColorKey(new Color(0.66f, 0.57f, 0.46f), 0f), new GradientColorKey(new Color(0.52f, 0.46f, 0.40f), 1f) },
+                new[] { new GradientColorKey(new Color(0.78f, 0.65f, 0.48f), 0f), new GradientColorKey(new Color(0.58f, 0.50f, 0.44f), 1f) },
                 new[] { new GradientAlphaKey(0.28f, 0f), new GradientAlphaKey(0f, 1f) });
             colOverLife.color = g;
             var r = go.GetComponent<ParticleSystemRenderer>();

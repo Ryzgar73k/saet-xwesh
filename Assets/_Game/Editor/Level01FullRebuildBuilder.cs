@@ -1373,19 +1373,19 @@ namespace MobileTacticalFPS.Editor
                     skyMat = new Material(skyShader) { name = "L01_DawnSkybox" };
                     AssetDatabase.CreateAsset(skyMat, skyPath);
                 }
-                skyMat.SetColor("_ZenithColor", new Color(0.09f, 0.14f, 0.30f, 1f));
-                skyMat.SetColor("_HorizonColor", new Color(0.58f, 0.42f, 0.46f, 1f));
+                skyMat.SetColor("_ZenithColor", new Color(0.08f, 0.14f, 0.32f, 1f));
+                skyMat.SetColor("_HorizonColor", new Color(0.68f, 0.46f, 0.44f, 1f));
                 skyMat.SetColor("_GroundColor", new Color(0.28f, 0.30f, 0.40f, 1f));
-                skyMat.SetColor("_SunColor", new Color(1f, 0.80f, 0.56f, 1f));
-                skyMat.SetColor("_CloudColor", new Color(0.74f, 0.56f, 0.58f, 1f));
+                skyMat.SetColor("_SunColor", new Color(1.0f, 0.84f, 0.56f, 1f));
+                skyMat.SetColor("_CloudColor", new Color(0.86f, 0.64f, 0.58f, 1f));
                 if (sun)
                 {
                     Vector3 sunDir = -sun.transform.forward;
                     skyMat.SetVector("_SunDirection", new Vector4(sunDir.x, sunDir.y, sunDir.z, 0f));
                 }
-                skyMat.SetFloat("_SunSize", 0.00025f);
-                skyMat.SetFloat("_SunGlow", 0.62f);
-                skyMat.SetFloat("_Exposure", 0.86f);
+                skyMat.SetFloat("_SunSize", 0.0012f);
+                skyMat.SetFloat("_SunGlow", 0.78f);
+                skyMat.SetFloat("_Exposure", 0.90f);
                 skyMat.SetFloat("_CloudCover", 0.44f);
                 skyMat.SetFloat("_CloudOpacity", 0.55f);
                 EditorUtility.SetDirty(skyMat);

@@ -26,8 +26,24 @@ namespace MobileTacticalFPS.VFX
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             main.startLifetime = new ParticleSystem.MinMaxCurve(4.5f, 7.5f);
             main.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.65f);
-            main.startSize = new ParticleSystem.MinMaxCurve(0.04f, 0.10f);
-            main.startColor = new Color(0.85f, 0.78f, 0.72f, 0.22f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.045f, 0.11f);
+            main.startColor = new Color(1.0f, 0.86f, 0.68f, 0.26f);
+
+            var colOverLife = _ps.colorOverLifetime;
+            colOverLife.enabled = true;
+            Gradient alphaGrad = new Gradient();
+            alphaGrad.SetKeys(
+                new[] { new GradientColorKey(new Color(1.0f, 0.88f, 0.70f), 0f), new GradientColorKey(new Color(0.95f, 0.78f, 0.62f), 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.20f), new GradientAlphaKey(0.92f, 0.78f), new GradientAlphaKey(0f, 1f) });
+            colOverLife.color = alphaGrad;
+
+            var sizeOverLife = _ps.sizeOverLifetime;
+            sizeOverLife.enabled = true;
+            AnimationCurve bell = new AnimationCurve(
+                new Keyframe(0f, 0.25f),
+                new Keyframe(0.5f, 1.0f),
+                new Keyframe(1.0f, 0.20f));
+            sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, bell);
 
             var emission = _ps.emission;
             emission.enabled = true;

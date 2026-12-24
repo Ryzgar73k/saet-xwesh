@@ -145,9 +145,64 @@ namespace MobileTacticalFPS.VFX
             decal.transform.localScale = new Vector3(diameter, diameter, 1f);
             decal.SetActive(true);
 
-            // Emit quick dark dust/spark burst upward from crater pit
+            // Emit quick dark dust/spark burst upward from crater pit + rising stylized smoke plume
             SpawnImpact(groundPos + groundNormal * 0.12f, groundNormal, ImpactSurface.Dirt);
+            SpawnBlastSmoke(groundPos, groundNormal);
             return decal;
+        }
+
+        private static void SpawnBlastSmoke(Vector3 groundPos, Vector3 groundNormal)
+        {
+            GameObject go = new GameObject("BlastSmokePlume");
+            go.transform.SetParent(s_root, false);
+            go.transform.SetPositionAndRotation(
+                groundPos + groundNormal * 0.25f,
+                Quaternion.LookRotation(groundNormal));
+
+            ParticleSystem ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = false;
+            main.playOnAwake = false;
+            main.duration = 4.2f;
+            main.maxParticles = 16;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(2.2f, 3.6f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.1f, 2.4f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.8f, 1.7f);
+            main.gravityModifier = -0.14f;
+            main.startColor = new Color(0.24f, 0.22f, 0.23f, 0.62f);
+
+            var emission = ps.emission;
+            emission.enabled = true;
+            emission.rateOverTime = 4.5f;
+            emission.SetBursts(new[] { new ParticleSystem.Burst(0f, 5) });
+
+            var shape = ps.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 22f;
+            shape.radius = 0.55f;
+
+            var colOverLife = ps.colorOverLifetime;
+            colOverLife.enabled = true;
+            Gradient g = new Gradient();
+            g.SetKeys(
+                new[] { new GradientColorKey(new Color(0.22f, 0.20f, 0.21f), 0f), new GradientColorKey(new Color(0.56f, 0.48f, 0.44f), 1f) },
+                new[] { new GradientAlphaKey(0.0f, 0f), new GradientAlphaKey(0.58f, 0.14f), new GradientAlphaKey(0.32f, 0.68f), new GradientAlphaKey(0f, 1f) });
+            colOverLife.color = g;
+
+            var sizeOverLife = ps.sizeOverLifetime;
+            sizeOverLife.enabled = true;
+            sizeOverLife.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                new Keyframe(0f, 0.6f), new Keyframe(1f, 1.9f)));
+
+            var mr = go.GetComponent<ParticleSystemRenderer>();
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.sharedMaterial = GetParticleMaterial();
+            ps.Play();
+            Object.Destroy(go, 5.5f);
         }
 
         public static GameObject SpawnBlastShockwave(Vector3 centre, float maxRadius = 11f)
