@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using FpsGame.Gameplay;
+using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
@@ -17,8 +18,8 @@ namespace MobileTacticalFPS.Editor
     /// Level 08 (Hangar Raid Finale) — Option A Stylized Low-Poly Moonlit Desert Night Base.
     /// Features dramatic cool silver-blue moonlight vs warm sodium-amber hangar interior lighting,
     /// wide 10m x 5.2m doorway, left/right courtyard stealth lanes, 2 searchlight watchtowers
-    /// (addSentry: false preserves 8-guard 3-phase HangarCaptureZone roster), and unified
-    /// indoor/outdoor NavMeshSurface_L08 (PhysicsColliders).
+    /// with active sentries (WatchtowerSentry does not affect the 8-guard 3-phase HangarCaptureZone roster),
+    /// unified indoor/outdoor NavMeshSurface_L08 (PhysicsColliders), and 4-phase MissionFlow_L08.
     /// </summary>
     public static class Level08RebuildBuilder
     {
@@ -250,26 +251,29 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.PlaceGroundedProp(root.transform, "CourtCrate_W", StylizedLevelKit.Box003, -14.2f, -3.5f, 22f, (x, z) => 0f, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "CourtTires_E", StylizedLevelKit.Tires001, 14.5f, -2.5f, -15f, (x, z) => 0f, false);
 
-            // 5. Perimeter compound tents, radio & twin searchlight watchtowers (addSentry: false preserves 8 guards!)
+            // 5. Perimeter compound tents, radio & twin searchlight watchtowers with active sentries
+            // (WatchtowerSentry is IDamageable, not EnemySoldierAI, so the 8-guard roster & TotalTargets=1 stay intact!)
             StylizedLevelKit.BuildPropFoundation(root.transform, "TentW_Pad", -19f, -6f, 90f, 7.6f, 5.6f, GroundHeight, trimMat);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Base_TentW", StylizedLevelKit.Tent002, -19f, -6f, 90f, GroundHeight, true, 1f, -0.04f);
 
             StylizedLevelKit.BuildPropFoundation(root.transform, "Radio_Pad", 19f, -6f, -90f, 4.8f, 7.8f, GroundHeight, trimMat);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Base_Radio", StylizedLevelKit.Radiostation001, 19f, -6f, -90f, GroundHeight, true, 1f, -0.04f);
 
-            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_West", "A",
+            GameObject towerW = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_West", "A",
                 -24f, 18f, 128f, GroundHeight,
                 addSearchlight: true, range: 52f, spotAngle: 26f, intensity: 110f,
                 traverseSpeed: 0.34f, endDwell: 0.75f, startPhase: 0.08f,
                 scanXZ: new[] { new Vector2(-10f, -2f), new Vector2(4f, 8f) },
-                addSentry: false, sentryLocalFace: Vector3.forward);
+                addSentry: true, sentryLocalFace: Vector3.forward);
+            ConfigureWatchtowerSentry(towerW, 65f, 62f, 6.0f, 0.9f, 2.2f, 2, 4.5f, true);
 
-            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_East", "B",
+            GameObject towerE = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Tower_East", "B",
                 24f, 18f, 232f, GroundHeight,
                 addSearchlight: true, range: 52f, spotAngle: 26f, intensity: 110f,
                 traverseSpeed: 0.38f, endDwell: 0.75f, startPhase: 0.52f,
                 scanXZ: new[] { new Vector2(10f, -2f), new Vector2(-4f, 8f) },
-                addSentry: false, sentryLocalFace: Vector3.forward);
+                addSentry: true, sentryLocalFace: Vector3.forward);
+            ConfigureWatchtowerSentry(towerE, 65f, 62f, 6.0f, 0.9f, 2.2f, 2, 4.5f, true);
 
             // Unbroken utility powerline feeding hangar and both watchtowers
             Vector2[] poles = {
@@ -330,7 +334,7 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
             StylizedLevelKit.BuildPerimeterBounds(root.transform, -22.5f, 22.5f, -19.5f, 40f, 18f);
 
-            // 9. Keep Player cleanly grounded at (-4.20, 0.08, -13.20)
+            // 9. Keep Player cleanly grounded at (-4.20, 0.08, -13.20) with balanced maxHealth=140
             PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
             if (player)
             {
@@ -339,6 +343,19 @@ namespace MobileTacticalFPS.Editor
                 player.transform.SetPositionAndRotation(new Vector3(-4.20f, 0.08f, -13.20f), Quaternion.identity);
                 if (cc) cc.enabled = true;
                 EditorUtility.SetDirty(player.transform);
+
+                HealthComponent playerHealth = player.GetComponent<HealthComponent>();
+                if (playerHealth)
+                {
+                    SerializedObject phSo = new SerializedObject(playerHealth);
+                    SerializedProperty maxHpProp = phSo.FindProperty("maxHealth");
+                    if (maxHpProp != null)
+                    {
+                        maxHpProp.floatValue = 140f;
+                        phSo.ApplyModifiedPropertiesWithoutUndo();
+                        EditorUtility.SetDirty(playerHealth);
+                    }
+                }
             }
 
             // 10. Unified indoor/outdoor NavMeshSurface_L08 (PhysicsColliders) baked AFTER hangar + terrain + cover!
@@ -369,7 +386,109 @@ namespace MobileTacticalFPS.Editor
             if (entA) Debug.Log($"[Level08Rebuild] EntranceA onNavMesh={NavMesh.SamplePosition(entA.transform.position, out _, 1.5f, NavMesh.AllAreas)}");
             if (entB) Debug.Log($"[Level08Rebuild] EntranceB onNavMesh={NavMesh.SamplePosition(entB.transform.position, out _, 1.5f, NavMesh.AllAreas)}");
 
+            // 11. Wire MissionSequenceController + MissionPresentationController + HangarCaptureZone radio clips
+            WireMissionFlow(scene, player);
+
             EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static void ConfigureWatchtowerSentry(GameObject tower,
+            float hp, float range, float dmg, float reaction, float burstCd, int shots, float spread, bool autonomous)
+        {
+            if (!tower) return;
+            WatchtowerSentry sentry = tower.GetComponentInChildren<WatchtowerSentry>(true);
+            if (!sentry)
+            {
+                Debug.LogWarning($"[Level08Rebuild] WatchtowerSentry missing on {tower.name}.");
+                return;
+            }
+            sentry.ConfigureCombat(hp, range, dmg, reaction, burstCd, shots, spread, autonomous);
+            EditorUtility.SetDirty(sentry);
+        }
+
+        private static void WireMissionFlow(Scene scene, PlayerMotor player)
+        {
+            HangarCaptureZone raidZone = UnityEngine.Object.FindAnyObjectByType<HangarCaptureZone>(FindObjectsInactive.Include);
+            if (!raidZone)
+                throw new InvalidOperationException("Scene Level08_HangarRaid is missing HangarCaptureZone.");
+
+            AudioClip observeClip = MissionFlowKit.LoadVoice("level08_observe.wav");
+            AudioClip exteriorClip = MissionFlowKit.LoadVoice("level08_exterior.wav");
+            AudioClip captureClip = MissionFlowKit.LoadVoice("level08_capture.wav");
+            AudioClip counterAttackClip = MissionFlowKit.LoadVoice("level08_counterattack.wav");
+
+            raidZone.ConfigureRaidRadio(exteriorClip, captureClip, counterAttackClip);
+            SerializedObject rzSo = new SerializedObject(raidZone);
+            SerializedProperty threePhaseProp = rzSo.FindProperty("useThreePhaseRaid");
+            if (threePhaseProp != null) threePhaseProp.boolValue = true;
+            SerializedProperty extProp = rzSo.FindProperty("exteriorRadioClip");
+            if (extProp != null) extProp.objectReferenceValue = exteriorClip;
+            SerializedProperty capProp = rzSo.FindProperty("captureRadioClip");
+            if (capProp != null) capProp.objectReferenceValue = captureClip;
+            SerializedProperty ctrProp = rzSo.FindProperty("counterAttackRadioClip");
+            if (ctrProp != null) ctrProp.objectReferenceValue = counterAttackClip;
+            rzSo.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(raidZone);
+
+            var (seq, pres, _) = MissionFlowKit.SetupSequenceAndHud(scene, "MissionFlow_L08", out Transform flowRoot);
+
+            Transform focusDoorway = MissionFlowKit.CreateFocusPoint(
+                flowRoot,
+                "Focus_HangarDoorway",
+                new Vector3(0f, 3.2f, 12f));
+
+            MissionPhase[] phases =
+            {
+                new MissionPhase
+                {
+                    objective = "GECE ÜSSÜNÜ VE HANGAR GİRİŞİNİ GÖZLE",
+                    kind = MissionPhaseKind.Observe,
+                    location = player ? player.transform : null,
+                    observationTarget = focusDoorway,
+                    autoAdvanceAfterFocus = true,
+                    lockUntilRadioEnds = true,
+                    cameraFocusSeconds = 2.3f,
+                    holdSeconds = 0.25f,
+                    radioClip = observeClip,
+                    radioSubtitle = "Komuta: Gece üssünü tara. Hangar girişi ve iki gözetleme kulesi aktif.",
+                    subtitleSeconds = 5.5f
+                },
+                new MissionPhase
+                {
+                    objective = "AŞAMA 1/3: DIŞ AVLUYU TEMİZLE",
+                    kind = MissionPhaseKind.ExternalStage,
+                    stageSource = raidZone,
+                    stageId = 1,
+                    radioClip = exteriorClip,
+                    radioSubtitle = "Aşama bir. Dış avludaki nöbetçileri temizle ve hangara yol aç.",
+                    subtitleSeconds = 5.0f
+                },
+                new MissionPhase
+                {
+                    objective = "AŞAMA 2/3: HANGAR KONTROL NOKTASINI ELE GEÇİR",
+                    kind = MissionPhaseKind.ExternalStage,
+                    stageSource = raidZone,
+                    stageId = 2,
+                    radioClip = captureClip,
+                    radioSubtitle = "Aşama iki. Hangara sız ve kontrol noktasını ele geçir.",
+                    subtitleSeconds = 5.0f
+                },
+                new MissionPhase
+                {
+                    objective = "AŞAMA 3/3: KARŞI SALDIRIYI PÜSKÜRT",
+                    kind = MissionPhaseKind.ExternalStage,
+                    stageSource = raidZone,
+                    stageId = 3,
+                    radioClip = counterAttackClip,
+                    radioSubtitle = "Aşama üç. Karşı saldırı dalgaları girişlerden yaklaşıyor. Mevzini koru.",
+                    subtitleSeconds = 5.5f
+                }
+            };
+
+            seq.Configure(phases);
+            EditorUtility.SetDirty(seq);
+            EditorUtility.SetDirty(pres);
+            Debug.Log("[Level08Rebuild] MissionFlow_L08 wired with 4 phases (Observe + 3 ExternalStage) and raid radio clips.");
         }
 
         private static GameObject SolidBox(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)
