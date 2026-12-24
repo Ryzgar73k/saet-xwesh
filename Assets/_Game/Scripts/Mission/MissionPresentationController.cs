@@ -41,6 +41,7 @@ namespace MobileTacticalFPS.Mission
         private float _nextReconScanAt;
         private FpsGame.Gameplay.TowerSearchlight[] _reconTowers;
         private FpsGame.Gameplay.ConvoyVehicle[] _reconVehicles;
+        private MobileTacticalFPS.Gameplay.AirTarget[] _reconAirTargets;
 
         private sealed class ReconTag
         {
@@ -59,6 +60,8 @@ namespace MobileTacticalFPS.Mission
 
         public Camera ActiveCamera => _camera ? _camera.ActiveCamera : null;
         public bool IsCameraFocusActive => _focusHeld && _camera && _camera.IsMissionFocusActive;
+        public bool IsBriefingHeld => _briefingHeld;
+        public float ElapsedInCurrentPhase => Mathf.Max(0f, Time.time - _enteredAt);
         public bool IsRadioPlaying => radioSource && radioSource.isPlaying;
 
         public void Configure(Transform marker, TMP_Text subtitle, TMP_Text route, AudioSource source,
@@ -253,34 +256,38 @@ namespace MobileTacticalFPS.Mission
                 }
             }
             UpdateWaypoint(phase);
-            if (_sequence.PhaseIndex >= 6)
+            if (_sequence.PhaseIndex >= 6 && phase.kind != MissionPhaseKind.Observe)
                 ClearReconTags();
+            if (index > 0)
+                MobileTacticalFPS.Audio.ProceduralCombatAudio.PlayPhaseBannerChime();
             if (_hud) _hud.SetObjectivePhase(phase.objective, 0f);
         }
 
         private void UpdateReconSystem()
         {
-            if (!_sequence || !_sequence.IsRunning || _sequence.PhaseIndex >= 6)
+            if (!_sequence || !_sequence.IsRunning || (_sequence.PhaseIndex >= 6 && _sequence.CurrentPhase?.kind != MissionPhaseKind.Observe))
             {
                 if (_reconTags.Count > 0) ClearReconTags();
                 return;
             }
 
             Camera cam = ActiveCamera;
-            if (_sequence.PhaseIndex == 2 && cam && Time.time >= _nextReconScanAt)
+            if (_sequence.CurrentPhase != null && _sequence.CurrentPhase.kind == MissionPhaseKind.Observe && cam && Time.time >= _nextReconScanAt)
             {
                 _nextReconScanAt = Time.time + 0.12f;
                 if (_reconTowers == null)
                     _reconTowers = FindObjectsByType<FpsGame.Gameplay.TowerSearchlight>(FindObjectsInactive.Exclude);
                 if (_reconVehicles == null)
                     _reconVehicles = FindObjectsByType<FpsGame.Gameplay.ConvoyVehicle>(FindObjectsInactive.Exclude);
+                if (_reconAirTargets == null)
+                    _reconAirTargets = FindObjectsByType<MobileTacticalFPS.Gameplay.AirTarget>(FindObjectsInactive.Exclude);
 
                 if (_reconTowers != null)
                 {
                     foreach (FpsGame.Gameplay.TowerSearchlight tower in _reconTowers)
                     {
                         if (!tower || _taggedTargets.Contains(tower.transform)) continue;
-                        if (IsInReconView(cam, tower.transform.position, 22f, 160f))
+                        if (IsInReconView(cam, tower.transform.position, 28f, 200f))
                         {
                             string label = tower.name.EndsWith("A") ? "◆ KULE A" : (tower.name.EndsWith("B") ? "◆ KULE B" : "◆ KULE");
                             TryTagReconTarget(tower.transform, label, 1.85f, false);
@@ -294,8 +301,22 @@ namespace MobileTacticalFPS.Mission
                     {
                         int number = idx++;
                         if (!v || v.IsDefeated || v.HasEscaped || _taggedTargets.Contains(v.transform)) continue;
-                        if (IsInReconView(cam, v.transform.position + Vector3.up * 1.4f, 22f, 160f))
+                        if (IsInReconView(cam, v.transform.position + Vector3.up * 1.4f, 28f, 200f))
                             TryTagReconTarget(v.transform, $"◆ KONVOY {number}", 3.2f, true);
+                    }
+                }
+                if (_reconAirTargets != null)
+                {
+                    foreach (MobileTacticalFPS.Gameplay.AirTarget air in _reconAirTargets)
+                    {
+                        if (!air || air.IsDefeated || air.HasEscaped || _taggedTargets.Contains(air.transform)) continue;
+                        if (IsInReconView(cam, air.transform.position, 32f, 360f))
+                        {
+                            string airLabel = string.IsNullOrWhiteSpace(air.TargetDisplayName)
+                                ? "◆ HAVA HEDEFİ"
+                                : "◆ " + air.TargetDisplayName.ToUpperInvariant();
+                            TryTagReconTarget(air.transform, airLabel, 2.8f, false);
+                        }
                     }
                 }
             }
@@ -313,6 +334,16 @@ namespace MobileTacticalFPS.Mission
                 {
                     var cv = tag.Target.GetComponent<FpsGame.Gameplay.ConvoyVehicle>();
                     if (cv && (cv.IsDefeated || cv.HasEscaped))
+                    {
+                        Destroy(tag.Marker);
+                        _reconTags.RemoveAt(i);
+                        continue;
+                    }
+                }
+                else
+                {
+                    var air = tag.Target.GetComponent<MobileTacticalFPS.Gameplay.AirTarget>();
+                    if (air && (air.IsDefeated || air.HasEscaped))
                     {
                         Destroy(tag.Marker);
                         _reconTags.RemoveAt(i);
@@ -383,6 +414,13 @@ namespace MobileTacticalFPS.Mission
         private void ApplyCombinedInputLock()
         {
             bool locked = _focusHeld || _briefingHeld;
+            if (EmplacementWeapon.ActiveMounted)
+            {
+                EmplacementWeapon.ActiveMounted.SetExternalFireLock(locked);
+                if (_player) _player.SetMovementLocked(true);
+                if (_weapons) _weapons.SetExternalLock(true);
+                return;
+            }
             if (_player) _player.SetMovementLocked(locked);
             if (_weapons) _weapons.SetExternalLock(locked);
         }

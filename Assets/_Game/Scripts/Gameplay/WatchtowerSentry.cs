@@ -30,6 +30,7 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField] private float headshotLocalY = 1.38f;
         [SerializeField] private Transform visualRoot;
         [SerializeField] private LayerMask sightMask = ~0;
+        [SerializeField] private bool autonomousWithoutEncounter = true;
 
         private float _currentHealth;
         private bool _provoked;
@@ -59,6 +60,7 @@ namespace MobileTacticalFPS.Gameplay
         public float MaxHealth => maxHealth;
         public float HeadshotLocalY => headshotLocalY;
         public int ShotsFiredCount { get; private set; }
+        public bool IsEngaging => !_isDead && _hasTargetLock;
         public TowerSearchlight Searchlight => towerSearchlight;
 
         public event Action<WatchtowerSentry> OnSentryKilled;
@@ -67,6 +69,19 @@ namespace MobileTacticalFPS.Gameplay
         {
             towerSearchlight = searchlight;
             if (visuals) visualRoot = visuals;
+        }
+
+        public void ConfigureCombat(float hp, float range, float dmg, float reaction, float burstCd, int shots, float spread, bool autonomous = true)
+        {
+            maxHealth = Mathf.Max(1f, hp);
+            _currentHealth = maxHealth;
+            fireRange = Mathf.Max(5f, range);
+            damagePerShot = Mathf.Max(0.5f, dmg);
+            reactionDelay = Mathf.Max(0.1f, reaction);
+            burstCooldown = Mathf.Max(0.25f, burstCd);
+            shotsPerBurst = Mathf.Max(1, shots);
+            shotSpreadDegrees = Mathf.Max(0f, spread);
+            autonomousWithoutEncounter = autonomous;
         }
 
         private void Awake()
@@ -138,18 +153,37 @@ namespace MobileTacticalFPS.Gameplay
             }
 
             bool missionActive = !_mission || _mission.State == MissionState.InProgress;
-            bool inConvoyPhases = !_sequence || _sequence.PhaseIndex <= 5;
-            bool combatActive = missionActive && (_provoked || (inConvoyPhases &&
-                _encounter && (_encounter.IsAlarmed ||
-                    (towerSearchlight && !towerSearchlight.IsDisabled &&
-                     _encounter.Detection01 >= 0.65f &&
-                     towerSearchlight.TryDetect(_player, out _)))));
+            bool observeBlocking = _sequence && _sequence.IsObserveOrBriefingActive;
+            bool combatActive;
+            if (!missionActive || observeBlocking)
+            {
+                combatActive = false;
+            }
+            else if (_encounter)
+            {
+                bool inConvoyPhases = !_sequence || _sequence.PhaseIndex <= 5;
+                combatActive = _provoked || (inConvoyPhases &&
+                    (_encounter.IsAlarmed ||
+                        (towerSearchlight && !towerSearchlight.IsDisabled &&
+                         _encounter.Detection01 >= 0.65f &&
+                         towerSearchlight.TryDetect(_player, out _))));
+            }
+            else
+            {
+                bool lightSpotted = towerSearchlight && !towerSearchlight.IsDisabled && towerSearchlight.TryDetect(_player, out _);
+                float flatDist = Vector3.Distance(
+                    new Vector3(transform.position.x, 0f, transform.position.z),
+                    new Vector3(_player.transform.position.x, 0f, _player.transform.position.z));
+                combatActive = _provoked || (autonomousWithoutEncounter && (lightSpotted || flatDist <= fireRange));
+            }
 
             if (!combatActive)
             {
                 _hasTargetLock = false;
                 _lockElapsed = 0f;
                 _burstRemaining = 0;
+                if (!_encounter && towerSearchlight && !towerSearchlight.IsDisabled)
+                    towerSearchlight.SetAlertLevel(0f, false);
                 transform.localPosition = Vector3.Lerp(transform.localPosition, _baseLocalPos, Time.deltaTime * 4f);
                 TrackSpotlightIdle(Time.deltaTime);
                 return;
@@ -181,6 +215,8 @@ namespace MobileTacticalFPS.Gameplay
             {
                 _hasTargetLock = true;
                 _lockElapsed = 0f;
+                if (towerSearchlight && !towerSearchlight.IsDisabled)
+                    towerSearchlight.SetAlertLevel(1f, true);
                 _presentation?.ShowThreat(1f, "KULE NÖBETÇİSİ ATEŞ AÇIYOR · SİPERE GİR", 1.2f);
             }
 

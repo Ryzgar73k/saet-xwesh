@@ -34,6 +34,8 @@ namespace MobileTacticalFPS.Audio
         private static AudioClip s_radioSquelch;
         private static AudioClip s_missionSuccess;
         private static AudioClip s_missionFail;
+        private static AudioClip s_airTelegraph;
+        private static AudioClip s_phaseBanner;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetCache()
@@ -61,6 +63,8 @@ namespace MobileTacticalFPS.Audio
             DestroyClip(ref s_radioSquelch);
             DestroyClip(ref s_missionSuccess);
             DestroyClip(ref s_missionFail);
+            DestroyClip(ref s_airTelegraph);
+            DestroyClip(ref s_phaseBanner);
         }
 
         private static void DestroyClip(ref AudioClip clip)
@@ -173,6 +177,18 @@ namespace MobileTacticalFPS.Audio
         {
             if (!AudioManager.Instance) return;
             AudioManager.Instance.PlayUi(won ? GetMissionSuccessClip() : GetMissionFailClip(), 0.52f);
+        }
+
+        public static void PlayAirTelegraphTone()
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetAirTelegraphClip(), 0.44f);
+        }
+
+        public static void PlayPhaseBannerChime()
+        {
+            if (!AudioManager.Instance) return;
+            AudioManager.Instance.PlayUi(GetPhaseBannerClip(), 0.30f);
         }
 
         // ── Public cached clip getters ──────────────────────────────────────────
@@ -537,6 +553,40 @@ namespace MobileTacticalFPS.Audio
             }
             s_missionFail = MakeClip("Proc_MissionFail", data, false);
             return s_missionFail;
+        }
+
+        public static AudioClip GetAirTelegraphClip()
+        {
+            if (s_airTelegraph) return s_airTelegraph;
+            int n = (int)(SampleRate * 0.30f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float p1 = t < 0.11f ? Mathf.Sin(2f * Mathf.PI * 1380f * t) * Mathf.Exp(-t * 18f) * 0.68f : 0f;
+                float t2 = t - 0.14f;
+                float p2 = t2 >= 0f ? Mathf.Sin(2f * Mathf.PI * 1840f * t2) * Mathf.Exp(-t2 * 16f) * 0.78f : 0f;
+                data[i] = Mathf.Clamp(p1 + p2, -1f, 1f);
+            }
+            s_airTelegraph = MakeClip("Proc_AirTelegraph", data, false);
+            return s_airTelegraph;
+        }
+
+        public static AudioClip GetPhaseBannerClip()
+        {
+            if (s_phaseBanner) return s_phaseBanner;
+            int n = (int)(SampleRate * 0.22f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float p1 = Mathf.Sin(2f * Mathf.PI * 660f * t) * Mathf.Exp(-t * 16f) * 0.42f;
+                float t2 = t - 0.06f;
+                float p2 = t2 >= 0f ? Mathf.Sin(2f * Mathf.PI * 990f * t2) * Mathf.Exp(-t2 * 14f) * 0.45f : 0f;
+                data[i] = Mathf.Clamp(p1 + p2, -1f, 1f);
+            }
+            s_phaseBanner = MakeClip("Proc_PhaseBanner", data, false);
+            return s_phaseBanner;
         }
 
         // ── Helpers ─────────────────────────────────────────────────────────────

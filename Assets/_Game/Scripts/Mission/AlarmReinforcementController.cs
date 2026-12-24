@@ -19,6 +19,9 @@ namespace MobileTacticalFPS.Mission
         [SerializeField, Min(1f)] private float reinforcementMaxHealth = 75f;
         [SerializeField, Min(1f)] private float reinforcementDamagePerShot = 5.5f;
         [SerializeField, Min(0.2f)] private float reinforcementBurstCooldown = 1.65f;
+        [SerializeField] private string deployAnnouncement = "Komuta: Alarm üzerine doğudan takviye birlik yaklaşıyor!";
+        [SerializeField] private string deployThreatBanner = "ALARM · TAKVİYE BİRLİK GELİYOR";
+        [SerializeField] private AudioClip deployRadioClip;
 
         private bool _deployQueued;
         private Coroutine _deployRoutine;
@@ -33,6 +36,18 @@ namespace MobileTacticalFPS.Mission
             reinforcementSoldiers = soldiers;
             deployDelaySeconds = Mathf.Max(0f, delaySeconds);
             DeactivateAll();
+        }
+
+        public void ConfigureDetails(string groupId, string announcement, string threatBanner, AudioClip clip = null,
+            float maxHp = 75f, float damagePerShot = 5.5f, float burstCooldown = 1.65f)
+        {
+            if (!string.IsNullOrEmpty(groupId)) alarmGroupId = groupId;
+            if (!string.IsNullOrEmpty(announcement)) deployAnnouncement = announcement;
+            if (!string.IsNullOrEmpty(threatBanner)) deployThreatBanner = threatBanner;
+            if (clip) deployRadioClip = clip;
+            reinforcementMaxHealth = Mathf.Max(1f, maxHp);
+            reinforcementDamagePerShot = Mathf.Max(1f, damagePerShot);
+            reinforcementBurstCooldown = Mathf.Max(0.2f, burstCooldown);
         }
 
         private void Awake()
@@ -71,6 +86,7 @@ namespace MobileTacticalFPS.Mission
                 if (ai)
                 {
                     ai.SetAlarmGroupId(alarmGroupId);
+                    ai.ConfigureCombatBalance(reinforcementMaxHealth, reinforcementDamagePerShot, reinforcementBurstCooldown);
                     ai.ActivateAsReinforcement(threatPosition);
                 }
                 count++;
@@ -82,8 +98,13 @@ namespace MobileTacticalFPS.Mission
             if (ReinforcementsDeployed)
             {
                 if (!_presentation) _presentation = GetComponent<MissionPresentationController>();
-                _presentation?.Announce("Komuta: Alarm üzerine doğudan takviye birlik yaklaşıyor!", 5f);
-                _presentation?.ShowThreat(1f, "ALARM · TAKVİYE BİRLİK GELİYOR", 4f);
+                if (deployRadioClip)
+                    _presentation?.PlayAlert(deployRadioClip, deployAnnouncement, 5f, deployThreatBanner);
+                else
+                {
+                    _presentation?.Announce(deployAnnouncement, 5f);
+                    _presentation?.ShowThreat(1f, deployThreatBanner, 4f);
+                }
             }
         }
     }

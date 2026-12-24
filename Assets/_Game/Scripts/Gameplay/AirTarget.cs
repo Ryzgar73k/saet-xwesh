@@ -120,6 +120,16 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Min(0.1f)] private float evasionFrequency = 0.7f;
         [SerializeField] private bool requireLineOfSightToFire = true;
 
+        [Header("Opt-In Spline/Loop Telegraphed Air Attack")]
+        [SerializeField] private bool enableSplineOrLoopAirAttack = false;
+        [SerializeField, Min(1f)] private float airAttackInterval = 7.5f;
+        [SerializeField, Min(0.2f)] private float airTelegraphDuration = 1.35f;
+        [SerializeField, Min(1f)] private float airAttackDamage = 5.5f;
+        [SerializeField, Min(1)] private int airAttackBurstShots = 3;
+        [SerializeField, Min(1f)] private float airAttackSuppressionThreshold = 25f;
+        [SerializeField, Min(10f)] private float airAttackRange = 220f;
+        [SerializeField] private string airAttackThreatBanner = "HAVA SALDIRISI GELİYOR · SİPER AL";
+
         private Rigidbody _rb;
         private SphereCollider _generousCollider;
         private GameObject _activeSmoke;
@@ -153,9 +163,21 @@ namespace MobileTacticalFPS.Gameplay
         private float _prevChaseSpeed;
         private float _telegraphTimer;
         private bool _isTelegraphing;
+        private float _telegraphDamageTaken;
+        private float _nextSplineAirAttackAt;
         private GameObject _telegraphIndicator;
         private Renderer _telegraphRenderer;
         private Material _telegraphMaterial;
+        private Light _damageFireLight;
+        private float _damageFirePhase;
+        private ParticleSystem _stageSmokePs;
+        private Material _stageSmokeMat;
+        private LineRenderer _airTracer;
+        private Material _airTracerMat;
+        private float _airTracerHideAt;
+        private MissionSequenceController _sequence;
+        private MissionPresentationController _presentation;
+        private HealthComponent _playerHealth;
 
         [Header("Fair Fight Timing")]
         [Tooltip("Spline targets cannot escape (fail the mission) before this many seconds of active flight; they turn back instead.")]
@@ -173,7 +195,27 @@ namespace MobileTacticalFPS.Gameplay
         public bool HasEscaped { get; private set; }
         public bool IsCrashing => IsDefeated && !_hasHitGround;
         public bool HasImpactedGround => _hasHitGround;
+        public int DamageStage { get; private set; }
+        public bool IsTelegraphing => _isTelegraphing;
+        public int TelegraphCount { get; private set; }
+        public int AttacksFiredCount { get; private set; }
+        public bool WasAttackSuppressed { get; private set; }
         public float ProgressNormalized => _splineLength > 0.01f ? Mathf.Clamp01(_distanceAlongSpline / _splineLength) : 0f;
+
+        public void ConfigureAirCombat(bool enableAirAttack, float interval, float telegraphSec,
+            float damage, int burstShots, float suppressionThreshold, float range = 220f,
+            string threatBanner = null)
+        {
+            enableSplineOrLoopAirAttack = enableAirAttack;
+            airAttackInterval = Mathf.Max(1f, interval);
+            airTelegraphDuration = Mathf.Max(0.2f, telegraphSec);
+            airAttackDamage = Mathf.Max(0.5f, damage);
+            airAttackBurstShots = Mathf.Max(1, burstShots);
+            airAttackSuppressionThreshold = Mathf.Max(1f, suppressionThreshold);
+            airAttackRange = Mathf.Max(10f, range);
+            if (!string.IsNullOrEmpty(threatBanner)) airAttackThreatBanner = threatBanner;
+            _nextSplineAirAttackAt = Time.time + UnityEngine.Random.Range(airAttackInterval * 0.55f, airAttackInterval);
+        }
 
         /// <summary>Current flight speed (cruise speed on the route, chase speed while pursuing).</summary>
         public float CurrentSpeed
@@ -196,6 +238,8 @@ namespace MobileTacticalFPS.Gameplay
         {
             CurrentHealth = maxHealth;
             EnsurePhysicsComponents();
+            _sequence = FindAnyObjectByType<MissionSequenceController>();
+            _presentation = FindAnyObjectByType<MissionPresentationController>();
             if (useLoopedFlightPath && HasValidLoop())
                 InitializeLoopPosition();
             else
@@ -211,6 +255,7 @@ namespace MobileTacticalFPS.Gameplay
             float firstMin = Mathf.Max(0.5f, minFireInterval);
             float firstMax = Mathf.Max(firstMin, maxFireInterval);
             _nextRocketTime = Time.time + Random.Range(firstMin, firstMax);
+            _nextSplineAirAttackAt = Time.time + Random.Range(airAttackInterval * 0.55f, airAttackInterval);
         }
 
         private void EnsurePhysicsComponents()
@@ -263,11 +308,16 @@ namespace MobileTacticalFPS.Gameplay
         private void Update()
         {
             UpdateRotors(Time.deltaTime);
+            UpdateDamageFireFlicker();
+            if (_airTracer && _airTracer.enabled && Time.time >= _airTracerHideAt)
+                _airTracer.enabled = false;
 
             if (IsDefeated || HasEscaped)
                 return;
 
             UpdateFlight(Time.deltaTime);
+            if (movementMode != AirMovementMode.ChasePlayer && enableSplineOrLoopAirAttack)
+                UpdateSplineOrLoopAirAttack(Time.deltaTime);
         }
 
         private void UpdateRotors(float dt)
@@ -626,17 +676,28 @@ namespace MobileTacticalFPS.Gameplay
 
             if (telegraphing)
             {
-                _telegraphTimer -= dt;
-                UpdateTelegraphVisual();
-                if (_telegraphTimer <= 0f)
+                if (_sequence && _sequence.IsObserveOrBriefingActive)
                 {
                     EndAttackTelegraph();
-                    if (_chaseTarget && (!requireLineOfSightToFire || HasClearLineOfSightToPlayer()))
-                        FireDroneRocket();
-                    _nextRocketTime = Time.time + Random.Range(minFireInterval, maxFireInterval);
+                }
+                else
+                {
+                    _telegraphTimer -= dt;
+                    UpdateTelegraphVisual();
+                    if (_telegraphTimer <= 0f)
+                    {
+                        EndAttackTelegraph();
+                        if (_chaseTarget && (!requireLineOfSightToFire || HasClearLineOfSightToPlayer()))
+                        {
+                            AttacksFiredCount++;
+                            FireDroneRocket();
+                        }
+                        _nextRocketTime = Time.time + Random.Range(minFireInterval, maxFireInterval);
+                    }
                 }
             }
-            else if (Time.time >= _nextRocketTime && Time.time >= _lastGlobalDroneRocketTime + GlobalMinDroneVolleyGap && flatDistance < 48f)
+            else if ((!_sequence || !_sequence.IsObserveOrBriefingActive) &&
+                     Time.time >= _nextRocketTime && Time.time >= _lastGlobalDroneRocketTime + GlobalMinDroneVolleyGap && flatDistance < 48f)
             {
                 if (!requireLineOfSightToFire || HasClearLineOfSightToPlayer())
                     BeginAttackTelegraph();
@@ -649,10 +710,12 @@ namespace MobileTacticalFPS.Gameplay
                 return;
 
             _isTelegraphing = true;
-            _telegraphTimer = attackTelegraphDuration;
+            _telegraphDamageTaken = 0f;
+            TelegraphCount++;
+            _telegraphTimer = movementMode == AirMovementMode.ChasePlayer ? attackTelegraphDuration : airTelegraphDuration;
             _orbitDir = -_orbitDir;
 
-            // Visual telegraph: glowing charge orb at the drone's nose while it slows and aims.
+            // Visual telegraph: glowing charge orb at the aircraft nose while it winds up its attack.
             if (!_telegraphIndicator)
             {
                 Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
@@ -687,15 +750,136 @@ namespace MobileTacticalFPS.Gameplay
             if (_telegraphIndicator)
                 _telegraphIndicator.SetActive(true);
 
-            // Audio telegraph: rising warning beep so the player hears the attack wind-up.
+            // Audio + HUD telegraph warning
+            ProceduralCombatAudio.PlayAirTelegraphTone();
+            if (!_presentation) _presentation = FindAnyObjectByType<MissionPresentationController>();
+            string banner = movementMode == AirMovementMode.ChasePlayer
+                ? "DRONE ROKET KİLİDİ · SİPER AL"
+                : airAttackThreatBanner;
+            _presentation?.ShowThreat(0.95f, banner, Mathf.Max(1.0f, _telegraphTimer));
+
             if (AudioManager.Instance)
             {
                 AudioClip cue = AudioManager.Instance.MineBeepClip;
                 if (!cue)
                     cue = AudioManager.Instance.RpgLaunchClip;
                 if (cue)
-                    AudioManager.Instance.PlayAt(cue, transform.position, 0.85f, 0.02f, 0.8f);
+                    AudioManager.Instance.PlayAt(cue, transform.position, 0.72f, 0.02f, 0.8f);
             }
+        }
+
+        private void UpdateSplineOrLoopAirAttack(float dt)
+        {
+            if (!_sequence) _sequence = FindAnyObjectByType<MissionSequenceController>();
+            if (_sequence && _sequence.IsObserveOrBriefingActive)
+            {
+                if (_isTelegraphing) EndAttackTelegraph();
+                return;
+            }
+
+            if (!_chaseTarget)
+            {
+                PlayerMotor motor = FindAnyObjectByType<PlayerMotor>();
+                if (motor)
+                {
+                    _chaseTarget = motor.transform;
+                    _playerHealth = motor.GetComponent<HealthComponent>();
+                }
+                if (!_chaseTarget) return;
+            }
+            if (_playerHealth && _playerHealth.IsDead)
+            {
+                if (_isTelegraphing) EndAttackTelegraph();
+                return;
+            }
+
+            float dist = Vector3.Distance(transform.position, _chaseTarget.position);
+            if (_isTelegraphing)
+            {
+                _telegraphTimer -= dt;
+                UpdateTelegraphVisual();
+                if (_telegraphTimer <= 0f)
+                {
+                    EndAttackTelegraph();
+                    FireSplineAirAttackBurst();
+                    _nextSplineAirAttackAt = Time.time + airAttackInterval;
+                }
+            }
+            else if (Time.time >= _nextSplineAirAttackAt && dist <= airAttackRange)
+            {
+                BeginAttackTelegraph();
+            }
+        }
+
+        private void FireSplineAirAttackBurst()
+        {
+            if (!_chaseTarget) return;
+            Vector3 origin = transform.position + transform.forward * 1.4f + Vector3.down * 0.5f;
+            Vector3 target = _chaseTarget.position + Vector3.up * 1.1f;
+            Vector3 dir = (target - origin).normalized;
+            float dist = Vector3.Distance(origin, target);
+            Vector3 end = target;
+
+            RaycastHit[] hits = Physics.RaycastAll(origin, dir, dist + 6f, ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider col = hits[i].collider;
+                if (!col || col.transform.IsChildOf(transform) || col.GetComponentInParent<AirTarget>() != null) continue;
+                end = hits[i].point;
+                if (col.transform.IsChildOf(_chaseTarget))
+                {
+                    if (!_playerHealth) _playerHealth = _chaseTarget.GetComponent<HealthComponent>();
+                    _playerHealth?.TakeDamage(new DamageInfo
+                    {
+                        Amount = airAttackDamage * Mathf.Max(1, airAttackBurstShots) * 0.55f,
+                        Type = DamageType.Bullet,
+                        Source = gameObject,
+                        Victim = _chaseTarget.gameObject,
+                        HitPoint = hits[i].point,
+                        HitNormal = hits[i].normal,
+                        Direction = dir
+                    });
+                }
+                else
+                {
+                    ImpactVfxSpawner.SpawnImpact(hits[i].point, hits[i].normal, ImpactSurface.Concrete);
+                }
+                break;
+            }
+
+            ShowAirTracer(origin, end);
+            AttacksFiredCount++;
+            if (AudioManager.Instance && AudioManager.Instance.HmgShotClip)
+                AudioManager.Instance.PlayAt(AudioManager.Instance.HmgShotClip, origin, 0.58f, 0.08f, 0.72f);
+        }
+
+        private void ShowAirTracer(Vector3 start, Vector3 end)
+        {
+            if (!_airTracer)
+            {
+                GameObject go = new GameObject("AirAttackTracer");
+                go.transform.SetParent(transform, false);
+                _airTracer = go.AddComponent<LineRenderer>();
+                _airTracer.positionCount = 2;
+                _airTracer.startWidth = 0.11f;
+                _airTracer.endWidth = 0.04f;
+                _airTracer.useWorldSpace = true;
+                _airTracer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                _airTracer.receiveShadows = false;
+                Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                if (sh)
+                {
+                    _airTracerMat = new Material(sh) { name = "Proc_AirTracer" };
+                    _airTracer.sharedMaterial = _airTracerMat;
+                }
+                _airTracer.startColor = new Color(1f, 0.85f, 0.25f, 0.95f);
+                _airTracer.endColor = new Color(1f, 0.28f, 0.08f, 0.55f);
+            }
+            _airTracer.SetPosition(0, start);
+            _airTracer.SetPosition(1, end);
+            _airTracer.enabled = true;
+            _airTracerHideAt = Time.time + 0.14f;
         }
 
         private void UpdateTelegraphVisual()
@@ -703,8 +887,9 @@ namespace MobileTacticalFPS.Gameplay
             if (!_telegraphIndicator || !_telegraphRenderer || !_telegraphMaterial)
                 return;
 
-            float progress = attackTelegraphDuration > 0.001f
-                ? Mathf.Clamp01(1f - _telegraphTimer / attackTelegraphDuration)
+            float dur = movementMode == AirMovementMode.ChasePlayer ? attackTelegraphDuration : airTelegraphDuration;
+            float progress = dur > 0.001f
+                ? Mathf.Clamp01(1f - _telegraphTimer / dur)
                 : 1f;
             float pulse = 0.7f + 0.3f * Mathf.Sin(Time.time * 28f);
             float scale = Mathf.Lerp(0.15f, 0.55f, progress) * pulse;
@@ -728,6 +913,10 @@ namespace MobileTacticalFPS.Gameplay
         {
             if (_telegraphMaterial)
                 Destroy(_telegraphMaterial);
+            if (_stageSmokeMat)
+                Destroy(_stageSmokeMat);
+            if (_airTracerMat)
+                Destroy(_airTracerMat);
         }
 
         private bool HasClearLineOfSightToPlayer()
@@ -880,9 +1069,23 @@ namespace MobileTacticalFPS.Gameplay
                 ImpactVfxSpawner.SpawnImpact(info.HitPoint, info.HitNormal.sqrMagnitude > 0.001f ? info.HitNormal : Vector3.up, ImpactSurface.Metal);
             ProceduralCombatAudio.PlayHitmarker(false, CurrentHealth <= 0f);
 
-            // Start light damage smoke once below 50% HP so wounded aircraft stay readable in the sky.
-            if (CurrentHealth > 0f && CurrentHealth <= maxHealth * 0.5f && !_activeSmoke && wreckSmokeVfxPrefab)
-                _activeSmoke = Instantiate(wreckSmokeVfxPrefab, transform.position, Quaternion.identity, transform);
+            // Suppression check: landing enough damage during telegraph cancels the air attack.
+            if (_isTelegraphing && CurrentHealth > 0f)
+            {
+                _telegraphDamageTaken += finalDamage;
+                if (_telegraphDamageTaken >= airAttackSuppressionThreshold)
+                {
+                    WasAttackSuppressed = true;
+                    EndAttackTelegraph();
+                    _nextSplineAirAttackAt = Time.time + airAttackInterval * 1.15f;
+                    _nextRocketTime = Time.time + Mathf.Max(minFireInterval, 3.5f);
+                    if (!_presentation) _presentation = FindAnyObjectByType<MissionPresentationController>();
+                    _presentation?.ShowThreat(0.2f, "SALDIRI BASTIRILDI!", 1.4f);
+                }
+            }
+
+            // Graduated damage stages: Stage 1 (<=65% smoke), Stage 2 (<=35% heavy smoke + fire light)
+            UpdateDamageStage();
 
             // Apply damage juke boost for evasive maneuvers
             if (evasionAmplitude > 0.01f)
@@ -894,13 +1097,98 @@ namespace MobileTacticalFPS.Gameplay
                 BeginCrash(info);
         }
 
+        private void UpdateDamageStage()
+        {
+            float ratio = maxHealth > 0.01f ? CurrentHealth / maxHealth : 0f;
+            if (ratio <= 0f)
+            {
+                DamageStage = 3;
+                return;
+            }
+            if (ratio <= 0.35f && DamageStage < 2)
+            {
+                DamageStage = 2;
+                EnsureDamageSmoke(heavy: true);
+                EnsureDamageFireLight();
+            }
+            else if (ratio <= 0.65f && DamageStage < 1)
+            {
+                DamageStage = 1;
+                EnsureDamageSmoke(heavy: false);
+            }
+        }
+
+        private void EnsureDamageSmoke(bool heavy)
+        {
+            if (!_activeSmoke && wreckSmokeVfxPrefab)
+                _activeSmoke = Instantiate(wreckSmokeVfxPrefab, transform.position, Quaternion.identity, transform);
+
+            if (!_stageSmokePs)
+            {
+                GameObject go = new GameObject("AirDamageSmoke");
+                go.transform.SetParent(transform, false);
+                go.transform.localPosition = Vector3.zero;
+                _stageSmokePs = go.AddComponent<ParticleSystem>();
+                var main = _stageSmokePs.main;
+                main.playOnAwake = true;
+                main.loop = true;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 32;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.8f, 1.5f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.3f, 0.9f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.75f, 1.6f);
+                main.gravityModifier = -0.08f;
+                var emission = _stageSmokePs.emission;
+                emission.enabled = true;
+                emission.rateOverTime = heavy ? 22f : 10f;
+                var r = go.GetComponent<ParticleSystemRenderer>();
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                if (sh)
+                {
+                    _stageSmokeMat = new Material(sh) { name = "Proc_AirDamageSmoke" };
+                    r.sharedMaterial = _stageSmokeMat;
+                }
+            }
+            var mainMod = _stageSmokePs.main;
+            mainMod.startColor = heavy ? new Color(0.14f, 0.12f, 0.12f, 0.78f) : new Color(0.38f, 0.36f, 0.36f, 0.55f);
+            var em = _stageSmokePs.emission;
+            em.rateOverTime = heavy ? 22f : 10f;
+        }
+
+        private void EnsureDamageFireLight()
+        {
+            if (_damageFireLight) return;
+            GameObject go = new GameObject("AirDamageFireLight");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = Vector3.zero;
+            _damageFireLight = go.AddComponent<Light>();
+            _damageFireLight.type = LightType.Point;
+            _damageFireLight.color = new Color(1f, 0.45f, 0.12f);
+            _damageFireLight.range = 10f;
+            _damageFireLight.intensity = 4.5f;
+            _damageFireLight.shadows = LightShadows.None;
+            _damageFirePhase = Random.Range(0f, 6.28f);
+        }
+
+        private void UpdateDamageFireFlicker()
+        {
+            if (!_damageFireLight || !_damageFireLight.enabled) return;
+            float flicker = 0.72f + 0.28f * Mathf.Sin(Time.time * 18f + _damageFirePhase);
+            _damageFireLight.intensity = (IsDefeated ? 6.0f : 4.2f) * flicker;
+        }
+
         private void BeginCrash(DamageInfo fatalInfo)
         {
             if (IsDefeated)
                 return;
 
             IsDefeated = true;
+            DamageStage = 3;
             EndAttackTelegraph();
+            EnsureDamageSmoke(heavy: true);
+            EnsureDamageFireLight();
 
             if (_rb)
             {

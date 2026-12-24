@@ -83,6 +83,7 @@ namespace MobileTacticalFPS.Weapons
         public static EmplacementWeapon ActiveMounted { get; private set; }
 
         public bool IsMounted { get; private set; }
+        public bool IsFireExternallyLocked { get; private set; }
         public bool IsPlayerInRange => _playerInRange;
         public bool IsOverheated => _isOverheated;
         public float HeatNormalized => Mathf.Clamp01(_heat);
@@ -288,9 +289,14 @@ namespace MobileTacticalFPS.Weapons
             ApplyTurretRotation();
         }
 
+        public void SetExternalFireLock(bool locked)
+        {
+            IsFireExternallyLocked = locked;
+        }
+
         public bool TryFireOncePublic()
         {
-            if (!IsMounted || _isOverheated || Time.time < _nextFireTime)
+            if (!IsMounted || IsFireExternallyLocked || _isOverheated || Time.time < _nextFireTime)
                 return false;
 
             FireSingleShot();
@@ -314,7 +320,7 @@ namespace MobileTacticalFPS.Weapons
             if (_cameraController)
                 _cameraController.SetFovOverride(_inputSource.AimHeld ? adsFov : mountFov);
 
-            if (_inputSource.FireHeld && !_isOverheated && Time.time >= _nextFireTime)
+            if (_inputSource.FireHeld && !IsFireExternallyLocked && !_isOverheated && Time.time >= _nextFireTime)
                 FireSingleShot();
         }
 

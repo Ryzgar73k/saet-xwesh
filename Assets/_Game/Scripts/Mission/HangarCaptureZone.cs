@@ -24,7 +24,7 @@ namespace MobileTacticalFPS.Mission
     /// Implements IMissionTarget for integration with MissionManager.
     /// </summary>
     [DisallowMultipleComponent]
-    public class HangarCaptureZone : MonoBehaviour, IMissionTarget
+    public class HangarCaptureZone : MonoBehaviour, IMissionTarget, IMissionStageSource
     {
         [Header("Capture Zone Settings")]
         [SerializeField] private string targetDisplayName = "HANGAR KONTROL NOKTASI";
@@ -41,6 +41,9 @@ namespace MobileTacticalFPS.Mission
         [SerializeField] private Transform reinforcementEntranceA;
         [SerializeField] private Transform reinforcementEntranceB;
         [SerializeField, Min(0.5f)] private float reinforcementSpawnSpread = 2.2f;
+        [SerializeField] private AudioClip exteriorRadioClip;
+        [SerializeField] private AudioClip captureRadioClip;
+        [SerializeField] private AudioClip counterAttackRadioClip;
 
         [Header("Visual Feedback")]
         [SerializeField] private Color captureColorEmerald = new Color(0.18f, 0.95f, 0.45f, 1f);
@@ -61,8 +64,9 @@ namespace MobileTacticalFPS.Mission
 
         private readonly List<EnemySoldierAI> _exteriorGuards = new List<EnemySoldierAI>();
         private readonly List<EnemySoldierAI> _interiorGuards = new List<EnemySoldierAI>();
-        private readonly List<EnemySoldierAI> _waveGuards = new List<EnemySoldierAI>();
+        private List<EnemySoldierAI> _waveGuards = new List<EnemySoldierAI>();
         private MissionManager _missionManager;
+        private MissionPresentationController _presentation;
         private int _pendingWaveSpawns;
         private int _totalWaveGuards;
         private bool _captureNoticeShown;
@@ -79,6 +83,45 @@ namespace MobileTacticalFPS.Mission
         public int ExteriorGuardsRemaining { get; private set; }
         public int InteriorGuardsRemaining { get; private set; }
         public int WaveGuardsRemaining { get; private set; }
+
+        public void ConfigureRaidRadio(AudioClip exterior, AudioClip capture, AudioClip counterAttack)
+        {
+            exteriorRadioClip = exterior;
+            captureRadioClip = capture;
+            counterAttackRadioClip = counterAttack;
+        }
+
+        public bool IsStageComplete(int stageId)
+        {
+            return stageId switch
+            {
+                1 => RaidPhase == HangarRaidPhase.InfiltrationCapture || RaidPhase == HangarRaidPhase.CounterAttackDefense || RaidPhase == HangarRaidPhase.Completed,
+                2 => RaidPhase == HangarRaidPhase.CounterAttackDefense || RaidPhase == HangarRaidPhase.Completed,
+                3 => RaidPhase == HangarRaidPhase.Completed || IsDefeated,
+                _ => IsDefeated
+            };
+        }
+
+        public float StageProgress(int stageId)
+        {
+            switch (stageId)
+            {
+                case 1:
+                    if (IsStageComplete(1)) return 1f;
+                    int extTotal = Mathf.Max(1, _exteriorGuards.Count);
+                    return Mathf.Clamp01(1f - (float)CountAlive(_exteriorGuards) / extTotal);
+                case 2:
+                    if (IsStageComplete(2)) return 1f;
+                    if (RaidPhase != HangarRaidPhase.InfiltrationCapture) return 0f;
+                    return Mathf.Clamp01(_progress);
+                case 3:
+                    if (IsStageComplete(3)) return 1f;
+                    if (RaidPhase != HangarRaidPhase.CounterAttackDefense || _totalWaveGuards <= 0) return 0f;
+                    return Mathf.Clamp01(1f - (float)(CountAlive(_waveGuards) + _pendingWaveSpawns) / _totalWaveGuards);
+                default:
+                    return IsDefeated ? 1f : 0f;
+            }
+        }
 
         public event Action<IMissionTarget> TargetDefeated;
 #pragma warning disable CS0067
@@ -101,6 +144,7 @@ namespace MobileTacticalFPS.Mission
             _missionHud = FindAnyObjectByType<MissionHudController>();
             _playerHud = FindAnyObjectByType<PlayerHudController>();
             _missionManager = FindAnyObjectByType<MissionManager>();
+            _presentation = FindAnyObjectByType<MissionPresentationController>();
             _cachedGuards = FindObjectsByType<EnemySoldierAI>(FindObjectsInactive.Exclude);
 
             if (useThreePhaseRaid)
@@ -379,6 +423,9 @@ namespace MobileTacticalFPS.Mission
                 _isCapturing = false;
                 if (_playerHud)
                     _playerHud.ShowKillConfirm("AŞAMA 2: HANGARA SIZ!");
+                if (!_presentation) _presentation = FindAnyObjectByType<MissionPresentationController>();
+                if (captureRadioClip)
+                    _presentation?.PlayAlert(captureRadioClip, "Komuta: Dış avlu temiz! Hangara sız ve kontrol noktasını ele geçir.", 5f, "AŞAMA 2: HANGARA SIZ");
                 if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)
                     AudioManager.Instance.PlayUi(AudioManager.Instance.MineBeepClip, 0.7f);
                 PublishObjectiveHud(true);
@@ -482,6 +529,9 @@ namespace MobileTacticalFPS.Mission
 
             if (_playerHud)
                 _playerHud.ShowKillConfirm("AŞAMA 3: KARŞI SALDIRI!");
+            if (!_presentation) _presentation = FindAnyObjectByType<MissionPresentationController>();
+            if (counterAttackRadioClip)
+                _presentation?.PlayAlert(counterAttackRadioClip, "Komuta: Karşı saldırı dalgaları girişlerden yaklaşıyor! Mevzini koru.", 5f, "AŞAMA 3: KARŞI SALDIRI");
             if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)
                 AudioManager.Instance.PlayUi(AudioManager.Instance.MineBeepClip, 0.9f);
 

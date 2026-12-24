@@ -149,6 +149,7 @@ namespace MobileTacticalFPS.Gameplay
         private float _pendingAllyAlarmUntil = -1f;
         private Vector3 _pendingAllyAlarmPos;
         private bool _hasPendingAllyAlarm;
+        private MissionSequenceController _sequence;
         private bool _wasSeeingPlayer;
         private float _baseAgentSpeed = -1f;
         private int _suppressiveShotsRemaining;
@@ -185,6 +186,7 @@ namespace MobileTacticalFPS.Gameplay
         {
             _currentHealth = maxHealth;
             _agent = GetComponent<NavMeshAgent>();
+            _sequence = FindAnyObjectByType<MissionSequenceController>();
             if (!visualRoot) visualRoot = transform.Find("VisualRoot") ?? transform;
             if (!eyePoint) eyePoint = transform.Find("VisualRoot/HeadPivot") ?? transform;
             if (!muzzlePoint) muzzlePoint = transform.Find("VisualRoot/RightArmPivot/WeaponMuzzle") ?? transform;
@@ -262,6 +264,11 @@ namespace MobileTacticalFPS.Gameplay
             TickPendingAllyAlarm();
 
             ResolvePlayer();
+            if (_sequence && _sequence.IsObserveOrBriefingActive)
+            {
+                UpdateProceduralLimbs(Time.deltaTime, aiming: false);
+                return;
+            }
             if (!_playerTransform || (_playerHealth && _playerHealth.IsDead))
             {
                 SetState(EnemySoldierState.PatrolGuard);
@@ -339,6 +346,14 @@ namespace MobileTacticalFPS.Gameplay
         {
             get => gunshotHearingRadius;
             set => gunshotHearingRadius = Mathf.Max(1f, value);
+        }
+
+        public void ConfigureCombatBalance(float hp, float dmgPerShot, float burstCd)
+        {
+            maxHealth = Mathf.Max(1f, hp);
+            _currentHealth = Mathf.Min(_currentHealth > 0f ? _currentHealth : maxHealth, maxHealth);
+            damagePerShot = Mathf.Max(0.5f, dmgPerShot);
+            burstCooldown = Mathf.Max(0.2f, burstCd);
         }
 
         public float LocalAlarmRadius

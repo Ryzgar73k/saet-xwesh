@@ -39,6 +39,8 @@ namespace MobileTacticalFPS.Mission
         public bool plantSitesInOrder;
         public bool detonateAllMines;
         public bool lockUntilRadioEnds;
+        [Tooltip("Observe fazında kamera odak ve telsiz brifingi bitince otomatik ilerler.")]
+        public bool autoAdvanceAfterFocus;
         [Min(0.1f)] public float holdSeconds = 10f;
         public MonoBehaviour[] targets;
         public MonoBehaviour stageSource;
@@ -72,6 +74,7 @@ namespace MobileTacticalFPS.Mission
         public event Action<MissionPhase, float> PhaseProgressed;
         public bool IsRunning => _phaseIndex >= 0 && phases != null && _phaseIndex < phases.Length;
         public bool IsTargetPhase => IsRunning && phases[_phaseIndex].kind == MissionPhaseKind.DefeatTargets;
+        public bool IsObserveOrBriefingActive => IsRunning && CurrentPhase != null && CurrentPhase.kind == MissionPhaseKind.Observe;
         public MissionPhase CurrentPhase => IsRunning ? phases[_phaseIndex] : null;
         public int PhaseIndex => _phaseIndex;
         public string CurrentObjective => CurrentPhase?.objective ?? string.Empty;
@@ -287,6 +290,20 @@ namespace MobileTacticalFPS.Mission
                     progress = Mathf.Clamp01(1f - distance / Mathf.Max(phase.radius * 4f, 1f));
                     return distance <= phase.radius;
                 case MissionPhaseKind.Observe:
+                    if (phase.autoAdvanceAfterFocus)
+                    {
+                        bool holdingFocus = _presentation && (_presentation.IsCameraFocusActive || _presentation.IsBriefingHeld);
+                        if (holdingFocus)
+                        {
+                            float elapsedFocus = _presentation.ElapsedInCurrentPhase;
+                            float expected = Mathf.Max(0.5f, phase.cameraFocusSeconds);
+                            progress = Mathf.Clamp01(elapsedFocus / (expected + Mathf.Max(0.1f, phase.holdSeconds))) * 0.9f;
+                            return false;
+                        }
+                        _holdElapsed += Time.deltaTime;
+                        progress = Mathf.Clamp01(0.9f + 0.1f * (_holdElapsed / Mathf.Max(0.1f, phase.holdSeconds)));
+                        return _holdElapsed >= Mathf.Max(0.1f, phase.holdSeconds);
+                    }
                     if (!_player || !phase.location || !phase.observationTarget ||
                         !_presentation || !_presentation.ActiveCamera) return false;
                     Vector3 pp = _player.transform.position;
