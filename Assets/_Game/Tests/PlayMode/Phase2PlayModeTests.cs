@@ -1914,6 +1914,23 @@ namespace MobileTacticalFPS.Tests
             Assert.Less(camCtrl.CurrentLandingDip, 0.015f, "Landing dip must recover smoothly back near zero.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_Convoy_TireDustPlumeEmitsWhenMovingAndStopsOnBlast()
+        {
+            yield return LoadLevel01();
+            yield return null;
+
+            ConvoyVehicle lead = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            Assert.IsNotNull(lead);
+            lead.ReleaseDeparture(0f);
+            yield return new WaitForSeconds(0.35f);
+            Assert.IsTrue(lead.IsDustPlumeEmitting, "Moving convoy Hummer must emit tire dust plume.");
+
+            lead.ApplyBlastImpulse(lead.transform.position, 8f, 4f, 4f);
+            yield return new WaitForSeconds(0.15f);
+            Assert.IsFalse(lead.IsDustPlumeEmitting, "Destroyed convoy Hummer must stop tire dust plume.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

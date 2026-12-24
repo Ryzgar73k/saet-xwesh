@@ -94,7 +94,7 @@ namespace MobileTacticalFPS.Mission
             _mines = FindAnyObjectByType<MinePlantingController>();
             _player = FindAnyObjectByType<PlayerMotor>();
             if (_player) _playerHealth = _player.GetComponent<MobileTacticalFPS.Combat.HealthComponent>();
-            _vehicles = FindObjectsByType<ConvoyVehicle>(FindObjectsSortMode.None);
+            _vehicles = FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Include);
             if (_mines && phases != null)
                 foreach (MissionPhase phase in phases)
                     if (phase.kind == MissionPhaseKind.PlantMines && phase.location)

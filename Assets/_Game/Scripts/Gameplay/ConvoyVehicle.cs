@@ -90,6 +90,8 @@ namespace FpsGame.Gameplay
         private Collider[] _ownColliders;
         private GameObject _headlightsRoot;
         private AudioSource _engineAudio;
+        private ParticleSystem _dustPlume;
+        private Material _dustMat;
         private Light _wreckFireLight;
         private float _wreckFireBaseIntensity;
         private float _wreckFirePhase;
@@ -115,6 +117,7 @@ namespace FpsGame.Gameplay
         public bool IsDefeated => IsHitByBlast;
         public bool HasEscaped { get; private set; }
         public bool IsEngineAudioPlaying => _engineAudio && _engineAudio.isPlaying;
+        public bool IsDustPlumeEmitting => _dustPlume && _dustPlume.emission.rateOverTime.constant > 0.1f;
         public bool HasWreckFireLight => _wreckFireLight && _wreckFireLight.enabled;
         public bool RouteComplete => _routeComplete;
         public float SplineProgress => _splineT;
@@ -159,7 +162,63 @@ namespace FpsGame.Gameplay
             InitializePath();
             SnapToGround();
             InitializeEngineAudio();
+            InitializeDustPlume();
             _initialized = true;
+        }
+
+        private void InitializeDustPlume()
+        {
+            if (_dustPlume) return;
+            GameObject go = new GameObject("Hummer_TireDust");
+            go.transform.SetParent(transform, false);
+            go.transform.localPosition = new Vector3(0f, 0.25f, -2.2f);
+            _dustPlume = go.AddComponent<ParticleSystem>();
+            var main = _dustPlume.main;
+            main.playOnAwake = true;
+            main.loop = true;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 24;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.85f, 1.35f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.4f, 1.1f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
+            main.gravityModifier = -0.04f;
+            main.startColor = new Color(0.62f, 0.54f, 0.44f, 0.24f);
+            var emission = _dustPlume.emission;
+            emission.enabled = true;
+            emission.rateOverTime = 0f;
+            var shape = _dustPlume.shape;
+            shape.enabled = true;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(1.5f, 0.2f, 0.4f);
+            var colOverLife = _dustPlume.colorOverLifetime;
+            colOverLife.enabled = true;
+            Gradient g = new Gradient();
+            g.SetKeys(
+                new[] { new GradientColorKey(new Color(0.66f, 0.57f, 0.46f), 0f), new GradientColorKey(new Color(0.52f, 0.46f, 0.40f), 1f) },
+                new[] { new GradientAlphaKey(0.28f, 0f), new GradientAlphaKey(0f, 1f) });
+            colOverLife.color = g;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            Shader sh = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (sh)
+            {
+                _dustMat = new Material(sh) { name = "Proc_ConvoyDust" };
+                r.sharedMaterial = _dustMat;
+            }
+        }
+
+        private void UpdateDustPlume()
+        {
+            if (!_dustPlume) return;
+            var emission = _dustPlume.emission;
+            bool moving = !IsHitByBlast && !HasEscaped && !_routeComplete && !_departureHeld && Time.time >= _departureAt && _currentSpeedScale > 0.05f;
+            emission.rateOverTime = moving ? Mathf.Lerp(4f, 12f, Mathf.Clamp01(_currentSpeedScale)) : 0f;
+        }
+
+        private void OnDestroy()
+        {
+            if (_dustMat) Destroy(_dustMat);
         }
 
         private void InitializeEngineAudio()
@@ -287,6 +346,7 @@ namespace FpsGame.Gameplay
             if (IsHitByBlast)
             {
                 StopEngineAudio();
+                UpdateDustPlume();
                 KeepWreckInBounds();
                 return;
             }
@@ -294,11 +354,13 @@ namespace FpsGame.Gameplay
             if (_routeComplete || HasEscaped || _departureHeld)
             {
                 UpdateEngineAudio();
+                UpdateDustPlume();
                 return;
             }
 
             UpdateOvertakeState();
             UpdateEngineAudio();
+            UpdateDustPlume();
 
             if (_useSpline)
                 FollowSpline(Time.fixedDeltaTime);
@@ -373,6 +435,7 @@ namespace FpsGame.Gameplay
             _routeComplete = true;
             DisableHeadlights();
             StopEngineAudio();
+            UpdateDustPlume();
 
             if (_rigidbody)
             {

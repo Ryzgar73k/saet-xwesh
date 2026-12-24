@@ -136,7 +136,7 @@ namespace MobileTacticalFPS.Mission
             _player = FindAnyObjectByType<PlayerMotor>();
             if (_player) _health = _player.GetComponent<HealthComponent>();
             _hud = FindAnyObjectByType<PlayerHudController>();
-            _searchlights = FindObjectsByType<TowerSearchlight>(FindObjectsSortMode.None);
+            _searchlights = FindObjectsByType<TowerSearchlight>(FindObjectsInactive.Include);
             _sequence.PhaseEntered += OnPhaseEntered;
             EnemySoldierAI.OnPlayerSpotted += OnSoldierSpotted;
             if (vehicles != null)
@@ -476,7 +476,7 @@ namespace MobileTacticalFPS.Mission
             if (_soldiersAlarmed) return;
             _soldiersAlarmed = true;
             Vector3 threat = _player ? _player.transform.position : transform.position;
-            foreach (DormantEnemyGroup group in FindObjectsByType<DormantEnemyGroup>(FindObjectsSortMode.None))
+            foreach (DormantEnemyGroup group in FindObjectsByType<DormantEnemyGroup>(FindObjectsInactive.Include))
                 if (group && group.RespondsToAlarm) group.RaiseAlarm(threat);
         }
 

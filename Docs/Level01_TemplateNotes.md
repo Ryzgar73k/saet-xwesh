@@ -35,7 +35,11 @@ Tüm çekirdek sistemler modülerdir ve yeni sahneler tarafından otomatik miras
 - **Derin Gunplay & Prosedürel Ses (Aşama 10):** `EnemySoldierAI` mermi/patlama yönünün tersine devrilme + yere düşme toz efekti; `WeaponController` AK-74 pirinç kovan fırlatma + gecikmeli metal çınlama, namlu dumanı ve çömelirken sakinleşen ADS nefes salınımı; `ProceduralCombatAudio` genişletmesi (`WeaponSwitch`, `CrouchRustle`, `ShellPing`, düşük can `Heartbeat`, `ReconPing`).
 - **Taktik Derinlik (Aşama 11):** Gözlem fazında (`Observe`) bakış açısına giren kule ve konvoy araçlarını işaretleyen dünya-uzayı elmas etiketler (`MissionPresentationController.TryTagReconTarget`, Faz 6+ temizlenir); siper arkasına kaçan oyuncuya yönelik düşman bastırma atışı (`EnemySoldierAI.FireSuppressiveShot`).
 
-## 5. PC + Mobil URP & Doğrulama Standardı
+## 5. Aşama 12–13 Atmosfer, Hissiyat & Temizlik
+- **Ufuk Kanyon Sırtları & Kamera/Ses Cila (Aşama 12):** `BuildRidgeRing` üçgen sarım yönü vadi içine çevrilerek 360° iki katmanlı dağ silueti PC ve Mobile URP'de görünür hâle getirildi; zırhlı araç sekme HUD uyarısı (`"ZIRHLI ARAÇ · MAYIN KULLAN"`), iniş kamera esnemesi (`CameraModeController.TriggerLandingDip`), telsiz açılış klik sesi (`RadioSquelch`) ve görev zafer/yenilgi sesleri eklendi.
+- **Konvoy Tozu & Sıfır CS0618 Uyarısı (Aşama 13):** `ConvoyVehicle` hareket hâlindeyken arka tekerleklerden çöl tozu çıkarır ve patlama/kaçışta keser; `MissionSequenceController` ve `ConvoyEncounterController` içindeki eski `FindObjectsSortMode` çağrıları temizlendi.
+
+## 6. PC + Mobil URP & Doğrulama Standardı
 - `Mobile_RPAsset` (`ShadowDistance: 80`, `AdditionalLightsShadowmapResolution: 1024`) ve `PC_RPAsset` (`ShadowDistance: 95`) her görsel değişiklikte GPU çekimleriyle birlikte doğrulanır.
 - Static dekorasyonlarda `BatchingStatic` (`NavMeshSurface` zaten `PhysicsColliders` toplar; `NavigationStatic` gereksiz uyarı üretmez).
-- Her aşama sonunda 0 derleme hatası + PlayMode test suite (`Level01_|Phase4_1ControlsFixTests`, hedef: **33/33 Passed**) ve temiz lokal commit.
+- Her aşama sonunda 0 derleme hatası + PlayMode test suite (`Level01_|Phase4_1ControlsFixTests`, hedef: **35/35 Passed**) ve temiz lokal commit.
