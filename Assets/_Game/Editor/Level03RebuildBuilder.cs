@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using MobileTacticalFPS.Combat;
 using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.Mission;
 using MobileTacticalFPS.Player;
@@ -174,21 +175,21 @@ namespace MobileTacticalFPS.Editor
                 new Vector3(0f, 0f, 7f), new Vector3(0f, 0f, 18f), new Vector3(4f, 0f, 30f)
             }, 3.2f, GroundHeight, pathMat);
 
-            // 4. Four low tactical cover stations framing the player without blocking sky sightlines
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_NW", -11f, 11f, new Vector3(4.2f, 1.35f, 0.9f), 40f, GroundHeight, coverMat, trimMat, steelMat, true);
+            // 4. Tactical concrete cover stations tall enough to break elevated drone LOS without blocking open sky sightlines
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_NW", -11f, 11f, new Vector3(4.2f, 1.85f, 0.9f), 40f, GroundHeight, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Cover_NW_Crate", StylizedLevelKit.Box003, -9.2f, 9.6f, 25f, GroundHeight, true);
 
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_NE", 11f, 11f, new Vector3(4.2f, 1.35f, 0.9f), -40f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_NE", 11f, 11f, new Vector3(4.2f, 1.85f, 0.9f), -40f, GroundHeight, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Cover_NE_Barrel", StylizedLevelKit.Barrel005, 9.2f, 9.6f, 15f, GroundHeight, true);
 
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_W", -14.5f, -1f, new Vector3(4.2f, 1.35f, 0.9f), 90f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_W", -14.5f, -1f, new Vector3(4.2f, 1.85f, 0.9f), 90f, GroundHeight, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Cover_W_Box", StylizedLevelKit.Box005, -13.0f, -3.2f, 12f, GroundHeight, true);
 
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_E", 14.5f, -1f, new Vector3(4.2f, 1.35f, 0.9f), -90f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_E", 14.5f, -1f, new Vector3(4.2f, 1.85f, 0.9f), -90f, GroundHeight, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Cover_E_Tires", StylizedLevelKit.Tires001, 13.0f, -3.2f, -20f, GroundHeight, false);
 
-            // Low parapet right at front pad edge
-            StylizedLevelKit.BuildConcreteWall(root.transform, "FrontParapet", 0f, 6.2f, new Vector3(6.8f, 1.12f, 0.72f), 0f, GroundHeight, coverMat, trimMat, steelMat, true);
+            // Front parapet at pad edge: clear sky view from pad center, blocks drone LOS/rockets when tucked behind it
+            StylizedLevelKit.BuildConcreteWall(root.transform, "FrontParapet", 0f, 6.2f, new Vector3(6.8f, 1.72f, 0.72f), 0f, GroundHeight, coverMat, trimMat, steelMat, true);
 
             // 5. Outpost buildings on grounded concrete foundation pads
             StylizedLevelKit.BuildPropFoundation(root.transform, "WestCamp_TentPad", -22f, -16f, 35f, 7.2f, 5.4f, GroundHeight, trimMat);
@@ -284,20 +285,21 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
             StylizedLevelKit.BuildPerimeterBounds(root.transform, -48f, 48f, -48f, 48f, 22f);
 
-            // 9. Verify & neatly elevate all 6 assault drones in open sky
+            // 9. Keep all 6 assault drones active at start and frame them neatly in open front sky
             AirTarget[] drones = UnityEngine.Object.FindObjectsByType<AirTarget>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             Array.Sort(drones, (a, b) => string.CompareOrdinal(a.name, b.name));
             Vector3[] skyPos =
             {
-                new Vector3(-22f, 10.5f, 24f),
-                new Vector3(0f, 12.0f, 30f),
-                new Vector3(22f, 10.5f, 26f),
-                new Vector3(-26f, 14.0f, 38f),
-                new Vector3(26f, 14.0f, 40f),
+                new Vector3(-14f, 10.5f, 24f),
+                new Vector3(0f, 12.0f, 28f),
+                new Vector3(14f, 10.5f, 25f),
+                new Vector3(-20f, 14.0f, 38f),
+                new Vector3(20f, 14.0f, 40f),
                 new Vector3(0f, 15.5f, 46f)
             };
             for (int i = 0; i < drones.Length; i++)
             {
+                drones[i].gameObject.SetActive(true);
                 if (i < skyPos.Length)
                 {
                     drones[i].transform.position = skyPos[i];
@@ -306,20 +308,127 @@ namespace MobileTacticalFPS.Editor
                 Debug.Log($"[Level03Rebuild] Drone {i}: {drones[i].name} hp={drones[i].MaxHealth} pos={drones[i].transform.position}");
             }
 
-            // 10. Snap player cleanly to outpost pad center
+            // 10. Snap player cleanly to outpost pad center & balance maxHealth to 125
             PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
+            Vector3 playerPos = new Vector3(0f, 0.08f, 0f);
+            HealthComponent playerHp = null;
             if (player)
             {
                 CharacterController cc = player.GetComponent<CharacterController>();
                 if (cc) cc.enabled = false;
-                player.transform.SetPositionAndRotation(new Vector3(0f, 0.08f, 0f), Quaternion.identity);
+                player.transform.SetPositionAndRotation(playerPos, Quaternion.identity);
                 if (cc) cc.enabled = true;
                 EditorUtility.SetDirty(player.transform);
+
+                playerHp = player.GetComponent<HealthComponent>();
+                if (playerHp)
+                {
+                    SerializedObject hpSo = new SerializedObject(playerHp);
+                    SerializedProperty maxHpProp = hpSo.FindProperty("maxHealth");
+                    if (maxHpProp != null)
+                        maxHpProp.floatValue = 125f;
+                    hpSo.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(playerHp);
+                }
             }
 
+            // 11. Wire MissionSequenceController + MissionPresentationController (all 6 drones active at start -> TotalTargets == 6)
+            var (seq, pres, _) = MissionFlowKit.SetupSequenceAndHud(scene, "MissionFlow_L03", out Transform flowRoot);
+
+            Array.Sort(drones, (a, b) =>
+                Vector3.Distance(a.transform.position, playerPos)
+                    .CompareTo(Vector3.Distance(b.transform.position, playerPos)));
+
+            int wave1Count = Mathf.Min(3, drones.Length);
+            int wave2Count = Mathf.Max(0, drones.Length - wave1Count);
+            MonoBehaviour[] wave1Targets = new MonoBehaviour[wave1Count];
+            MonoBehaviour[] wave2Targets = new MonoBehaviour[wave2Count];
+            Vector3 observeSum = Vector3.zero;
+
+            for (int i = 0; i < drones.Length; i++)
+            {
+                bool isWave1 = i < wave1Count;
+                SerializedObject droneSo = new SerializedObject(drones[i]);
+                SetFloat(droneSo, "attackTelegraphDuration", isWave1 ? 1.15f : 1.25f);
+                SetFloat(droneSo, "minFireInterval", isWave1 ? 5.5f : 6.5f);
+                SetFloat(droneSo, "maxFireInterval", isWave1 ? 8.5f : 9.5f);
+                SerializedProperty losProp = droneSo.FindProperty("requireLineOfSightToFire");
+                if (losProp != null) losProp.boolValue = true;
+                droneSo.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(drones[i]);
+
+                if (isWave1)
+                {
+                    wave1Targets[i] = drones[i];
+                    observeSum += drones[i].transform.position;
+                }
+                else
+                {
+                    wave2Targets[i - wave1Count] = drones[i];
+                }
+            }
+
+            Vector3 observeFocusPos = wave1Count > 0 ? observeSum / wave1Count : new Vector3(0f, 11.2f, 26f);
+            Transform observeFocus = MissionFlowKit.CreateFocusPoint(flowRoot, "Focus_DroneWave", observeFocusPos);
+            Transform observeLoc = player ? player.transform : MissionFlowKit.CreateFocusPoint(flowRoot, "Observe_PlayerOrigin", playerPos);
+
+            AudioClip observeClip = MissionFlowKit.LoadVoice("level03_observe.wav");
+            AudioClip wave1Clip = MissionFlowKit.LoadVoice("level03_wave1.wav");
+            AudioClip wave2Clip = MissionFlowKit.LoadVoice("level03_wave2.wav");
+
+            seq.Configure(new[]
+            {
+                new MissionPhase
+                {
+                    objective = "AÇIK GÖKYÜZÜNÜ VE DRONLARI GÖZLE",
+                    kind = MissionPhaseKind.Observe,
+                    location = observeLoc,
+                    observationTarget = observeFocus,
+                    radius = 4f,
+                    cameraFocusSeconds = 2.2f,
+                    holdSeconds = 0.25f,
+                    lockUntilRadioEnds = true,
+                    autoAdvanceAfterFocus = true,
+                    radioClip = observeClip,
+                    radioSubtitle = "Komuta: Açık gökyüzünü tara. Saldırı dronları iki dalga halinde yaklaşıyor.",
+                    subtitleSeconds = 5.5f
+                },
+                new MissionPhase
+                {
+                    objective = "ÖN SALDIRI DALGASINI VUR",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = wave1Targets,
+                    radioClip = wave1Clip,
+                    radioSubtitle = "Birinci dalga. Yakın saldırı dronlarını vur. Kırmızı parlamada sipere gir.",
+                    subtitleSeconds = 5.5f
+                },
+                new MissionPhase
+                {
+                    objective = "YÜKSEK İRTİFA DRONLARINI İMHA ET",
+                    kind = MissionPhaseKind.DefeatTargets,
+                    targets = wave2Targets,
+                    radioClip = wave2Clip,
+                    radioSubtitle = "İkinci dalga. Yüksek irtifa dronlarını etkisiz hale getir.",
+                    subtitleSeconds = 4.5f
+                }
+            });
+
+            EditorUtility.SetDirty(seq);
+            EditorUtility.SetDirty(pres);
+
             MissionManager mm = UnityEngine.Object.FindAnyObjectByType<MissionManager>();
-            Debug.Log($"[Level03Rebuild] Summary: drones={drones.Length}, mission={(mm ? mm.name : "none")}");
+            Debug.Log($"[Level03Rebuild] Summary: drones={drones.Length}, wave1={wave1Count}, wave2={wave2Count}, " +
+                      $"playerHp={(playerHp ? playerHp.MaxHealth : 0f)}, " +
+                      $"voice=({(observeClip ? "ok" : "MISSING")},{(wave1Clip ? "ok" : "MISSING")},{(wave2Clip ? "ok" : "MISSING")}), " +
+                      $"mission={(mm ? mm.name : "none")}");
             EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static void SetFloat(SerializedObject so, string propertyName, float value)
+        {
+            SerializedProperty prop = so.FindProperty(propertyName);
+            if (prop != null)
+                prop.floatValue = value;
         }
     }
 }

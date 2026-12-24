@@ -34,6 +34,7 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(camCtrl);
             Assert.AreEqual(MissionState.InProgress, mission.State);
             Assert.AreEqual(6, mission.TotalTargets);
+            yield return WaitForObserveEnd();
 
             GameObject terrain = GameObject.Find("Terrain_Continuous");
             Assert.IsNotNull(terrain, "Level 03 must use stylized Terrain_Continuous.");
@@ -117,6 +118,7 @@ namespace MobileTacticalFPS.Tests
             Assert.IsNotNull(heli);
             Assert.AreEqual(MissionState.InProgress, mission.State);
             Assert.AreEqual(1, mission.TotalTargets);
+            yield return WaitForObserveEnd();
 
             GameObject terrain = GameObject.Find("Terrain_Continuous");
             Assert.IsNotNull(terrain, "Level 04 must use stylized Terrain_Continuous.");
@@ -216,6 +218,7 @@ namespace MobileTacticalFPS.Tests
             Assert.IsTrue(turret.IsMounted, "Bixi turret should auto-mount at start of Level 5.");
             Assert.IsTrue(motor.IsMovementLocked, "Player movement must be locked while mounted.");
             Assert.IsTrue(weaponCtrl.IsExternallyLocked, "Handheld weapons must be locked while mounted.");
+            yield return WaitForObserveEnd();
 
             // Verify Touch HUD contextual button state while mounted
             combined.SetTouchHudActive(true);
@@ -265,6 +268,18 @@ namespace MobileTacticalFPS.Tests
             Assert.Greater(turret.ShotsFired, 0);
             Assert.AreEqual(5, mission.DefeatedTargets);
             Assert.AreEqual(MissionState.Completed, mission.State);
+        }
+
+        private static IEnumerator WaitForObserveEnd()
+        {
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            float wait = 0f;
+            while (seq && seq.IsObserveOrBriefingActive && wait < 12f)
+            {
+                wait += Time.deltaTime;
+                yield return null;
+            }
+            yield return null;
         }
 
         private static void AimAtWorldPoint(CameraModeController camCtrl, Vector3 worldPoint)
