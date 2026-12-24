@@ -49,7 +49,14 @@ Tüm çekirdek sistemler modülerdir ve yeni sahneler tarafından otomatik miras
   - Gözlem fazı (`Observe`): 2.8s yönlendirmeli kamera + 1.0s onay ve örtülü koridorda doğuya yürürken tamamlanabilirlik.
   - Hummer `groundSnapOffset = 0.055f`, `East_Generator` düz zemine taşındı, `Bunker_Mortar` sığınak dışına alındı, tüm duvar/pilaster prop çakışmaları ayrıldı.
 
-## 7. PC + Mobil URP & Doğrulama Standardı
+## 7. Aşama 17 — A Stili Modern Stilize Low-Poly Görsel Yenilemesi
+- **Özel URP 17 Vertex-Color Shader (`Assets/_Game/Shaders/StylizedLowPolyTerrain.shader`):** `MobileTacticalFPS/StylizedLowPolyTerrain` — `ForwardLit` (`_FORWARD_PLUS` + `_CLUSTER_LIGHT_LOOP` + fog + yumuşak/sert gölge), `ShadowCaster` ve `SearchlightBeam` yumuşak derinlik kesimi için `DepthOnly` pass; gölge tabanını soğuk arduvaz-mavi (`_ShadowTint: 0.18, 0.22, 0.35`) tutar.
+- **Fasetli Low-Poly Arazi (`BuildTerrain`):** `94×88` (`step = 3.5m`, `16.544` üçgen / `49.632` paylaşımsız vertex `< 65535`). Yüzey normali ve yüksekliğe göre sıcak kum `(0.80, 0.68, 0.52)` -> pişmiş toprak `(0.58, 0.44, 0.37)` -> arduvaz kaya `(0.38, 0.36, 0.43)` -> yüksek sırt `(0.68, 0.53, 0.43)` + deterministik üçgen başı `±0.024` ton farkı.
+- **Dokusuz Stilize Materyal Paleti & Temiz Yol:** `L01_Ground` dışındaki tüm mimari/yol yüzeyleri dokusuz `StylizedFlatMaterial` kullanır. Noktalı `Decal_TireTrack`/`Decal_Crack` yol aşınma dokuları tamamen kaldırıldı; yerine mat koyu asfalt `(0.24, 0.26, 0.30)`, kenarlara boyalı kırık beyaz çizgi (`Road_EdgeLine_L/R`, `0.14m`), sıcak kenar şeridi ve asfaltın üstüne taşmaması için yükseklik kelepçesi (`maxShoulderY`) eklendi. Tüm düz yol/patika şeritlerinde öz-gölgeleme kapatıldı.
+- **Kaya, Ufuk, Asker & Tahliye Kapısı:** Sahne içi `RockCluster`/kaya kopyaları tekdüze `L01_StylizedRock` materyali alır (paylaşılan prefablar değiştirilmez); 360° iki katmanlı ufuk sırtları (`L01_Horizon_RidgeInner/Outer`) paylaşımsız fasetli hâle getirildi; `EnemySoldier` mat paleti her rebuild'de tazelenir; `Extraction_GateGantry` kirişine zeytin-amber şerit eklendi; `Bunker_Barrel` yamaçtan düz alana çekildi ve `Extraction_RadioStation` zemine oturtuldu.
+- **Aydınlatma (Stilize Şafak):** Güneş `(14°, 206°, 0°)`, `(1.0, 0.80, 0.62)`, şiddet `1.38`; Linear fog `(0.31, 0.34, 0.46)` `38..148m`; Trilight Sky `(0.36, 0.44, 0.64)` / Eq `(0.46, 0.40, 0.48)` / Ground `(0.26, 0.25, 0.32)`; Post-Process ACES, Bloom `0.38/0.98`, Vignette `0.22/0.40`, ColorAdjustments `postExposure 0.14, contrast 14, saturation 8`.
+
+## 8. PC + Mobil URP & Doğrulama Standardı
 - `Mobile_RPAsset` (`ShadowDistance: 80`, `AdditionalLightsShadowmapResolution: 1024`) ve `PC_RPAsset` (`ShadowDistance: 95`) her görsel değişiklikte GPU çekimleriyle birlikte doğrulanır (`ProjectSettings/GraphicsSettings.asset` değiştirilmez; geçici çekimler `QualitySettings.renderPipeline` kullanır).
 - Static dekorasyonlarda `BatchingStatic` (`NavMeshSurface` zaten `PhysicsColliders` toplar; `NavigationStatic` gereksiz uyarı üretmez).
 - Her aşama sonunda 0 derleme hatası + PlayMode test suite (`Level01_|Phase4_1ControlsFixTests`, güncel: **38/38 Passed**) ve temiz lokal commit.

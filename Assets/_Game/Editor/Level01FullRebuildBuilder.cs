@@ -81,24 +81,15 @@ namespace MobileTacticalFPS.Editor
             GameObject root = new GameObject(RootName);
             SceneManager.MoveGameObjectToScene(root, scene);
             UpgradeSoldierPrefab();
-            Material ground = LevelMaterial("Ground", new Color(0.88f, 0.82f, 0.72f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.08f, 0.45f);
-            Material road = LevelMaterial("Road", new Color(0.58f, 0.60f, 0.62f),
-                "Assets/_Game/Textures/Asphalt_Albedo.png", "Assets/_Game/Textures/Asphalt_Normal.png", 0.16f, 0.65f);
-            Material cover = LevelMaterial("Cover", new Color(0.62f, 0.63f, 0.61f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.08f, 0.35f, new Vector2(2f, 1f));
-            Material path = LevelMaterial("Path", new Color(0.95f, 0.85f, 0.66f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.06f, 0.30f);
-            Material markings = LevelMaterial("Markings", new Color(0.95f, 0.80f, 0.36f));
-            Material concreteTrim = LevelMaterial("ConcreteTrim", new Color(0.46f, 0.48f, 0.50f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png", 0.14f, 0.28f, new Vector2(3f, 1f));
-            Material darkSteel = LevelMaterial("DarkSteel", new Color(0.20f, 0.22f, 0.25f),
-                null, null, 0.44f, 0.2f);
-            darkSteel.SetFloat("_Metallic", 0.78f);
-            EditorUtility.SetDirty(darkSteel);
+            Material ground = StylizedTerrainMaterial();
+            Material road = StylizedFlatMaterial("Road", new Color(0.24f, 0.26f, 0.30f), 0.18f);
+            Material cover = StylizedFlatMaterial("Cover", new Color(0.68f, 0.67f, 0.63f), 0.12f);
+            Material path = StylizedFlatMaterial("Path", new Color(0.86f, 0.74f, 0.54f), 0.06f);
+            Material markings = StylizedFlatMaterial("Markings", new Color(0.96f, 0.78f, 0.30f), 0.12f);
+            Material concreteTrim = StylizedFlatMaterial("ConcreteTrim", new Color(0.46f, 0.48f, 0.51f), 0.16f);
+            Material darkSteel = StylizedFlatMaterial("DarkSteel", new Color(0.22f, 0.25f, 0.29f), 0.38f, 0.62f);
             BuildTerrain(root.transform, ground);
             BuildRoad(root.transform, road);
-            BuildRoadWeathering(root.transform);
             BuildTrail(root.transform, path);
             BuildRoadMarkings(root.transform, markings);
             BuildLandmarks(root.transform, cover, concreteTrim, darkSteel);
@@ -120,6 +111,58 @@ namespace MobileTacticalFPS.Editor
             surface.BuildNavMesh();
             Level01MissionFlowBuilder.BuildIntoScene(scene, infantry, extractionInfantry);
             EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static Material StylizedFlatMaterial(string name, Color color,
+            float smoothness = 0.10f, float metallic = 0f)
+        {
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            string path = MaterialFolder + "/L01_" + name + ".mat";
+            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (!shader) throw new InvalidOperationException("URP/Lit shader is missing.");
+            Material result = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!result)
+            {
+                result = new Material(shader) { name = "L01_" + name };
+                AssetDatabase.CreateAsset(result, path);
+            }
+            else if (result.shader != shader)
+            {
+                result.shader = shader;
+            }
+            result.SetTexture("_BaseMap", null);
+            result.SetTexture("_BumpMap", null);
+            result.DisableKeyword("_NORMALMAP");
+            result.SetColor("_BaseColor", color);
+            result.SetFloat("_Smoothness", smoothness);
+            result.SetFloat("_Metallic", metallic);
+            EditorUtility.SetDirty(result);
+            return result;
+        }
+
+        private static Material StylizedTerrainMaterial()
+        {
+            if (!AssetDatabase.IsValidFolder(MaterialFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            string path = MaterialFolder + "/L01_Ground.mat";
+            Shader shader = Shader.Find("MobileTacticalFPS/StylizedLowPolyTerrain");
+            if (!shader) throw new InvalidOperationException("StylizedLowPolyTerrain shader is missing.");
+            Material result = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (!result)
+            {
+                result = new Material(shader) { name = "L01_Ground" };
+                AssetDatabase.CreateAsset(result, path);
+            }
+            else if (result.shader != shader)
+            {
+                result.shader = shader;
+            }
+            result.SetColor("_BaseColor", Color.white);
+            result.SetFloat("_Smoothness", 0.08f);
+            result.SetColor("_ShadowTint", new Color(0.18f, 0.22f, 0.35f, 1f));
+            EditorUtility.SetDirty(result);
+            return result;
         }
 
         private static Material LevelMaterial(string name, Color color,
@@ -268,32 +311,49 @@ namespace MobileTacticalFPS.Editor
 
         private static void BuildTerrain(Transform parent, Material material)
         {
-            const int nx = 132, nz = 124;
-            const float minX = -184f, minZ = -96f, step = 2.5f;
-            Vector3[] vertices = new Vector3[(nx + 1) * (nz + 1)];
-            Vector2[] uvs = new Vector2[(nx + 1) * (nz + 1)];
-            int[] triangles = new int[nx * nz * 6];
+            // Faceted flat-shaded low-poly grid (94x88x2 = 16,544 tris -> 49,632 unshared verts < 65535).
+            const int nx = 94, nz = 88;
+            const float minX = -184f, minZ = -96f, step = 3.5f;
+            Vector3[] grid = new Vector3[(nx + 1) * (nz + 1)];
             for (int z = 0; z <= nz; z++)
                 for (int x = 0; x <= nx; x++)
                 {
                     float px = minX + x * step, pz = minZ + z * step;
-                    int idx = z * (nx + 1) + x;
-                    vertices[idx] = new Vector3(px, GroundHeight(px, pz), pz);
-                    uvs[idx] = new Vector2(px * 0.08f, pz * 0.08f);
+                    grid[z * (nx + 1) + x] = new Vector3(px, GroundHeight(px, pz), pz);
                 }
+
+            int triCount = nx * nz * 2;
+            int vertCount = triCount * 3;
+            Vector3[] vertices = new Vector3[vertCount];
+            Vector3[] normals = new Vector3[vertCount];
+            Color[] colors = new Color[vertCount];
+            Vector2[] uvs = new Vector2[vertCount];
+            int[] triangles = new int[vertCount];
+
+            Color sand = new Color(0.80f, 0.68f, 0.52f);
+            Color terracotta = new Color(0.58f, 0.44f, 0.37f);
+            Color rockSlate = new Color(0.38f, 0.36f, 0.43f);
+            Color highRidge = new Color(0.68f, 0.53f, 0.43f);
+
             int cursor = 0;
+            int triIdx = 0;
             for (int z = 0; z < nz; z++)
                 for (int x = 0; x < nx; x++)
                 {
                     int a = z * (nx + 1) + x, b = a + 1, c = a + nx + 1, d = c + 1;
-                    triangles[cursor++] = a; triangles[cursor++] = c; triangles[cursor++] = b;
-                    triangles[cursor++] = b; triangles[cursor++] = c; triangles[cursor++] = d;
+                    EmitTerrainTriangle(grid[a], grid[c], grid[b], ref cursor, ref triIdx,
+                        vertices, normals, colors, uvs, triangles, sand, terracotta, rockSlate, highRidge);
+                    EmitTerrainTriangle(grid[b], grid[c], grid[d], ref cursor, ref triIdx,
+                        vertices, normals, colors, uvs, triangles, sand, terracotta, rockSlate, highRidge);
                 }
+
             Mesh mesh = new Mesh { name = "L01_PlayableTerrain" };
             mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.colors = colors;
             mesh.uv = uvs;
             mesh.triangles = triangles;
-            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
             mesh = SaveMesh(mesh, "L01_PlayableTerrain");
             GameObject go = new GameObject("Terrain_Continuous", typeof(MeshFilter), typeof(MeshRenderer), typeof(MeshCollider));
             go.transform.SetParent(parent, false);
@@ -302,10 +362,48 @@ namespace MobileTacticalFPS.Editor
             go.GetComponent<MeshCollider>().sharedMesh = mesh;
         }
 
+        private static void EmitTerrainTriangle(Vector3 p0, Vector3 p1, Vector3 p2,
+            ref int cursor, ref int triIdx,
+            Vector3[] vertices, Vector3[] normals, Color[] colors, Vector2[] uvs, int[] triangles,
+            Color sand, Color terracotta, Color rockSlate, Color highRidge)
+        {
+            Vector3 faceNormal = Vector3.Cross(p1 - p0, p2 - p0).normalized;
+            if (faceNormal.y < 0f) faceNormal = -faceNormal;
+            Vector3 centroid = (p0 + p1 + p2) * (1f / 3f);
+
+            float slope = 1f - Mathf.Clamp01(faceNormal.y);
+            Color col = Color.Lerp(sand, terracotta, Mathf.SmoothStep(0.05f, 0.22f, slope));
+            col = Color.Lerp(col, rockSlate, Mathf.SmoothStep(0.20f, 0.42f, slope));
+            float ridgeBlend = Mathf.SmoothStep(4.0f, 10.5f, centroid.y) * (1f - Mathf.SmoothStep(0.24f, 0.45f, slope));
+            col = Color.Lerp(col, highRidge, ridgeBlend * 0.72f);
+
+            // Deterministic per-triangle brightness variation (±0.024) for crisp stylized facets.
+            uint h = (uint)(triIdx * 747796405 + 2891336453);
+            h = ((h >> ((int)(h >> 28) + 4)) ^ h) * 277803737u;
+            h = (h >> 22) ^ h;
+            float jitter = ((h & 0xFFFFu) / 65535f * 2f - 1f) * 0.024f;
+            col.r = Mathf.Clamp01(col.r + jitter);
+            col.g = Mathf.Clamp01(col.g + jitter);
+            col.b = Mathf.Clamp01(col.b + jitter);
+            col.a = 1f;
+
+            vertices[cursor] = p0; vertices[cursor + 1] = p1; vertices[cursor + 2] = p2;
+            normals[cursor] = faceNormal; normals[cursor + 1] = faceNormal; normals[cursor + 2] = faceNormal;
+            colors[cursor] = col; colors[cursor + 1] = col; colors[cursor + 2] = col;
+            uvs[cursor] = new Vector2(p0.x * 0.08f, p0.z * 0.08f);
+            uvs[cursor + 1] = new Vector2(p1.x * 0.08f, p1.z * 0.08f);
+            uvs[cursor + 2] = new Vector2(p2.x * 0.08f, p2.z * 0.08f);
+            triangles[cursor] = cursor;
+            triangles[cursor + 1] = cursor + 1;
+            triangles[cursor + 2] = cursor + 2;
+            cursor += 3;
+            triIdx++;
+        }
+
         private static void BuildRoad(Transform parent, Material material)
         {
-            // Smooth curve at the west bend so vehicles turn naturally instead of snapping 90 degrees.
-            Vector3[] center = { new Vector3(-42f, 0f, 190f), new Vector3(-42f, 0f, 150f),
+            // Smooth curve at the west bend, subdivided cleanly (<=4m segments) so ribbons never dip into terrain.
+            Vector3[] rawCenter = { new Vector3(-42f, 0f, 190f), new Vector3(-42f, 0f, 150f),
                 new Vector3(-42f, 0f, 110f), new Vector3(-42f, 0f, 70f),
                 new Vector3(-42f, 0f, 36f), new Vector3(-41f, 0f, 26f),
                 new Vector3(-36f, 0f, 20f), new Vector3(-28f, 0f, 18f),
@@ -313,6 +411,15 @@ namespace MobileTacticalFPS.Editor
                 new Vector3(28f, 0f, 18f), new Vector3(55f, 0f, 18f),
                 new Vector3(85f, 0f, 18f), new Vector3(98f, 0f, 19.5f),
                 new Vector3(110f, 0f, 23f) };
+            var centerList = new System.Collections.Generic.List<Vector3>();
+            for (int i = 0; i < rawCenter.Length - 1; i++)
+            {
+                int steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(rawCenter[i], rawCenter[i + 1]) / 4f));
+                for (int j = 0; j < steps; j++)
+                    centerList.Add(Vector3.Lerp(rawCenter[i], rawCenter[i + 1], j / (float)steps));
+            }
+            centerList.Add(rawCenter[rawCenter.Length - 1]);
+            Vector3[] center = centerList.ToArray();
             Vector3[] v = new Vector3[center.Length * 2];
             Vector2[] uvs = new Vector2[center.Length * 2];
             int[] t = new int[(center.Length - 1) * 6];
@@ -322,8 +429,8 @@ namespace MobileTacticalFPS.Editor
                 if (i > 0) distAlong += Vector3.Distance(center[i - 1], center[i]);
                 Vector3 direction = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
                 Vector3 side = new Vector3(-direction.z, 0f, direction.x).normalized * 4.6f;
-                v[i * 2] = OnGround(center[i] - side, 0.045f);
-                v[i * 2 + 1] = OnGround(center[i] + side, 0.045f);
+                v[i * 2] = OnGround(center[i] - side, 0.06f);
+                v[i * 2 + 1] = OnGround(center[i] + side, 0.06f);
                 uvs[i * 2] = new Vector2(0f, distAlong * 0.14f);
                 uvs[i * 2 + 1] = new Vector2(1f, distAlong * 0.14f);
                 if (i == center.Length - 1) continue;
@@ -337,12 +444,12 @@ namespace MobileTacticalFPS.Editor
             GameObject go = new GameObject("Road_WestBend_To_KillZone", typeof(MeshFilter), typeof(MeshRenderer));
             go.transform.SetParent(parent, false);
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            go.GetComponent<MeshRenderer>().sharedMaterial = material;
+            MeshRenderer roadMr = go.GetComponent<MeshRenderer>();
+            roadMr.sharedMaterial = material;
+            roadMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
-            // Blended gravel road shoulder underneath the asphalt ribbon (±6.2m vs ±4.6m)
-            Material shoulderMat = LevelMaterial("RoadShoulder", new Color(0.56f, 0.50f, 0.43f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", "Assets/_Game/Textures/DesertSand_Normal.png",
-                0.06f, 0.55f, new Vector2(2f, 2f));
+            // Blended clean stylized shoulder ribbon underneath the asphalt (±6.2m vs ±4.6m)
+            Material shoulderMat = StylizedFlatMaterial("RoadShoulder", new Color(0.68f, 0.58f, 0.46f), 0.06f);
             Vector3[] sv = new Vector3[center.Length * 2];
             Vector2[] suvs = new Vector2[center.Length * 2];
             float sDist = 0f;
@@ -351,8 +458,14 @@ namespace MobileTacticalFPS.Editor
                 if (i > 0) sDist += Vector3.Distance(center[i - 1], center[i]);
                 Vector3 direction = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
                 Vector3 side = new Vector3(-direction.z, 0f, direction.x).normalized * 6.2f;
-                sv[i * 2] = OnGround(center[i] - side, 0.025f);
-                sv[i * 2 + 1] = OnGround(center[i] + side, 0.025f);
+                // Keep shoulder strictly below adjacent asphalt vertices so curve shoulders never poke through.
+                float maxShoulderY = Mathf.Min(v[i * 2].y, v[i * 2 + 1].y) - 0.03f;
+                Vector3 leftS = OnGround(center[i] - side, 0.015f);
+                Vector3 rightS = OnGround(center[i] + side, 0.015f);
+                leftS.y = Mathf.Min(leftS.y, maxShoulderY);
+                rightS.y = Mathf.Min(rightS.y, maxShoulderY);
+                sv[i * 2] = leftS;
+                sv[i * 2 + 1] = rightS;
                 suvs[i * 2] = new Vector2(0f, sDist * 0.14f);
                 suvs[i * 2 + 1] = new Vector2(1f, sDist * 0.14f);
             }
@@ -362,94 +475,49 @@ namespace MobileTacticalFPS.Editor
             GameObject shoulderGo = new GameObject("Road_GravelShoulder", typeof(MeshFilter), typeof(MeshRenderer));
             shoulderGo.transform.SetParent(parent, false);
             shoulderGo.GetComponent<MeshFilter>().sharedMesh = shoulderMesh;
-            shoulderGo.GetComponent<MeshRenderer>().sharedMaterial = shoulderMat;
+            MeshRenderer shMr = shoulderGo.GetComponent<MeshRenderer>();
+            shMr.sharedMaterial = shoulderMat;
+            shMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             GameObjectUtility.SetStaticEditorFlags(shoulderGo, StaticEditorFlags.BatchingStatic);
+
+            // Crisp painted off-white road edge lines (no stipple decals!)
+            Material edgeLineMat = StylizedFlatMaterial("RoadEdgeLine", new Color(0.84f, 0.80f, 0.72f), 0.12f);
+            BuildRoadEdgeLine(parent, "Road_EdgeLine_L", center, -4.22f, 0.14f, 0.082f, edgeLineMat);
+            BuildRoadEdgeLine(parent, "Road_EdgeLine_R", center, 4.22f, 0.14f, 0.082f, edgeLineMat);
         }
 
-        private static void BuildRoadWeathering(Transform parent)
+        private static void BuildRoadEdgeLine(Transform parent, string name, Vector3[] center,
+            float lateralOffset, float width, float lift, Material mat)
         {
-            GameObject tempQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            Mesh quadMesh = tempQuad.GetComponent<MeshFilter>().sharedMesh;
-            UnityEngine.Object.DestroyImmediate(tempQuad);
-
-            Material crackMat = TransparentDecalMaterial("RoadCrackDecal", "Assets/_Game/Textures/Decal_Crack.png", new Color(0.18f, 0.16f, 0.15f, 0.36f));
-            Material trackMat = TransparentDecalMaterial("RoadTireTrackDecal", "Assets/_Game/Textures/Decal_TireTrack.png", new Color(0.14f, 0.13f, 0.12f, 0.32f));
-
-            GameObject group = new GameObject("Road_Weathering");
-            group.transform.SetParent(parent, false);
-
-            if (trackMat)
+            Vector3[] v = new Vector3[center.Length * 2];
+            Vector2[] uvs = new Vector2[center.Length * 2];
+            int[] t = new int[(center.Length - 1) * 6];
+            float halfW = width * 0.5f;
+            float distAlong = 0f;
+            for (int i = 0; i < center.Length; i++)
             {
-                for (int i = 0; i < 6; i++)
-                {
-                    float x = -18f + i * 16f;
-                    AddFlatDecal(group.transform, $"Road_TireTrack_{i}", quadMesh, trackMat,
-                        x, 18f, 0.056f, 14f, 4.8f, 90f);
-                }
+                if (i > 0) distAlong += Vector3.Distance(center[i - 1], center[i]);
+                Vector3 direction = center[Mathf.Min(i + 1, center.Length - 1)] - center[Mathf.Max(i - 1, 0)];
+                Vector3 sideUnit = new Vector3(-direction.z, 0f, direction.x).normalized;
+                Vector3 p = center[i] + sideUnit * lateralOffset;
+                v[i * 2] = OnGround(p - sideUnit * halfW, lift);
+                v[i * 2 + 1] = OnGround(p + sideUnit * halfW, lift);
+                uvs[i * 2] = new Vector2(0f, distAlong * 0.14f);
+                uvs[i * 2 + 1] = new Vector2(1f, distAlong * 0.14f);
+                if (i == center.Length - 1) continue;
+                int k = i * 6, a = i * 2;
+                t[k] = a; t[k + 1] = a + 1; t[k + 2] = a + 2;
+                t[k + 3] = a + 1; t[k + 4] = a + 3; t[k + 5] = a + 2;
             }
-            if (crackMat)
-            {
-                float[] crackXs = { -22f, -6f, 10f, 29f, 48f, 66f };
-                float[] crackZs = { 16.4f, 19.6f, 17.5f, 19.2f, 16.8f, 18.8f };
-                for (int i = 0; i < crackXs.Length; i++)
-                {
-                    AddFlatDecal(group.transform, $"Road_Crack_{i}", quadMesh, crackMat,
-                        crackXs[i], crackZs[i], 0.058f, 4.2f, 4.2f, i * 47f);
-                }
-            }
-        }
-
-        private static Material TransparentDecalMaterial(string name, string texturePath, Color tint)
-        {
-            Texture2D tex = AssetDatabase.LoadAssetAtPath<Texture2D>(texturePath);
-            if (!tex) return null;
-            if (!AssetDatabase.IsValidFolder(MaterialFolder))
-                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
-            string path = MaterialFolder + "/L01_" + name + ".mat";
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-            Material mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (!mat)
-            {
-                mat = new Material(shader) { name = "L01_" + name };
-                AssetDatabase.CreateAsset(mat, path);
-            }
-            else if (mat.shader != shader)
-            {
-                mat.shader = shader;
-            }
-            if (mat.HasProperty("_Surface"))
-            {
-                mat.SetFloat("_Surface", 1f);
-                mat.SetFloat("_Blend", 0f);
-                mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                mat.SetFloat("_ZWrite", 0f);
-                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                mat.SetOverrideTag("RenderType", "Transparent");
-                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 10;
-            }
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
-            if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
-            if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
-            EditorUtility.SetDirty(mat);
-            return mat;
-        }
-
-        private static void AddFlatDecal(Transform parent, string name, Mesh quadMesh, Material mat,
-            float x, float z, float lift, float width, float length, float yaw)
-        {
+            Mesh mesh = new Mesh { name = "L01_" + name };
+            mesh.vertices = v; mesh.uv = uvs; mesh.triangles = t; mesh.RecalculateNormals();
+            mesh = SaveMesh(mesh, "L01_" + name);
             GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
             go.transform.SetParent(parent, false);
-            go.transform.SetPositionAndRotation(
-                new Vector3(x, GroundHeight(x, z) + lift, z),
-                Quaternion.Euler(90f, yaw, 0f));
-            go.transform.localScale = new Vector3(width, length, 1f);
-            go.GetComponent<MeshFilter>().sharedMesh = quadMesh;
+            go.GetComponent<MeshFilter>().sharedMesh = mesh;
             MeshRenderer mr = go.GetComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = true;
             GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
         }
 
@@ -491,8 +559,8 @@ namespace MobileTacticalFPS.Editor
                 if (i > 0) distAlong += Vector3.Distance(points[i - 1], points[i]);
                 Vector3 delta = points[Mathf.Min(i + 1, points.Count - 1)] - points[Mathf.Max(i - 1, 0)];
                 Vector3 side = new Vector3(-delta.z, 0f, delta.x).normalized * width * 0.5f;
-                vertices[i * 2] = OnGround(points[i] - side, 0.055f);
-                vertices[i * 2 + 1] = OnGround(points[i] + side, 0.055f);
+                vertices[i * 2] = OnGround(points[i] - side, 0.065f);
+                vertices[i * 2 + 1] = OnGround(points[i] + side, 0.065f);
                 uvs[i * 2] = new Vector2(0f, distAlong * 0.16f);
                 uvs[i * 2 + 1] = new Vector2(1f, distAlong * 0.16f);
                 if (i == points.Count - 1) continue;
@@ -506,7 +574,9 @@ namespace MobileTacticalFPS.Editor
             GameObject go = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
             go.transform.SetParent(parent, false);
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            go.GetComponent<MeshRenderer>().sharedMaterial = material;
+            MeshRenderer mr = go.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = material;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         private static void BuildRoadMarkings(Transform parent, Material material)
@@ -516,10 +586,12 @@ namespace MobileTacticalFPS.Editor
                 GameObject dash = GameObject.CreatePrimitive(PrimitiveType.Cube);
                 dash.name = "Road_CenterDash_" + x;
                 dash.transform.SetParent(parent, false);
-                dash.transform.position = new Vector3(x, 0.07f, 18f);
+                dash.transform.position = new Vector3(x, 0.088f, 18f);
                 dash.transform.localScale = new Vector3(3f, 0.015f, 0.18f);
                 UnityEngine.Object.DestroyImmediate(dash.GetComponent<Collider>());
-                dash.GetComponent<MeshRenderer>().sharedMaterial = material;
+                MeshRenderer mr = dash.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = material;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
         }
 
@@ -594,7 +666,8 @@ namespace MobileTacticalFPS.Editor
 
             // 3. Extraction camp storytelling
             Place(parent, "Extraction_FieldTent", military + "Buildings/Tent_010.prefab", 109f, -57f, -20f, true);
-            Place(parent, "Extraction_RadioStation", military + "Buildings/Radiostation_001.prefab", 135f, -54f, -20f, true);
+            GameObject radio = Place(parent, "Extraction_RadioStation", military + "Buildings/Radiostation_001.prefab", 135f, -54f, -20f, true);
+            SnapObjectBottomToGround(radio, -0.06f);
             Place(parent, "Extraction_Barrier", military + "Decorations/Barrier_006.prefab", 119.5f, -53.2f, 35f, true);
             Place(parent, "Extraction_BarrierB", military + "Decorations/Barrier_008.prefab", 129f, -41f, -15f, true);
             Place(parent, "Extraction_Hedgehog", military + "Decorations/Hedgehog_001.prefab", 126f, -53f, 20f, true);
@@ -752,12 +825,9 @@ namespace MobileTacticalFPS.Editor
 
         private static void BuildHorizonMountains(Transform parent)
         {
-            // Two continuous, low, organic desert-ridge rings fading into the pre-dawn fog.
-            // Replaces pointy cartoon pyramid prefabs with realistic wide canyon mesas.
-            Material innerMat = LevelMaterial("DistantMountain_Inner", new Color(0.26f, 0.27f, 0.34f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", null, 0.04f, 0.2f, new Vector2(8f, 2f));
-            Material outerMat = LevelMaterial("DistantMountain_Outer", new Color(0.22f, 0.24f, 0.32f),
-                "Assets/_Game/Textures/DesertSand_Albedo.png", null, 0.03f, 0.15f, new Vector2(10f, 2f));
+            // Two continuous faceted low-poly ridge rings tinted slate-violet to fade into dawn haze.
+            Material innerMat = StylizedFlatMaterial("DistantMountain_Inner", new Color(0.31f, 0.31f, 0.43f), 0.04f);
+            Material outerMat = StylizedFlatMaterial("DistantMountain_Outer", new Color(0.24f, 0.25f, 0.38f), 0.03f);
 
             GameObject group = new GameObject("Horizon_Mountains");
             group.transform.SetParent(parent, false);
@@ -771,11 +841,10 @@ namespace MobileTacticalFPS.Editor
             float baseRadius, float radiusVar, float minHeight, float maxHeight, float phase,
             Material mat, int segments)
         {
-            // Cylindrical skirt + rolling ridge crest + broad back slope so the ring is opaque from any angle
-            int ringVerts = segments + 1;
-            Vector3[] verts = new Vector3[ringVerts * 2];
-            Vector2[] uvs = new Vector2[verts.Length];
-            int[] tris = new int[segments * 6];
+            // Unshared flat-shaded facets facing inward toward the playable valley.
+            int ringPoints = segments + 1;
+            Vector3[] bottom = new Vector3[ringPoints];
+            Vector3[] top = new Vector3[ringPoints];
 
             for (int i = 0; i <= segments; i++)
             {
@@ -786,43 +855,39 @@ namespace MobileTacticalFPS.Editor
                                    + Mathf.Cos(a * 11f + phase * 0.7f) * 0.25f;
                 float rBase = baseRadius + radialWobble * radiusVar;
 
-                // Broad, natural desert plateau/mesa silhouette (clamped harmonics avoid sharp spikes)
                 float hNoise = 0.5f
                              + 0.24f * Mathf.Sin(a * 4f + phase * 0.9f)
                              + 0.16f * Mathf.Sin(a * 9f + phase * 1.7f)
                              + 0.11f * Mathf.Cos(a * 15f - phase * 0.6f)
                              + 0.06f * Mathf.Sin(a * 23f + phase * 2.3f);
-                // Flatten peak tops slightly for authentic arid ridge character
                 float plateau = Mathf.Pow(Mathf.Clamp01(hNoise), 0.85f);
                 float h = Mathf.Lerp(minHeight, maxHeight, plateau);
 
                 float cos = Mathf.Cos(a);
                 float sin = Mathf.Sin(a);
-                float bx = center.x + cos * (rBase - 18f);
-                float bz = center.y + sin * (rBase - 18f);
-                float tx = center.x + cos * rBase;
-                float tz = center.y + sin * rBase;
+                bottom[i] = new Vector3(center.x + cos * (rBase - 18f), -10f, center.y + sin * (rBase - 18f));
+                top[i] = new Vector3(center.x + cos * rBase, h, center.y + sin * rBase);
+            }
 
-                verts[i * 2] = new Vector3(bx, -10f, bz);
-                verts[i * 2 + 1] = new Vector3(tx, h, tz);
-                uvs[i * 2] = new Vector2(u * 12f, 0f);
-                uvs[i * 2 + 1] = new Vector2(u * 12f, 1f);
+            int vertCount = segments * 6;
+            Vector3[] verts = new Vector3[vertCount];
+            Vector3[] norms = new Vector3[vertCount];
+            Vector2[] uvs = new Vector2[vertCount];
+            int[] tris = new int[vertCount];
+            int cursor = 0;
 
-                if (i < segments)
-                {
-                    int k = i * 6;
-                    int v0 = i * 2;
-                    // Face inward toward the playable valley (left-handed Unity winding)
-                    tris[k] = v0; tris[k + 1] = v0 + 2; tris[k + 2] = v0 + 1;
-                    tris[k + 3] = v0 + 1; tris[k + 4] = v0 + 2; tris[k + 5] = v0 + 3;
-                }
+            for (int i = 0; i < segments; i++)
+            {
+                // Preserve inward-facing left-handed Unity winding fixed in Stage 12.
+                EmitFlatTri(bottom[i], bottom[i + 1], top[i], ref cursor, verts, norms, uvs, tris);
+                EmitFlatTri(top[i], bottom[i + 1], top[i + 1], ref cursor, verts, norms, uvs, tris);
             }
 
             Mesh mesh = new Mesh { name = "L01_" + name };
             mesh.vertices = verts;
+            mesh.normals = norms;
             mesh.uv = uvs;
             mesh.triangles = tris;
-            mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             mesh = SaveMesh(mesh, "L01_" + name);
 
@@ -834,6 +899,17 @@ namespace MobileTacticalFPS.Editor
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;
             GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic);
+        }
+
+        private static void EmitFlatTri(Vector3 a, Vector3 b, Vector3 c, ref int cursor,
+            Vector3[] verts, Vector3[] norms, Vector2[] uvs, int[] tris)
+        {
+            Vector3 n = Vector3.Cross(b - a, c - a).normalized;
+            verts[cursor] = a; verts[cursor + 1] = b; verts[cursor + 2] = c;
+            norms[cursor] = n; norms[cursor + 1] = n; norms[cursor + 2] = n;
+            uvs[cursor] = Vector2.zero; uvs[cursor + 1] = Vector2.right; uvs[cursor + 2] = Vector2.up;
+            tris[cursor] = cursor; tris[cursor + 1] = cursor + 1; tris[cursor + 2] = cursor + 2;
+            cursor += 3;
         }
 
         private static void DressCoverProps(Transform parent, string military)
@@ -886,7 +962,7 @@ namespace MobileTacticalFPS.Editor
             Place(parent, "Bunker_Barrier_A", b06, 55.5f, 0.8f, -20f, false);
             Place(parent, "Bunker_Barrier_B", b08, 68.2f, -4.5f, -20f, false);
             Place(parent, "Bunker_Crate", box22, 59.5f, -6.6f, 12f, false);
-            Place(parent, "Bunker_Barrel", barrel, 64.8f, -6.4f, 35f, false);
+            Place(parent, "Bunker_Barrel", barrel, 57.6f, -6.4f, 35f, false);
             Place(parent, "Bunker_Mortar", mortar, 54.5f, -5.8f, 145f, false);
             Place(parent, "Bunker_Hedgehog", hedgehog, 56f, 2.8f, -15f, true);
 
@@ -939,9 +1015,35 @@ namespace MobileTacticalFPS.Editor
                 Quaternion.Euler(0f, yaw, 0f));
             foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
                 UnityEngine.Object.DestroyImmediate(collider);
+            if (name == "RockCluster")
+                ApplyStylizedRockMaterial(obj);
             if (solid) FitBoxCollider(obj);
             GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
             return obj;
+        }
+
+        private static void SnapObjectBottomToGround(GameObject obj, float sinkOffset = -0.04f)
+        {
+            if (!obj) return;
+            Renderer[] renderers = obj.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return;
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++)
+                bounds.Encapsulate(renderers[i].bounds);
+            float groundY = GroundHeight(bounds.center.x, bounds.center.z);
+            float delta = (groundY + sinkOffset) - bounds.min.y;
+            obj.transform.position += Vector3.up * delta;
+        }
+
+        private static void ApplyStylizedRockMaterial(GameObject obj)
+        {
+            Material rockMat = StylizedFlatMaterial("StylizedRock", new Color(0.49f, 0.43f, 0.40f), 0.08f);
+            foreach (MeshRenderer mr in obj.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var mats = mr.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++) mats[i] = rockMat;
+                mr.sharedMaterials = mats;
+            }
         }
 
         private static GameObject PlaceRock(Transform parent, string name, string path, float x, float z,
@@ -968,6 +1070,7 @@ namespace MobileTacticalFPS.Editor
             }
             foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
                 UnityEngine.Object.DestroyImmediate(collider);
+            ApplyStylizedRockMaterial(obj);
             if (solid) FitBoxCollider(obj);
             GameObjectUtility.SetStaticEditorFlags(obj, StaticEditorFlags.BatchingStatic);
             return obj;
@@ -1021,24 +1124,24 @@ namespace MobileTacticalFPS.Editor
 
         private static void ConfigureLighting(Transform parent)
         {
-            // Misty pre-dawn ambience: tense restricted visibility where searchlights, headlights and silhouettes pop.
+            // Option A modern stylized dawn: warm peach-gold sun balanced by crisp slate-blue shadows.
             Light sun = GameObject.Find("Directional Light")?.GetComponent<Light>();
             if (sun)
             {
-                sun.transform.rotation = Quaternion.Euler(11f, 206f, 0f);
-                sun.color = new Color(0.96f, 0.74f, 0.60f);
-                sun.intensity = 1.12f;
+                sun.transform.rotation = Quaternion.Euler(14f, 206f, 0f);
+                sun.color = new Color(1.0f, 0.80f, 0.62f);
+                sun.intensity = 1.38f;
                 sun.shadows = LightShadows.Soft;
             }
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
-            RenderSettings.fogColor = new Color(0.26f, 0.29f, 0.38f);
-            RenderSettings.fogStartDistance = 34f;
-            RenderSettings.fogEndDistance = 140f;
+            RenderSettings.fogColor = new Color(0.31f, 0.34f, 0.46f);
+            RenderSettings.fogStartDistance = 38f;
+            RenderSettings.fogEndDistance = 148f;
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.30f, 0.36f, 0.50f);
-            RenderSettings.ambientEquatorColor = new Color(0.38f, 0.34f, 0.36f);
-            RenderSettings.ambientGroundColor = new Color(0.22f, 0.20f, 0.22f);
+            RenderSettings.ambientSkyColor = new Color(0.36f, 0.44f, 0.64f);
+            RenderSettings.ambientEquatorColor = new Color(0.46f, 0.40f, 0.48f);
+            RenderSettings.ambientGroundColor = new Color(0.26f, 0.25f, 0.32f);
 
             Shader skyShader = Shader.Find("MobileTacticalFPS/DesertSkybox");
             if (skyShader)
@@ -1050,26 +1153,26 @@ namespace MobileTacticalFPS.Editor
                     skyMat = new Material(skyShader) { name = "L01_DawnSkybox" };
                     AssetDatabase.CreateAsset(skyMat, skyPath);
                 }
-                skyMat.SetColor("_ZenithColor", new Color(0.06f, 0.10f, 0.22f, 1f));
-                skyMat.SetColor("_HorizonColor", new Color(0.44f, 0.35f, 0.40f, 1f));
-                skyMat.SetColor("_GroundColor", new Color(0.20f, 0.22f, 0.29f, 1f));
-                skyMat.SetColor("_SunColor", new Color(1f, 0.74f, 0.52f, 1f));
-                skyMat.SetColor("_CloudColor", new Color(0.56f, 0.45f, 0.48f, 1f));
+                skyMat.SetColor("_ZenithColor", new Color(0.09f, 0.14f, 0.30f, 1f));
+                skyMat.SetColor("_HorizonColor", new Color(0.58f, 0.42f, 0.46f, 1f));
+                skyMat.SetColor("_GroundColor", new Color(0.28f, 0.30f, 0.40f, 1f));
+                skyMat.SetColor("_SunColor", new Color(1f, 0.80f, 0.56f, 1f));
+                skyMat.SetColor("_CloudColor", new Color(0.74f, 0.56f, 0.58f, 1f));
                 if (sun)
                 {
                     Vector3 sunDir = -sun.transform.forward;
                     skyMat.SetVector("_SunDirection", new Vector4(sunDir.x, sunDir.y, sunDir.z, 0f));
                 }
                 skyMat.SetFloat("_SunSize", 0.00025f);
-                skyMat.SetFloat("_SunGlow", 0.55f);
-                skyMat.SetFloat("_Exposure", 0.80f);
+                skyMat.SetFloat("_SunGlow", 0.62f);
+                skyMat.SetFloat("_Exposure", 0.86f);
                 skyMat.SetFloat("_CloudCover", 0.44f);
                 skyMat.SetFloat("_CloudOpacity", 0.55f);
                 EditorUtility.SetDirty(skyMat);
                 RenderSettings.skybox = skyMat;
             }
 
-            // Global Post-Processing Volume for ACES tonemapping + moody pre-dawn bloom & contrast.
+            // Global Post-Processing Volume for ACES tonemapping + stylized dawn contrast & bloom.
             string profilePath = MaterialFolder + "/L01_PostProcessProfile.asset";
             var profile = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.VolumeProfile>(profilePath);
             if (!profile)
@@ -1083,17 +1186,17 @@ namespace MobileTacticalFPS.Editor
             tonemapping.mode.value = UnityEngine.Rendering.Universal.TonemappingMode.ACES;
             if (!profile.TryGet(out UnityEngine.Rendering.Universal.Bloom bloom))
                 bloom = profile.Add<UnityEngine.Rendering.Universal.Bloom>(true);
-            bloom.intensity.overrideState = true; bloom.intensity.value = 0.42f;
-            bloom.threshold.overrideState = true; bloom.threshold.value = 0.95f;
+            bloom.intensity.overrideState = true; bloom.intensity.value = 0.38f;
+            bloom.threshold.overrideState = true; bloom.threshold.value = 0.98f;
             if (!profile.TryGet(out UnityEngine.Rendering.Universal.Vignette vignette))
                 vignette = profile.Add<UnityEngine.Rendering.Universal.Vignette>(true);
-            vignette.intensity.overrideState = true; vignette.intensity.value = 0.26f;
-            vignette.smoothness.overrideState = true; vignette.smoothness.value = 0.38f;
+            vignette.intensity.overrideState = true; vignette.intensity.value = 0.22f;
+            vignette.smoothness.overrideState = true; vignette.smoothness.value = 0.40f;
             if (!profile.TryGet(out UnityEngine.Rendering.Universal.ColorAdjustments colorAdj))
                 colorAdj = profile.Add<UnityEngine.Rendering.Universal.ColorAdjustments>(true);
-            colorAdj.postExposure.overrideState = true; colorAdj.postExposure.value = 0.18f;
-            colorAdj.contrast.overrideState = true; colorAdj.contrast.value = 10f;
-            colorAdj.saturation.overrideState = true; colorAdj.saturation.value = -5f;
+            colorAdj.postExposure.overrideState = true; colorAdj.postExposure.value = 0.14f;
+            colorAdj.contrast.overrideState = true; colorAdj.contrast.value = 14f;
+            colorAdj.saturation.overrideState = true; colorAdj.saturation.value = 8f;
             EditorUtility.SetDirty(profile);
 
             GameObject volGo = new GameObject("Level01_PostProcessVolume", typeof(UnityEngine.Rendering.Volume));
@@ -1659,6 +1762,10 @@ namespace MobileTacticalFPS.Editor
             // Overhead steel checkpoint beam spanning z = -50..-42
             DecorativeBox(group, "Gate_OverheadBeam", new Vector3(124f, baseH + 3.25f, -46f),
                 Quaternion.identity, new Vector3(0.75f, 0.45f, 9.2f), steelMat);
+            // Subtle olive-amber tactical accent strip along the checkpoint gantry
+            Material gateAccent = StylizedFlatMaterial("GateAccent", new Color(0.76f, 0.58f, 0.22f), 0.18f);
+            DecorativeBox(group, "Gate_AccentStrip", new Vector3(123.6f, baseH + 3.25f, -46f),
+                Quaternion.identity, new Vector3(0.06f, 0.12f, 8.6f), gateAccent);
             // Concrete caps on both gate pillars
             DecorativeBox(group, "Gate_CapL", new Vector3(124f, baseH + 2.86f, -50f),
                 Quaternion.identity, new Vector3(1.45f, 0.22f, 1.45f), trimMat);
@@ -1689,18 +1796,19 @@ namespace MobileTacticalFPS.Editor
 
         private static void UpgradeSoldierPrefab()
         {
+            Material uniformMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Uniform.mat");
+            Material vestMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Vest.mat");
+            Material helmetMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Helmet.mat");
+            if (uniformMat) { uniformMat.SetColor("_BaseColor", new Color(0.38f, 0.40f, 0.31f, 1f)); uniformMat.SetFloat("_Smoothness", 0.14f); EditorUtility.SetDirty(uniformMat); }
+            if (vestMat) { vestMat.SetColor("_BaseColor", new Color(0.22f, 0.24f, 0.27f, 1f)); vestMat.SetFloat("_Smoothness", 0.18f); EditorUtility.SetDirty(vestMat); }
+            if (helmetMat) { helmetMat.SetColor("_BaseColor", new Color(0.25f, 0.29f, 0.24f, 1f)); helmetMat.SetFloat("_Smoothness", 0.16f); EditorUtility.SetDirty(helmetMat); }
+
             GameObject contents = PrefabUtility.LoadPrefabContents(SoldierPrefab);
             if (!contents) return;
             try
             {
                 Transform visualRoot = contents.transform.Find("VisualRoot");
                 if (!visualRoot || visualRoot.Find("SilhouetteV2")) return;
-
-                Material uniformMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Uniform.mat");
-                Material vestMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Vest.mat");
-                Material helmetMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Game/Materials/Enemy_Helmet.mat");
-                if (uniformMat) { uniformMat.SetColor("_BaseColor", new Color(0.32f, 0.31f, 0.25f, 1f)); EditorUtility.SetDirty(uniformMat); }
-                if (helmetMat) { helmetMat.SetColor("_BaseColor", new Color(0.24f, 0.27f, 0.22f, 1f)); EditorUtility.SetDirty(helmetMat); }
 
                 GameObject tempSphere = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 Mesh sphereMesh = tempSphere.GetComponent<MeshFilter>().sharedMesh;

@@ -27,15 +27,15 @@ Material:
     m_Floats:
     - _CloudCover: 0.44
     - _CloudOpacity: 0.55
-    - _Exposure: 0.8
-    - _SunGlow: 0.55
+    - _Exposure: 0.86
+    - _SunGlow: 0.62
     - _SunSize: 0.00025
     m_Colors:
-    - _CloudColor: {r: 0.56, g: 0.45, b: 0.48, a: 1}
-    - _GroundColor: {r: 0.2, g: 0.22, b: 0.29, a: 1}
-    - _HorizonColor: {r: 0.44, g: 0.35, b: 0.4, a: 1}
-    - _SunColor: {r: 1, g: 0.74, b: 0.52, a: 1}
-    - _SunDirection: {r: 0.43031693, g: 0.190809, b: 0.8822807, a: 0}
-    - _ZenithColor: {r: 0.06, g: 0.1, b: 0.22, a: 1}
+    - _CloudColor: {r: 0.74, g: 0.56, b: 0.58, a: 1}
+    - _GroundColor: {r: 0.28, g: 0.3, b: 0.4, a: 1}
+    - _HorizonColor: {r: 0.58, g: 0.42, b: 0.46, a: 1}
+    - _SunColor: {r: 1, g: 0.8, b: 0.56, a: 1}
+    - _SunDirection: {r: 0.4253496, g: 0.24192192, b: 0.8720962, a: 0}
+    - _ZenithColor: {r: 0.09, g: 0.14, b: 0.3, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
