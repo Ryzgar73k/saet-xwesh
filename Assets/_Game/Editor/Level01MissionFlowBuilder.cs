@@ -103,28 +103,52 @@ namespace MobileTacticalFPS.Editor
 
             Transform safeArea = canvas.transform.Find("SafeAreaRoot");
             if (!safeArea) throw new InvalidOperationException("Level 01 HUD is missing SafeAreaRoot.");
-            // Bottom-center radio subtitle card (never overlaps top StealthMeterRoot).
+            // Bottom-center radio subtitle card with dark glass backdrop (never overlaps StealthMeterRoot or ResultLayer).
             Transform previousSubtitle = safeArea.Find("RadioSubtitle");
             if (previousSubtitle) UnityEngine.Object.DestroyImmediate(previousSubtitle.gameObject);
             Transform previousSubBg = safeArea.Find("RadioSubtitleBg");
             if (previousSubBg) UnityEngine.Object.DestroyImmediate(previousSubBg.gameObject);
+
+            TMP_FontAsset hudFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/_Game/Fonts/SegoeUI SDF.asset")
+                ?? safeArea.GetComponentInChildren<TMP_Text>(true)?.font;
+            Sprite cardSprite = null;
+            foreach (UnityEngine.UI.Image img in safeArea.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+                if (img.sprite && img.sprite.name == "Tactical_GlassCard") { cardSprite = img.sprite; break; }
+
             GameObject subtitleObject = new GameObject("RadioSubtitle", typeof(RectTransform),
-                typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+                typeof(CanvasRenderer), typeof(UnityEngine.UI.Image), typeof(CanvasGroup));
             subtitleObject.transform.SetParent(safeArea, false);
             RectTransform rect = subtitleObject.GetComponent<RectTransform>();
             rect.anchorMin = new Vector2(0.5f, 0f);
             rect.anchorMax = new Vector2(0.5f, 0f);
             rect.pivot = new Vector2(0.5f, 0f);
-            rect.anchoredPosition = new Vector2(0f, 155f);
-            rect.sizeDelta = new Vector2(880f, 78f);
-            TextMeshProUGUI subtitle = subtitleObject.GetComponent<TextMeshProUGUI>();
-            TMP_Text existing = safeArea.GetComponentInChildren<TMP_Text>(true);
-            if (existing) subtitle.font = existing.font;
-            subtitle.fontSize = 22f;
+            rect.anchoredPosition = new Vector2(0f, 148f);
+            rect.sizeDelta = new Vector2(920f, 76f);
+            UnityEngine.UI.Image subBg = subtitleObject.GetComponent<UnityEngine.UI.Image>();
+            subBg.sprite = cardSprite;
+            subBg.type = cardSprite ? UnityEngine.UI.Image.Type.Sliced : UnityEngine.UI.Image.Type.Simple;
+            subBg.color = new Color(0.05f, 0.08f, 0.12f, 0.80f);
+            subBg.raycastTarget = false;
+
+            GameObject subLabelGo = new GameObject("Label", typeof(RectTransform),
+                typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            subLabelGo.transform.SetParent(subtitleObject.transform, false);
+            RectTransform stRt = subLabelGo.GetComponent<RectTransform>();
+            stRt.anchorMin = Vector2.zero;
+            stRt.anchorMax = Vector2.one;
+            stRt.offsetMin = new Vector2(22f, 8f);
+            stRt.offsetMax = new Vector2(-22f, -8f);
+            TextMeshProUGUI subtitle = subLabelGo.GetComponent<TextMeshProUGUI>();
+            if (hudFont) subtitle.font = hudFont;
+            subtitle.fontSize = 21f;
+            subtitle.enableAutoSizing = true;
+            subtitle.fontSizeMin = 13f;
+            subtitle.fontSizeMax = 21f;
             subtitle.fontStyle = FontStyles.Bold;
             subtitle.alignment = TextAlignmentOptions.Center;
             subtitle.color = new Color(0.97f, 0.95f, 0.88f, 1f);
             subtitle.textWrappingMode = TextWrappingModes.Normal;
+            subtitle.overflowMode = TextOverflowModes.Truncate;
             subtitle.outlineWidth = 0.22f;
             subtitle.outlineColor = new Color(0f, 0f, 0f, 0.9f);
             subtitle.raycastTarget = false;
@@ -134,7 +158,7 @@ namespace MobileTacticalFPS.Editor
             Transform previousRoute = safeArea.Find("MissionRouteText");
             if (previousRoute) UnityEngine.Object.DestroyImmediate(previousRoute.gameObject);
             GameObject routeObject = new GameObject("MissionRouteText", typeof(RectTransform),
-                typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+                typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(CanvasGroup));
             routeObject.transform.SetParent(safeArea, false);
             RectTransform routeRect = routeObject.GetComponent<RectTransform>();
             routeRect.anchorMin = new Vector2(0.5f, 1f);
@@ -143,20 +167,21 @@ namespace MobileTacticalFPS.Editor
             routeRect.anchoredPosition = new Vector2(26f, -218f);
             routeRect.sizeDelta = new Vector2(720f, 44f);
             TextMeshProUGUI routeText = routeObject.GetComponent<TextMeshProUGUI>();
-            routeText.font = subtitle.font;
+            if (hudFont) routeText.font = hudFont;
             routeText.fontSize = 20f;
             routeText.fontStyle = FontStyles.Bold;
             routeText.alignment = TextAlignmentOptions.Center;
             routeText.color = Color.white;
-            routeText.outlineWidth = 0.22f;
-            routeText.outlineColor = new Color(0f, 0f, 0f, 0.9f);
+            routeText.overflowMode = TextOverflowModes.Truncate;
+            routeText.outlineWidth = 0.28f;
+            routeText.outlineColor = new Color(0f, 0f, 0f, 0.96f);
             routeText.raycastTarget = false;
             routeObject.SetActive(false);
 
             Transform previousArrow = safeArea.Find("MissionRouteArrow");
             if (previousArrow) UnityEngine.Object.DestroyImmediate(previousArrow.gameObject);
             GameObject arrowObject = new GameObject("MissionRouteArrow", typeof(RectTransform),
-                typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+                typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(CanvasGroup));
             arrowObject.transform.SetParent(safeArea, false);
             RectTransform arrowRect = arrowObject.GetComponent<RectTransform>();
             arrowRect.anchorMin = new Vector2(0.5f, 1f);
@@ -165,16 +190,27 @@ namespace MobileTacticalFPS.Editor
             arrowRect.anchoredPosition = new Vector2(-215f, -240f);
             arrowRect.sizeDelta = new Vector2(56f, 56f);
             TextMeshProUGUI arrowText = arrowObject.GetComponent<TextMeshProUGUI>();
-            arrowText.font = subtitle.font;
+            if (hudFont) arrowText.font = hudFont;
             arrowText.fontSize = 46f;
             arrowText.alignment = TextAlignmentOptions.Center;
             arrowText.color = new Color(1f, 0.82f, 0.22f);
             arrowText.fontStyle = FontStyles.Bold;
             arrowText.text = "↑";
+            arrowText.overflowMode = TextOverflowModes.Truncate;
             arrowText.outlineWidth = 0.2f;
             arrowText.outlineColor = new Color(0f, 0f, 0f, 0.9f);
             arrowText.raycastTarget = false;
             arrowObject.SetActive(false);
+
+            Transform resultLayer = safeArea.Find("ResultLayer");
+            if (resultLayer)
+            {
+                int rIdx = resultLayer.GetSiblingIndex();
+                subtitleObject.transform.SetSiblingIndex(rIdx);
+                routeObject.transform.SetSiblingIndex(rIdx + 1);
+                arrowObject.transform.SetSiblingIndex(rIdx + 2);
+            }
+            MissionFlowKit.RegisterIsolationGroups(safeArea, new[] { subtitleObject, routeObject, arrowObject });
 
             AudioSource radio = missionObject.GetComponent<AudioSource>();
             if (!radio) radio = missionObject.AddComponent<AudioSource>();
@@ -192,22 +228,28 @@ namespace MobileTacticalFPS.Editor
                 TMP_Text mTitle = topStrip.Find("MissionTitle")?.GetComponent<TMP_Text>();
                 if (mTitle)
                 {
+                    if (hudFont) mTitle.font = hudFont;
                     mTitle.rectTransform.anchorMin = new Vector2(0f, 1f);
                     mTitle.rectTransform.anchorMax = new Vector2(0.44f, 1f);
                     mTitle.rectTransform.offsetMin = new Vector2(36f, -46f);
                     mTitle.rectTransform.offsetMax = new Vector2(-8f, -8f);
-                    mTitle.fontSizeMin = 13f;
-                    mTitle.overflowMode = TextOverflowModes.Ellipsis;
+                    mTitle.enableAutoSizing = true;
+                    mTitle.fontSizeMin = 12f;
+                    mTitle.fontSizeMax = 22f;
+                    mTitle.overflowMode = TextOverflowModes.Truncate;
                 }
                 TMP_Text mProg = topStrip.Find("ObjectiveProgress")?.GetComponent<TMP_Text>();
                 if (mProg)
                 {
+                    if (hudFont) mProg.font = hudFont;
                     mProg.rectTransform.anchorMin = new Vector2(0.46f, 1f);
                     mProg.rectTransform.anchorMax = new Vector2(1f, 1f);
                     mProg.rectTransform.offsetMin = new Vector2(8f, -46f);
                     mProg.rectTransform.offsetMax = new Vector2(-34f, -8f);
+                    mProg.enableAutoSizing = true;
                     mProg.fontSizeMin = 12f;
-                    mProg.overflowMode = TextOverflowModes.Ellipsis;
+                    mProg.fontSizeMax = 20f;
+                    mProg.overflowMode = TextOverflowModes.Truncate;
                 }
             }
             AudioHighPassFilter highPass = missionObject.GetComponent<AudioHighPassFilter>();

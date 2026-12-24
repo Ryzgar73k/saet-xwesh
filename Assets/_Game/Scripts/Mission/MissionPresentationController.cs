@@ -91,7 +91,7 @@ namespace MobileTacticalFPS.Mission
             _sequence.PhaseEntered += OnPhaseEntered;
             _sequence.PhaseProgressed += OnPhaseProgressed;
             if (waypointVisual) waypointVisual.gameObject.SetActive(false);
-            if (radioSubtitleText) radioSubtitleText.gameObject.SetActive(false);
+            SetSubtitleVisible(false);
             if (routeText) routeText.gameObject.SetActive(false);
             if (routeArrowText) routeArrowText.gameObject.SetActive(false);
         }
@@ -116,7 +116,7 @@ namespace MobileTacticalFPS.Mission
                 ReleaseBriefing(false);
                 if (radioSource && radioSource.isPlaying) radioSource.Stop();
                 if (waypointVisual) waypointVisual.gameObject.SetActive(false);
-                if (radioSubtitleText) radioSubtitleText.gameObject.SetActive(false);
+                SetSubtitleVisible(false);
                 if (routeText) routeText.gameObject.SetActive(false);
                 if (routeArrowText) routeArrowText.gameObject.SetActive(false);
                 ClearReconTags();
@@ -148,8 +148,8 @@ namespace MobileTacticalFPS.Mission
             if (_focusHeld && (!_camera || !_camera.IsMissionFocusActive)) ReleaseFocus(true);
             UpdateReconSystem();
             MissionPhase phase = _sequence.CurrentPhase;
-            if (radioSubtitleText && radioSubtitleText.gameObject.activeSelf && Time.time >= _subtitleUntil)
-                radioSubtitleText.gameObject.SetActive(false);
+            if (IsSubtitleVisible() && Time.time >= _subtitleUntil)
+                SetSubtitleVisible(false);
             UpdateRoute(phase);
             if (_briefingHeld && _alertUntil <= Time.time && routeText)
             {
@@ -179,8 +179,33 @@ namespace MobileTacticalFPS.Mission
         {
             if (!radioSubtitleText || string.IsNullOrWhiteSpace(message)) return;
             radioSubtitleText.text = message;
-            radioSubtitleText.gameObject.SetActive(true);
+            SetSubtitleVisible(true);
             _subtitleUntil = Time.time + seconds;
+        }
+
+        private bool IsSubtitleVisible()
+        {
+            if (!radioSubtitleText) return false;
+            Transform p = radioSubtitleText.transform.parent;
+            if (p && p.name == "RadioSubtitle") return p.gameObject.activeSelf;
+            return radioSubtitleText.gameObject.activeSelf;
+        }
+
+        private void SetSubtitleVisible(bool visible)
+        {
+            if (!radioSubtitleText) return;
+            Transform p = radioSubtitleText.transform.parent;
+            if (p && p.name == "RadioSubtitle")
+            {
+                if (radioSubtitleText.gameObject.activeSelf != visible)
+                    radioSubtitleText.gameObject.SetActive(visible);
+                if (p.gameObject.activeSelf != visible)
+                    p.gameObject.SetActive(visible);
+            }
+            else if (radioSubtitleText.gameObject.activeSelf != visible)
+            {
+                radioSubtitleText.gameObject.SetActive(visible);
+            }
         }
 
         /// <summary>Interrupts the radio with an urgent voice line plus its caption and
@@ -231,7 +256,7 @@ namespace MobileTacticalFPS.Mission
                         radioSource.Play();
                     }
                 }
-                if (radioSubtitleText) radioSubtitleText.gameObject.SetActive(false);
+                SetSubtitleVisible(false);
                 Announce(phase.radioSubtitle,
                     Mathf.Max(phase.subtitleSeconds, phase.radioClip ? phase.radioClip.length : 0f));
             }

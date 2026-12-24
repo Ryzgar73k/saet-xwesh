@@ -12,9 +12,9 @@ using UnityEngine.SceneManagement;
 namespace MobileTacticalFPS.Editor
 {
     /// <summary>
-    /// Level 03 (Drone Defense) — Option A Stylized Low-Poly High-Noon Desert Outpost.
+    /// Level 03 (Drone Defense) — Option A Stylized Low-Poly High-Noon Desert Outpost (V3 Ultra-Detail).
     /// Crisp sky contrast makes dark assault drones and red attack telegraphs instantly readable.
-    /// Preserves all 6 assault drones (ChasePlayer), Player outpost plateau and open sky dome.
+    /// Preserves all 6 assault drones (ChasePlayer), Player outpost plateau, FrontParapet cover and open sky dome.
     /// </summary>
     public static class Level03RebuildBuilder
     {
@@ -152,6 +152,19 @@ namespace MobileTacticalFPS.Editor
             Material amberMat = StylizedLevelKit.FlatMat(theme, "GateAccent", new Color(0.88f, 0.58f, 0.16f), 0.18f);
             Material redMat = StylizedLevelKit.FlatMat(theme, "DangerCrimson", new Color(0.74f, 0.18f, 0.14f), 0.16f);
             Material bulbMat = StylizedLevelKit.UnlitMat(theme, "LanternBulb", new Color(2.4f, 1.8f, 1.0f, 1f));
+            Material beaconMat = StylizedLevelKit.UnlitMat(theme, "TowerBeacon", new Color(2.4f, 0.18f, 0.12f, 1f));
+            Material rockMatA = StylizedLevelKit.FlatMat(theme, "StylizedRock", theme.RockA, 0.08f);
+            Material rockMatWarm = StylizedLevelKit.FlatMat(theme, "StylizedRockWarm", theme.RockWarm, 0.08f);
+            Material rockMatDark = StylizedLevelKit.FlatMat(theme, "StylizedRockDark", theme.RockDark, 0.08f);
+            Material dryGrassMat = StylizedLevelKit.FlatMat(theme, "StylizedDryGrass", theme.DryGrass, 0.06f);
+            Material deadWoodMat = StylizedLevelKit.FlatMat(theme, "StylizedDeadWood", theme.DeadWood, 0.06f);
+            Material sandbagMat = StylizedLevelKit.FlatMat(theme, "Sandbag", new Color(0.76f, 0.67f, 0.49f), 0.05f);
+            Material oliveContainerMat = StylizedLevelKit.FlatMat(theme, "OliveContainer", new Color(0.32f, 0.36f, 0.25f), 0.18f, 0.22f);
+            Material tanContainerMat = StylizedLevelKit.FlatMat(theme, "DesertContainer", new Color(0.72f, 0.59f, 0.41f), 0.16f, 0.18f);
+            Material rustContainerMat = StylizedLevelKit.FlatMat(theme, "RustContainer", new Color(0.56f, 0.30f, 0.20f), 0.16f, 0.20f);
+            Material camoTarpMat = StylizedLevelKit.FlatMat(theme, "CamoTarp", new Color(0.62f, 0.55f, 0.38f), 0.06f);
+            Material solarPanelMat = StylizedLevelKit.FlatMat(theme, "SolarPanel", new Color(0.11f, 0.22f, 0.36f), 0.55f, 0.38f);
+            Material charredMat = StylizedLevelKit.FlatMat(theme, "CharredSteel", new Color(0.14f, 0.13f, 0.13f), 0.14f, 0.42f);
 
             // 1. Faceted terrain (84x84x2 = 14,112 tris -> 42,336 verts < 65535)
             StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -105f, -105f, 84, 84, 2.5f, GroundHeight);
@@ -221,6 +234,163 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_NW", -12f, 20f, 25f, GroundHeight, steelMat, amberMat, redMat);
             StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_NE", 12f, 20f, -25f, GroundHeight, steelMat, amberMat, redMat);
 
+            // 5b. V3 Ultra-Detail Outpost Compound (flanking ops/barracks, comms, munitions yard, perimeter walls, sandbags, wrecks, outer mesas)
+            GameObject v3Root = new GameObject("Outpost_V3_Details");
+            v3Root.transform.SetParent(root.transform, false);
+
+            // 2x Fortified ops/barracks flanking the central helipad (local -Z doors & windows face courtyard (0,0))
+            StylizedLevelKit.BuildFortifiedOutpostBlock(v3Root.transform, "OpsBlock_West",
+                -25.5f, 2.5f, FaceCourtyardYaw(-25.5f, 2.5f), new Vector3(9.0f, 3.8f, 5.2f),
+                GroundHeight, coverMat, trimMat, steelMat, bulbMat);
+            StylizedLevelKit.BuildFortifiedOutpostBlock(v3Root.transform, "BarracksBlock_East",
+                25.5f, 2.5f, FaceCourtyardYaw(25.5f, 2.5f), new Vector3(9.4f, 3.8f, 5.4f),
+                GroundHeight, coverMat, trimMat, steelMat, bulbMat);
+
+            // 2x Radar Comms Arrays + 2x Solar Relay Towers with blinking beacons
+            StylizedLevelKit.BuildRadarCommsArray(v3Root.transform, "RadarArray_NW",
+                -26.5f, 16.5f, 135f, GroundHeight, trimMat, steelMat, amberMat, beaconMat);
+            StylizedLevelKit.BuildRadarCommsArray(v3Root.transform, "RadarArray_SE",
+                28.0f, -11.5f, -45f, GroundHeight, trimMat, steelMat, amberMat, beaconMat);
+            StylizedLevelKit.BuildSolarRelayTower(v3Root.transform, "SolarRelay_W",
+                -29.0f, -9.0f, 35f, GroundHeight, trimMat, steelMat, solarPanelMat, amberMat, beaconMat);
+            StylizedLevelKit.BuildSolarRelayTower(v3Root.transform, "SolarRelay_NE",
+                29.5f, 13.5f, -145f, GroundHeight, trimMat, steelMat, solarPanelMat, amberMat, beaconMat);
+
+            // Shipping container munitions yard (rear SW/SE + outer W/E flanks; zero sky occlusion)
+            StylizedLevelKit.BuildShippingContainer(v3Root.transform, "Container_Ammo_SW_A",
+                -15.5f, -21.5f, 12f, oliveContainerMat, steelMat, GroundHeight, true);
+            StylizedLevelKit.BuildShippingContainer(v3Root.transform, "Container_Ammo_SW_B",
+                -13.8f, -25.2f, 8f, tanContainerMat, steelMat, GroundHeight, true);
+            StylizedLevelKit.BuildShippingContainer(v3Root.transform, "Container_Ammo_SE_A",
+                15.5f, -21.5f, -14f, rustContainerMat, steelMat, GroundHeight, true);
+            StylizedLevelKit.BuildShippingContainer(v3Root.transform, "Container_Ammo_W_Yard",
+                -32.5f, 9.5f, 86f, tanContainerMat, steelMat, GroundHeight, true);
+            StylizedLevelKit.BuildShippingContainer(v3Root.transform, "Container_Ammo_E_Yard",
+                32.5f, 9.5f, -86f, oliveContainerMat, steelMat, GroundHeight, true);
+
+            // Concrete T-Wall perimeter enclosure with wide entry gaps (18.8m North drone-sightline gate, 16m South gate)
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_N_W",
+                -12.5f, 23.5f, 4f, 6.2f, 2.4f, GroundHeight, coverMat, trimMat, amberMat, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_N_E",
+                12.5f, 23.5f, -4f, 6.2f, 2.4f, GroundHeight, coverMat, trimMat, amberMat, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_NW",
+                -32.0f, 18.5f, 42f, 7.0f, 2.5f, GroundHeight, coverMat, trimMat, amberMat, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_NE",
+                32.0f, 18.5f, -42f, 7.0f, 2.5f, GroundHeight, coverMat, trimMat, amberMat, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_SW",
+                -32.5f, -15.5f, 128f, 7.5f, 2.5f, GroundHeight, coverMat, trimMat, amberMat, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_SE",
+                32.5f, -15.5f, -128f, 7.5f, 2.5f, GroundHeight, coverMat, trimMat, amberMat, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_S_W",
+                -14.5f, -29.5f, 180f, 7.6f, 2.5f, GroundHeight, coverMat, trimMat, amberMat, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_S_E",
+                14.5f, -29.5f, 180f, 7.6f, 2.5f, GroundHeight, coverMat, trimMat, amberMat, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_S_W2",
+                -25.0f, -25.5f, 155f, 6.5f, 2.5f, GroundHeight, coverMat, trimMat, amberMat, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(v3Root.transform, "TWall_S_E2",
+                25.0f, -25.5f, -155f, 6.5f, 2.5f, GroundHeight, coverMat, trimMat, amberMat, true);
+
+            // Low-profile sandbag defensive pits ringing the central helipad (preserves spawn, FrontParapet & open sky)
+            StylizedLevelKit.BuildSandbagEmplacement(v3Root.transform, "Sandbag_Pad_NW",
+                -6.2f, 8.2f, -38f, 3.2f, true, GroundHeight, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(v3Root.transform, "Sandbag_Pad_NE",
+                6.2f, 8.2f, 38f, 3.2f, true, GroundHeight, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(v3Root.transform, "Sandbag_Pad_W",
+                -10.6f, 2.2f, -90f, 3.0f, false, GroundHeight, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(v3Root.transform, "Sandbag_Pad_E",
+                10.6f, 2.2f, 90f, 3.0f, false, GroundHeight, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(v3Root.transform, "Sandbag_Pad_SW",
+                -5.2f, -8.4f, -155f, 3.0f, true, GroundHeight, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(v3Root.transform, "Sandbag_Pad_SE",
+                5.2f, -8.4f, 155f, 3.0f, true, GroundHeight, sandbagMat, woodMat, steelMat);
+
+            // Camo canopy shelters & supply depot clusters
+            StylizedLevelKit.BuildCamoCanopyShelter(v3Root.transform, "CamoCanopy_WestOps",
+                -18.5f, 4.5f, -85f, 5.2f, 4.0f, GroundHeight, steelMat, camoTarpMat, woodMat);
+            StylizedLevelKit.BuildCamoCanopyShelter(v3Root.transform, "CamoCanopy_EastYard",
+                18.5f, 4.5f, 85f, 5.2f, 4.0f, GroundHeight, steelMat, camoTarpMat, woodMat);
+            StylizedLevelKit.BuildCamoCanopyShelter(v3Root.transform, "CamoCanopy_SouthAmmo",
+                0f, -15.5f, 0f, 5.6f, 4.0f, GroundHeight, steelMat, camoTarpMat, woodMat);
+
+            StylizedLevelKit.BuildSupplyDepotCluster(v3Root.transform, "SupplyDepot_WestOps",
+                -19.2f, 8.8f, 22f, GroundHeight, woodMat, oliveContainerMat, steelMat, redMat);
+            StylizedLevelKit.BuildSupplyDepotCluster(v3Root.transform, "SupplyDepot_EastOps",
+                19.2f, 8.8f, -35f, GroundHeight, woodMat, oliveContainerMat, steelMat, redMat);
+            StylizedLevelKit.BuildSupplyDepotCluster(v3Root.transform, "SupplyDepot_SWYard",
+                -17.8f, -18.0f, 110f, GroundHeight, woodMat, oliveContainerMat, steelMat, redMat);
+            StylizedLevelKit.BuildSupplyDepotCluster(v3Root.transform, "SupplyDepot_SEYard",
+                17.8f, -18.0f, -110f, GroundHeight, woodMat, oliveContainerMat, steelMat, redMat);
+
+            // Perimeter tactical floodlight masts (shadowless/no point light for crisp high-noon budget)
+            StylizedLevelKit.BuildTacticalSpotlightMast(v3Root.transform, "SpotMast_NW",
+                -15.5f, 14.0f, 28f, 6.4f, GroundHeight, trimMat, steelMat, bulbMat, false);
+            StylizedLevelKit.BuildTacticalSpotlightMast(v3Root.transform, "SpotMast_NE",
+                15.5f, 14.0f, -28f, 6.4f, GroundHeight, trimMat, steelMat, bulbMat, false);
+            StylizedLevelKit.BuildTacticalSpotlightMast(v3Root.transform, "SpotMast_SW",
+                -11.5f, -11.5f, 145f, 6.2f, GroundHeight, trimMat, steelMat, bulbMat, false);
+            StylizedLevelKit.BuildTacticalSpotlightMast(v3Root.transform, "SpotMast_SE",
+                11.5f, -11.5f, -145f, 6.2f, GroundHeight, trimMat, steelMat, bulbMat, false);
+
+            // Burned vehicle battle scars outside fortified perimeter
+            StylizedLevelKit.PlaceBurnedVehicleWreck(v3Root.transform, "Wreck_NorthApproach_W", 1,
+                -11.5f, 34.5f, 38f, 4.5f, GroundHeight, charredMat, steelMat);
+            StylizedLevelKit.PlaceBurnedVehicleWreck(v3Root.transform, "Wreck_NorthApproach_E", 2,
+                16.5f, 36.0f, -125f, -5.0f, GroundHeight, charredMat, steelMat);
+            StylizedLevelKit.PlaceBurnedVehicleWreck(v3Root.transform, "Wreck_SouthFlank", 3,
+                -38.0f, -24.5f, 62f, 4.0f, GroundHeight, charredMat, steelMat);
+            StylizedLevelKit.PlaceBurnedVehicleWreck(v3Root.transform, "Wreck_EastFlank", 1,
+                39.5f, -5.5f, -78f, -3.5f, GroundHeight, charredMat, steelMat);
+
+            // Outer procedural canyon mesa ring (all r >= 50m; North rim at r = 69..72m for 100% open sky & clear drone lanes!)
+            GameObject mesaRing = new GameObject("Outer_CanyonMesaRing");
+            mesaRing.transform.SetParent(v3Root.transform, false);
+            Material[] mesaMats = { rockMatA, rockMatWarm, rockMatDark };
+            var mesaDefs = new (int v, float x, float z, float yaw, Vector3 s, float sink)[]
+            {
+                // North rim behind all 6 drones (modest height to preserve wide open blue sky dome)
+                (1, -46f, 54f, 22f, new Vector3(1.35f, 1.05f, 1.20f), 2.4f),
+                (2, -22f, 66f, -14f, new Vector3(1.40f, 0.95f, 1.20f), 2.5f),
+                (3, 0f, 72f, 8f, new Vector3(1.55f, 1.02f, 1.25f), 2.6f),
+                (4, 24f, 65f, -28f, new Vector3(1.38f, 0.98f, 1.18f), 2.4f),
+                (5, 46f, 54f, 35f, new Vector3(1.32f, 1.08f, 1.22f), 2.4f),
+                // West & East canyon flanks (outside ±48m player bounds)
+                (6, -52f, 26f, 72f, new Vector3(1.30f, 1.20f, 1.15f), 2.2f),
+                (7, -50f, 0f, 94f, new Vector3(1.28f, 1.25f, 1.18f), 2.2f),
+                (1, -52f, -26f, 118f, new Vector3(1.35f, 1.22f, 1.22f), 2.4f),
+                (2, 52f, 26f, -72f, new Vector3(1.30f, 1.18f, 1.16f), 2.2f),
+                (3, 50f, 0f, -94f, new Vector3(1.26f, 1.24f, 1.18f), 2.2f),
+                (4, 52f, -26f, -118f, new Vector3(1.36f, 1.20f, 1.22f), 2.4f),
+                // South rear canyon wall
+                (5, -30f, -48f, 152f, new Vector3(1.32f, 1.18f, 1.18f), 2.4f),
+                (6, 0f, -54f, 180f, new Vector3(1.50f, 1.22f, 1.26f), 2.6f),
+                (7, 30f, -48f, -152f, new Vector3(1.34f, 1.16f, 1.20f), 2.4f)
+            };
+            for (int i = 0; i < mesaDefs.Length; i++)
+            {
+                var m = mesaDefs[i];
+                StylizedLevelKit.PlaceStylizedCliff(mesaRing.transform, $"MesaCliff_{i}",
+                    m.v, m.x, m.z, m.yaw, m.s, m.sink, GroundHeight, mesaMats[i % mesaMats.Length], false);
+            }
+
+            // Dense stratified rock ribs & desert scree along outer rim hills (r = 32..56m; skips north road exit corridor)
+            Vector2[] rimScreeSpots =
+            {
+                new Vector2(-36f, 26f), new Vector2(-42f, 20f), new Vector2(-38f, 34f), new Vector2(-30f, 36f),
+                new Vector2(-24f, 42f), new Vector2(-18f, 46f), new Vector2(-11f, 44f), new Vector2(-34f, 42f),
+                new Vector2(-28f, 50f), new Vector2(-14f, 54f), new Vector2(-6f, 56f),  new Vector2(8f, 55f),
+                new Vector2(14f, 52f),  new Vector2(22f, 48f),  new Vector2(30f, 46f),  new Vector2(36f, 40f),
+                new Vector2(11f, 43f),  new Vector2(18f, 44f),  new Vector2(26f, 38f),  new Vector2(34f, 32f),
+                new Vector2(40f, 24f),  new Vector2(44f, 18f),  new Vector2(42f, 8f),   new Vector2(45f, -2f),
+                new Vector2(43f, -12f), new Vector2(40f, -20f), new Vector2(36f, -28f), new Vector2(32f, -34f),
+                new Vector2(24f, -36f), new Vector2(16f, -38f), new Vector2(8f, -36f),  new Vector2(0f, -38f),
+                new Vector2(-8f, -36f), new Vector2(-16f, -38f),new Vector2(-24f, -36f),new Vector2(-32f, -34f),
+                new Vector2(-36f, -28f),new Vector2(-42f, -18f),new Vector2(-44f, -8f), new Vector2(-42f, 2f),
+                new Vector2(-44f, 10f), new Vector2(-40f, -30f),new Vector2(-20f, -44f),new Vector2(-4f, -46f),
+                new Vector2(12f, -45f), new Vector2(26f, -42f), new Vector2(44f, -30f), new Vector2(48f, 12f)
+            };
+            StylizedLevelKit.BuildCanyonRockRibsAndScree(v3Root.transform, "OuterRim_RockRibs",
+                rimScreeSpots, 303, GroundHeight, mesaMats, dryGrassMat, deadWoodMat);
+
             // 6. Rocks, dead pines, cacti & desert scrub framing outer mesas (ZERO green trees/shrubs!)
             var rocks = new (float x, float z, Vector3 s, float yaw, float tilt)[]
             {
@@ -266,7 +436,7 @@ namespace MobileTacticalFPS.Editor
             Vector2[] clusters = {
                 new Vector2(-18f, 2f), new Vector2(18f, 2f), new Vector2(-10f, 23f),
                 new Vector2(10f, 23f), new Vector2(-16f, -12f), new Vector2(16f, -12f),
-                new Vector2(0f, -18f), new Vector2(0f, 29f)
+                new Vector2(-8f, -19f), new Vector2(0f, 29f)
             };
             for (int i = 0; i < clusters.Length; i++)
                 StylizedLevelKit.PlaceDesertCluster(root.transform, theme, i, clusters[i].x, clusters[i].y, GroundHeight);
@@ -422,6 +592,12 @@ namespace MobileTacticalFPS.Editor
                       $"voice=({(observeClip ? "ok" : "MISSING")},{(wave1Clip ? "ok" : "MISSING")},{(wave2Clip ? "ok" : "MISSING")}), " +
                       $"mission={(mm ? mm.name : "none")}");
             EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static float FaceCourtyardYaw(float x, float z)
+        {
+            // BuildFortifiedOutpostBlock places its doorway/windows on local -Z, so local +Z points away from (0,0).
+            return Mathf.Atan2(x, z) * Mathf.Rad2Deg;
         }
 
         private static void SetFloat(SerializedObject so, string propertyName, float value)

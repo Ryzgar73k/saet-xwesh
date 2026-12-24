@@ -92,3 +92,12 @@ Tüm çekirdek sistemler modülerdir ve yeni sahneler tarafından otomatik miras
   - `Level01_V2_ArchitecturalLandmarks_ExistWithCleanShadersAndNavMesh`
   - `Level01_V2_ConvoyPassesUnderCheckpointsCleanly`
 - **Doğrulama:** PC Forward+ & Mobile Forward olmak üzere **6 açı × 2 preset = 12 GPU ekran görüntüsü** görsel olarak incelendi (`DryCreek_Wreck_01` düz kuzey bankete taşındı ve `ScorchApron` kaldırıldı, `Outpost_Command_S` avluya döndürüldü, `FuelPad`/`RadarPad`/`Foundation` derinleştirildi).
+
+## 12. V3 Ultra-Detail Kit & Kalıcı HUD Onarımı (Tüm 8 Bölüm)
+- **Kalıcı HUD Kök Neden Onarımı ([HudFontRepairUtility.cs](Assets/_Game/Editor/HudFontRepairUtility.cs), `MissionFlowKit.cs`, `Level01MissionFlowBuilder.cs`, `MissionPresentationController.cs`):**
+  - `Assets/_Game/Fonts/SegoeUI SDF.asset` dinamik modda `1×1` boş atlas ve `0` glif içeriyordu (tüm HUD yazılarının görünmez olmasının gerçek nedeni). Asset GUID korunarak **statik `1024×1024` SDF atlas** (ASCII + tam Türkçe karakterler + HUD sembolleri) ve `LiberationSans SDF - Fallback` bağlandı. **Artık `SegoeUI SDF.asset` git üzerinde geri alınmaz, doğrudan commit edilir.**
+  - `RadioSubtitle`, `MissionRouteText` ve `MissionRouteArrow`, `ResultLayer` öncesine taşındı, `CanvasGroup` ile `MissionHudController.hudIsolationGroups` listesine eklendi ve `RadioSubtitle` arkasına koyu cam okunurluk kartı (`Tactical_GlassCard`) eklendi (`SetSubtitleVisible` ile senkron).
+  - `MissionTitle` ve `ObjectiveProgress` `Truncate` + auto-size (`12..22 / 20`) ile taşma/ellipsis uyarıları temizlendi.
+- **10 Yeni Paylaşımlı V3 Detay İnşa Metodu (`StylizedLevelKit.cs`):** `BuildSandbagEmplacement`, `BuildShippingContainer`, `BuildConcreteTWallSegment`, `BuildSolarRelayTower`, `BuildCamoCanopyShelter`, `BuildSupplyDepotCluster`, `BuildRoadsideGuardPost`, `BuildCanyonRockRibsAndScree`, `BuildTacticalSpotlightMast`, `BuildDestroyedTankHulk` (tüm yamaç kaideleri derinleştirilmiş `y=-1.05..-1.45`, `h=2.40..3.20`).
+- **Level 1 V3 İyileştirmeleri:** Kanyon yamaçlarına yoğun `Z1_GorgeScree`/`Z2_CliffTalus`/`Z3_EastRimScree`, takviyeli kamp/köprü/gözlem kum torbaları, `CheckpointGantry_West` (`12.6m` genişlik, `CheckpointPost_West` `-54.5`'te), doğu karakol T-duvar çevre + konteyner CQB koridorları + `Extraction_MotorPoolCanopy` + `EastApproach_TankHulk`.
+- **Doğrulama:** Canlı PlayMode HUD çekimleri (`hud_l01_fixed.png`, `hud_l02_fixed.png`, `hud_l08_fixed.png`) ve **82/82 hedef PlayMode testi** geçti (`0` fail).

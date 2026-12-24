@@ -1,10 +1,13 @@
 #if UNITY_EDITOR
+using System.Collections.Generic;
 using MobileTacticalFPS.Audio;
 using MobileTacticalFPS.Mission;
+using MobileTacticalFPS.UI;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 namespace MobileTacticalFPS.Editor
 {
@@ -78,12 +81,59 @@ namespace MobileTacticalFPS.Editor
                 Transform safeArea = canvas.transform.Find("SafeAreaRoot");
                 if (safeArea)
                 {
-                    TMP_FontAsset font = safeArea.GetComponentInChildren<TMP_Text>(true)?.font;
+                    TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>("Assets/_Game/Fonts/SegoeUI SDF.asset")
+                        ?? safeArea.GetComponentInChildren<TMP_Text>(true)?.font;
 
-                    subtitle = RecreateHudLabel(safeArea, "RadioSubtitle",
-                        new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                        new Vector2(0f, 155f), new Vector2(880f, 78f),
-                        font, 22f, new Color(0.97f, 0.95f, 0.88f, 1f), true);
+                    Sprite cardSprite = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/_Game/UI/Tactical_GlassCard.png");
+                    if (!cardSprite)
+                    {
+                        foreach (Image img in safeArea.GetComponentsInChildren<Image>(true))
+                            if (img.sprite && img.sprite.name == "Tactical_GlassCard") { cardSprite = img.sprite; break; }
+                    }
+
+                    // RadioSubtitle with dark glass pill backdrop for high contrast over bright desert sand
+                    Transform priorSub = safeArea.Find("RadioSubtitle");
+                    if (priorSub) Object.DestroyImmediate(priorSub.gameObject);
+                    Transform priorSubBg = safeArea.Find("RadioSubtitleBg");
+                    if (priorSubBg) Object.DestroyImmediate(priorSubBg.gameObject);
+
+                    GameObject subRoot = new GameObject("RadioSubtitle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
+                    subRoot.transform.SetParent(safeArea, false);
+                    RectTransform subRt = subRoot.GetComponent<RectTransform>();
+                    subRt.anchorMin = new Vector2(0.5f, 0f);
+                    subRt.anchorMax = new Vector2(0.5f, 0f);
+                    subRt.pivot = new Vector2(0.5f, 0f);
+                    subRt.anchoredPosition = new Vector2(0f, 148f);
+                    subRt.sizeDelta = new Vector2(920f, 76f);
+                    Image subBg = subRoot.GetComponent<Image>();
+                    subBg.sprite = cardSprite;
+                    subBg.type = cardSprite ? Image.Type.Sliced : Image.Type.Simple;
+                    subBg.color = new Color(0.05f, 0.08f, 0.12f, 0.80f);
+                    subBg.raycastTarget = false;
+
+                    GameObject subTextGo = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+                    subTextGo.transform.SetParent(subRoot.transform, false);
+                    RectTransform stRt = subTextGo.GetComponent<RectTransform>();
+                    stRt.anchorMin = Vector2.zero;
+                    stRt.anchorMax = Vector2.one;
+                    stRt.offsetMin = new Vector2(22f, 8f);
+                    stRt.offsetMax = new Vector2(-22f, -8f);
+                    TextMeshProUGUI subTmp = subTextGo.GetComponent<TextMeshProUGUI>();
+                    if (font) subTmp.font = font;
+                    subTmp.fontSize = 21f;
+                    subTmp.enableAutoSizing = true;
+                    subTmp.fontSizeMin = 13f;
+                    subTmp.fontSizeMax = 21f;
+                    subTmp.fontStyle = FontStyles.Bold;
+                    subTmp.alignment = TextAlignmentOptions.Center;
+                    subTmp.color = new Color(0.97f, 0.95f, 0.88f, 1f);
+                    subTmp.textWrappingMode = TextWrappingModes.Normal;
+                    subTmp.overflowMode = TextOverflowModes.Truncate;
+                    subTmp.outlineWidth = 0.22f;
+                    subTmp.outlineColor = new Color(0f, 0f, 0f, 0.9f);
+                    subTmp.raycastTarget = false;
+                    subRoot.SetActive(false);
+                    subtitle = subTmp;
 
                     routeText = RecreateHudLabel(safeArea, "MissionRouteText",
                         new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
@@ -96,28 +146,47 @@ namespace MobileTacticalFPS.Editor
                         font, 46f, new Color(1f, 0.82f, 0.22f), false);
                     arrowText.text = "↑";
 
+                    // Keep transient radio/route elements BELOW ResultLayer so they never cover ResultPanel/SettingsPanel
+                    Transform resultLayer = safeArea.Find("ResultLayer");
+                    if (resultLayer)
+                    {
+                        int rIdx = resultLayer.GetSiblingIndex();
+                        subRoot.transform.SetSiblingIndex(rIdx);
+                        routeText.transform.SetSiblingIndex(rIdx + 1);
+                        arrowText.transform.SetSiblingIndex(rIdx + 2);
+                    }
+
+                    // Ensure CanvasGroups are registered in MissionHudController.hudIsolationGroups
+                    RegisterIsolationGroups(safeArea, new[] { subRoot, routeText.gameObject, arrowText.gameObject });
+
                     Transform topStrip = safeArea.Find("TopMissionStrip");
                     if (topStrip)
                     {
                         TMP_Text mTitle = topStrip.Find("MissionTitle")?.GetComponent<TMP_Text>();
                         if (mTitle)
                         {
+                            if (font) mTitle.font = font;
                             mTitle.rectTransform.anchorMin = new Vector2(0f, 1f);
                             mTitle.rectTransform.anchorMax = new Vector2(0.44f, 1f);
                             mTitle.rectTransform.offsetMin = new Vector2(36f, -46f);
                             mTitle.rectTransform.offsetMax = new Vector2(-8f, -8f);
-                            mTitle.fontSizeMin = 13f;
-                            mTitle.overflowMode = TextOverflowModes.Ellipsis;
+                            mTitle.enableAutoSizing = true;
+                            mTitle.fontSizeMin = 12f;
+                            mTitle.fontSizeMax = 22f;
+                            mTitle.overflowMode = TextOverflowModes.Truncate;
                         }
                         TMP_Text mProg = topStrip.Find("ObjectiveProgress")?.GetComponent<TMP_Text>();
                         if (mProg)
                         {
+                            if (font) mProg.font = font;
                             mProg.rectTransform.anchorMin = new Vector2(0.46f, 1f);
                             mProg.rectTransform.anchorMax = new Vector2(1f, 1f);
                             mProg.rectTransform.offsetMin = new Vector2(8f, -46f);
                             mProg.rectTransform.offsetMax = new Vector2(-34f, -8f);
+                            mProg.enableAutoSizing = true;
                             mProg.fontSizeMin = 12f;
-                            mProg.overflowMode = TextOverflowModes.Ellipsis;
+                            mProg.fontSizeMax = 20f;
+                            mProg.overflowMode = TextOverflowModes.Truncate;
                         }
                     }
                 }
@@ -128,6 +197,34 @@ namespace MobileTacticalFPS.Editor
             return (seq, pres, radio);
         }
 
+        public static void RegisterIsolationGroups(Transform safeArea, GameObject[] objects)
+        {
+            MissionHudController hud = Object.FindAnyObjectByType<MissionHudController>();
+            if (!hud || objects == null || objects.Length == 0) return;
+            SerializedObject so = new SerializedObject(hud);
+            SerializedProperty arr = so.FindProperty("hudIsolationGroups");
+            if (arr == null || !arr.isArray) return;
+
+            var existing = new HashSet<Object>();
+            for (int i = 0; i < arr.arraySize; i++)
+                if (arr.GetArrayElementAtIndex(i).objectReferenceValue != null)
+                    existing.Add(arr.GetArrayElementAtIndex(i).objectReferenceValue);
+
+            foreach (GameObject go in objects)
+            {
+                if (!go) continue;
+                CanvasGroup cg = go.GetComponent<CanvasGroup>();
+                if (!cg) cg = go.AddComponent<CanvasGroup>();
+                if (existing.Contains(cg)) continue;
+                int idx = arr.arraySize;
+                arr.InsertArrayElementAtIndex(idx);
+                arr.GetArrayElementAtIndex(idx).objectReferenceValue = cg;
+                existing.Add(cg);
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(hud);
+        }
+
         private static TextMeshProUGUI RecreateHudLabel(Transform parent, string name,
             Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot,
             Vector2 anchoredPos, Vector2 sizeDelta,
@@ -136,7 +233,7 @@ namespace MobileTacticalFPS.Editor
             Transform prior = parent.Find(name);
             if (prior) Object.DestroyImmediate(prior.gameObject);
 
-            GameObject go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI), typeof(CanvasGroup));
             go.transform.SetParent(parent, false);
             RectTransform rt = go.GetComponent<RectTransform>();
             rt.anchorMin = anchorMin;
@@ -152,8 +249,9 @@ namespace MobileTacticalFPS.Editor
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.color = color;
             tmp.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
-            tmp.outlineWidth = 0.22f;
-            tmp.outlineColor = new Color(0f, 0f, 0f, 0.9f);
+            tmp.overflowMode = TextOverflowModes.Truncate;
+            tmp.outlineWidth = 0.28f;
+            tmp.outlineColor = new Color(0f, 0f, 0f, 0.96f);
             tmp.raycastTarget = false;
             go.SetActive(false);
             return tmp;

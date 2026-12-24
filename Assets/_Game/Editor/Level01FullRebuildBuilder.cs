@@ -2128,7 +2128,7 @@ namespace MobileTacticalFPS.Editor
             // ── ZONE 2: Checkpoint-Gated Ambush Choke (Lookout → Killzone → Cover) ──
             // Both gantries keep full 9.6m+2.8m clear horizontal width and 6.4m vertical clearance for the convoy!
             StylizedLevelKit.BuildCheckpointGantry(group.transform, "CheckpointGantry_West",
-                -42f, 46f, 0f, 9.6f, 6.4f, GroundHeight, trim, steel, amber, crimson, bulb);
+                -42f, 46f, 0f, 12.6f, 6.4f, GroundHeight, trim, steel, amber, crimson, bulb);
             StylizedLevelKit.BuildCheckpointGantry(group.transform, "CheckpointGantry_East",
                 54f, 18f, 90f, 9.6f, 6.4f, GroundHeight, trim, steel, amber, crimson, bulb);
 
@@ -2187,6 +2187,122 @@ namespace MobileTacticalFPS.Editor
                 if (hProp.GetComponentInChildren<Collider>(true) == null)
                     StylizedLevelKit.FitBoxCollider(hProp);
             }
+
+            // ── V3 ULTRA-DETAIL PASS (dense slope scree, containers, T-walls, sandbags, canopies, relay, tank hulk) ──
+            Material sandbagMat = StylizedFlatMaterial("SandbagTan", new Color(0.66f, 0.56f, 0.41f), 0.08f);
+            Material containerOlive = StylizedFlatMaterial("ContainerOlive", new Color(0.32f, 0.38f, 0.27f), 0.22f, 0.30f);
+            Material containerRust = StylizedFlatMaterial("ContainerRust", new Color(0.56f, 0.27f, 0.19f), 0.20f, 0.25f);
+            Material containerSlate = StylizedFlatMaterial("ContainerSlate", new Color(0.30f, 0.36f, 0.42f), 0.24f, 0.35f);
+            Material solarMat = StylizedFlatMaterial("SolarPanelBlue", new Color(0.10f, 0.18f, 0.34f), 0.65f, 0.45f);
+            Material tarpMat = StylizedFlatMaterial("CamoTarp", new Color(0.49f, 0.44f, 0.32f), 0.06f);
+            Material grassMat = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_StylizedDryGrass.mat")
+                ?? StylizedFlatMaterial("StylizedDryGrass", new Color(0.62f, 0.50f, 0.28f), 0.05f);
+            Material[] rockSet = { rockA, rockWarm, rockDark };
+
+            // Zone 1: Dense Dry Creek rock ribs + scree (completely eliminates bare flat canyon triangles near Spawn)
+            StylizedLevelKit.BuildCanyonRockRibsAndScree(group.transform, "Z1_GorgeScree", new[]
+            {
+                new Vector2(-148f, -60f), new Vector2(-142f, -56f), new Vector2(-136f, -52f),
+                new Vector2(-132f, -72f), new Vector2(-126f, -74f), new Vector2(-120f, -69f),
+                new Vector2(-128f, -49f), new Vector2(-118f, -46f), new Vector2(-112f, -62f),
+                new Vector2(-106f, -38f), new Vector2(-100f, -55f), new Vector2(-94f, -29f),
+                new Vector2(-88f, -52f), new Vector2(-82f, -25f), new Vector2(-76f, -44f),
+                new Vector2(-70f, -22f), new Vector2(-65f, -35f), new Vector2(-60f, -15f),
+                new Vector2(-56f, -25f), new Vector2(-46f, -16f), new Vector2(-39f, -19f)
+            }, 101, GroundHeight, rockSet, grassMat, wood);
+
+            // Zone 1: Enriched Insertion FOB camp + bridge post + lookout flank fortifications
+            StylizedLevelKit.BuildCamoCanopyShelter(group.transform, "Insertion_CanopyBay",
+                -157.5f, -73.0f, 24f, 6.2f, 4.6f, GroundHeight, steel, tarpMat, wood);
+            StylizedLevelKit.BuildSupplyDepotCluster(group.transform, "Insertion_SupplyDepot",
+                -151.5f, -77.5f, 38f, GroundHeight, wood, containerOlive, steel, crimson);
+            StylizedLevelKit.BuildSandbagEmplacement(group.transform, "Insertion_SandbagWall",
+                -148.5f, -62.5f, -65f, 3.2f, true, GroundHeight, sandbagMat, wood, steel);
+            StylizedLevelKit.BuildTacticalSpotlightMast(group.transform, "Insertion_LightMast",
+                -154.0f, -81.5f, 35f, 6.2f, GroundHeight, trim, steel, bulb, true);
+            StylizedLevelKit.BuildSandbagEmplacement(group.transform, "BridgePier_PostN",
+                -105.0f, -45.5f, 18f, 2.8f, true, GroundHeight, sandbagMat, wood, steel);
+            StylizedLevelKit.BuildSupplyDepotCluster(group.transform, "Bridge_SupplyStack",
+                -114.5f, -59.5f, -22f, GroundHeight, wood, containerOlive, steel, crimson);
+            StylizedLevelKit.BuildSandbagEmplacement(group.transform, "Lookout_Sandbag_L",
+                -53.0f, 5.2f, 75f, 2.6f, false, GroundHeight, sandbagMat, wood, steel);
+            StylizedLevelKit.BuildSandbagEmplacement(group.transform, "Lookout_Sandbag_R",
+                -41.5f, 4.2f, -70f, 2.6f, true, GroundHeight, sandbagMat, wood, steel);
+            StylizedLevelKit.BuildSolarRelayTower(group.transform, "Lookout_SolarRelay",
+                -61.5f, 8.5f, 145f, GroundHeight, trim, steel, solarMat, amber, beaconMat);
+
+            // Zone 2: Checkpoint guard booths, T-wall wings, north-valley container yard & ambush dressing
+            StylizedLevelKit.BuildRoadsideGuardPost(group.transform, "CheckpointPost_West",
+                -54.5f, 46.0f, 90f, GroundHeight, trim, wallMat, steel, amber, bulb);
+            StylizedLevelKit.BuildConcreteTWallSegment(group.transform, "CheckpointWing_West",
+                -31.5f, 46.0f, 0f, 6.5f, 2.8f, GroundHeight, cover, trim, amber, true);
+            StylizedLevelKit.BuildRoadsideGuardPost(group.transform, "CheckpointPost_East",
+                54.0f, 28.0f, 0f, GroundHeight, trim, wallMat, steel, amber, bulb);
+            StylizedLevelKit.BuildConcreteTWallSegment(group.transform, "CheckpointWing_East",
+                54.0f, 8.2f, 90f, 5.2f, 2.8f, GroundHeight, cover, trim, amber, true);
+            StylizedLevelKit.BuildShippingContainer(group.transform, "Killzone_Container_E",
+                23.5f, 27.6f, 4f, containerOlive, steel, GroundHeight, true);
+            StylizedLevelKit.BuildShippingContainer(group.transform, "Killzone_Container_W",
+                -2.5f, 27.6f, -3f, containerRust, steel, GroundHeight, true);
+            StylizedLevelKit.BuildSupplyDepotCluster(group.transform, "Killzone_AmmoDepot",
+                16.2f, 27.2f, 14f, GroundHeight, wood, containerOlive, steel, crimson);
+            StylizedLevelKit.BuildTacticalSpotlightMast(group.transform, "Killzone_DepotLight",
+                10.0f, 27.8f, 0f, 7.2f, GroundHeight, trim, steel, bulb, true);
+            StylizedLevelKit.BuildSupplyDepotCluster(group.transform, "Ambush_CoverSupply",
+                16.5f, 3.0f, -15f, GroundHeight, wood, containerOlive, steel, crimson);
+            StylizedLevelKit.BuildSandbagEmplacement(group.transform, "Ambush_FlankSandbag",
+                31.5f, -2.5f, 18f, 3.0f, true, GroundHeight, sandbagMat, wood, steel);
+            StylizedLevelKit.BuildCanyonRockRibsAndScree(group.transform, "Z2_CliffTalus", new[]
+            {
+                new Vector2(-34f, 40f), new Vector2(-24f, 41f), new Vector2(-14f, 42f),
+                new Vector2(-4f, 43f), new Vector2(8f, 42f), new Vector2(18f, 43f),
+                new Vector2(28f, 42f), new Vector2(38f, 41f), new Vector2(46f, 39f),
+                new Vector2(-28f, -12f), new Vector2(-14f, -10f), new Vector2(2f, -11f),
+                new Vector2(18f, -14f), new Vector2(34f, -15f)
+            }, 202, GroundHeight, rockSet, grassMat, wood);
+
+            // Zone 3: Fortified East Outpost FOB enclosure, CQB container alleys, motor pool & battle scar
+            StylizedLevelKit.BuildConcreteTWallSegment(group.transform, "Outpost_TWall_N1",
+                86.5f, -6.5f, -10f, 7.0f, 2.8f, GroundHeight, cover, trim, amber, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(group.transform, "Outpost_TWall_N2",
+                106.5f, -11.0f, -16f, 6.5f, 2.8f, GroundHeight, cover, trim, amber, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(group.transform, "Outpost_TWall_E1",
+                122.0f, -23.0f, -76f, 6.5f, 2.8f, GroundHeight, cover, trim, amber, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(group.transform, "Outpost_TWall_S1",
+                85.0f, -52.0f, 16f, 6.5f, 2.8f, GroundHeight, cover, trim, amber, true);
+            StylizedLevelKit.BuildConcreteTWallSegment(group.transform, "Outpost_TWall_S2",
+                105.0f, -56.5f, 10f, 6.5f, 2.8f, GroundHeight, cover, trim, amber, true);
+
+            StylizedLevelKit.BuildShippingContainer(group.transform, "Courtyard_Container_W",
+                87.0f, -39.5f, 10f, containerOlive, steel, GroundHeight, true);
+            StylizedLevelKit.BuildShippingContainer(group.transform, "Courtyard_Container_E",
+                110.5f, -29.5f, -72f, containerRust, steel, GroundHeight, true);
+            StylizedLevelKit.BuildShippingContainer(group.transform, "Courtyard_Container_S",
+                97.5f, -43.0f, 18f, containerSlate, steel, GroundHeight, true);
+
+            StylizedLevelKit.BuildCamoCanopyShelter(group.transform, "Extraction_MotorPoolCanopy",
+                125.0f, -29.5f, -22f, 6.8f, 4.8f, GroundHeight, steel, tarpMat, wood);
+            StylizedLevelKit.BuildSupplyDepotCluster(group.transform, "Courtyard_SupplyDepot",
+                103.5f, -18.5f, -35f, GroundHeight, wood, containerOlive, steel, crimson);
+            StylizedLevelKit.BuildSandbagEmplacement(group.transform, "Courtyard_Nest_N",
+                96.0f, -21.5f, -22f, 3.2f, true, GroundHeight, sandbagMat, wood, steel);
+            StylizedLevelKit.BuildSandbagEmplacement(group.transform, "Courtyard_Nest_S",
+                108.5f, -36.5f, 155f, 3.0f, true, GroundHeight, sandbagMat, wood, steel);
+            StylizedLevelKit.BuildSolarRelayTower(group.transform, "Outpost_SolarRelay",
+                117.0f, -19.5f, -130f, GroundHeight, trim, steel, solarMat, amber, beaconMat);
+            StylizedLevelKit.BuildTacticalSpotlightMast(group.transform, "Courtyard_Light_Mid",
+                99.0f, -29.0f, 45f, 7.0f, GroundHeight, trim, steel, bulb, true);
+            StylizedLevelKit.BuildTacticalSpotlightMast(group.transform, "Courtyard_Light_Ext",
+                122.5f, -38.0f, 130f, 6.8f, GroundHeight, trim, steel, bulb, true);
+            StylizedLevelKit.BuildDestroyedTankHulk(group.transform, "EastApproach_TankHulk",
+                68.0f, -32.0f, 42f, GroundHeight, charred, charredTrim);
+            StylizedLevelKit.BuildCanyonRockRibsAndScree(group.transform, "Z3_EastRimScree", new[]
+            {
+                new Vector2(64f, -39f), new Vector2(73f, -44f), new Vector2(82f, -60f),
+                new Vector2(96f, -63f), new Vector2(114f, -63f), new Vector2(130f, -59f),
+                new Vector2(136f, -28f), new Vector2(124f, -10f), new Vector2(104f, -3f),
+                new Vector2(88f, -1f)
+            }, 303, GroundHeight, rockSet, grassMat, wood);
         }
 
         private static void BuildLandmarks(Transform parent, Material cover, Material trim, Material steel)
