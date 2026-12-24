@@ -44,8 +44,10 @@ namespace MobileTacticalFPS.VFX
             if (s_scorchMat) { Object.Destroy(s_scorchMat); s_scorchMat = null; }
             if (s_scorchTex) { Object.Destroy(s_scorchTex); s_scorchTex = null; }
             if (s_shockwaveTex) { Object.Destroy(s_shockwaveTex); s_shockwaveTex = null; }
+            if (s_rubbleMat) { Object.Destroy(s_rubbleMat); s_rubbleMat = null; }
             s_quadMesh = null;
             s_ringMesh = null;
+            s_cubeMesh = null;
         }
 
         private static void EnsureRoot()
@@ -106,43 +108,52 @@ namespace MobileTacticalFPS.VFX
             ps.Play(true);
         }
 
+        private static bool TrySampleGround(Vector3 position, out Vector3 groundPos, out Vector3 groundNormal)
+        {
+            RaycastHit[] hits = Physics.RaycastAll(position + Vector3.up * 4f, Vector3.down, 14f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            for (int i = 0; i < hits.Length; i++)
+            {
+                Collider col = hits[i].collider;
+                if (!col) continue;
+                if (col.GetComponentInParent<FpsGame.Gameplay.ConvoyVehicle>() != null) continue;
+                if (col.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>() != null) continue;
+                if (col.GetComponentInParent<MobileTacticalFPS.Player.PlayerMotor>() != null) continue;
+                if (col.attachedRigidbody != null && !col.attachedRigidbody.isKinematic) continue;
+                groundPos = hits[i].point;
+                groundNormal = hits[i].normal;
+                return true;
+            }
+            groundPos = new Vector3(position.x, 0f, position.z);
+            groundNormal = Vector3.up;
+            return false;
+        }
+
         public static GameObject SpawnBlastScorch(Vector3 position, float radius = 3.6f)
         {
             EnsureRoot();
-            Vector3 groundPos = position;
-            Vector3 groundNormal = Vector3.up;
-            if (Physics.Raycast(position + Vector3.up * 2.5f, Vector3.down, out RaycastHit hit, 8f, ~0, QueryTriggerInteraction.Ignore))
-            {
-                groundPos = hit.point;
-                groundNormal = hit.normal;
-            }
+            TrySampleGround(position, out Vector3 groundPos, out Vector3 groundNormal);
 
             GameObject decal = GetOrCreateScorchQuad();
             if (!decal) return null;
 
             float diameter = Mathf.Max(0.8f, radius * 2f);
-            // Lift above road ribbon (+0.045m) and weathering decals (+0.056m) without z-fighting.
-            decal.transform.position = groundPos + groundNormal * 0.095f;
+            // Flush just above the +0.045m road ribbon so craters sit ON the ground (never floating on roofs).
+            decal.transform.position = groundPos + groundNormal * 0.068f;
             // Align quad (+Z normal in Unity primitive) with -groundNormal so front face points up.
             decal.transform.rotation = Quaternion.LookRotation(-groundNormal, Vector3.forward);
             decal.transform.localScale = new Vector3(diameter, diameter, 1f);
             decal.SetActive(true);
 
-            // Emit quick ember sparks upward from blast crater
-            SpawnImpact(groundPos + groundNormal * 0.12f, groundNormal, ImpactSurface.Metal);
+            // Emit quick dark dust/spark burst upward from crater pit
+            SpawnImpact(groundPos + groundNormal * 0.12f, groundNormal, ImpactSurface.Dirt);
             return decal;
         }
 
         public static GameObject SpawnBlastShockwave(Vector3 centre, float maxRadius = 11f)
         {
             EnsureRoot();
-            Vector3 groundPos = centre;
-            Vector3 groundNormal = Vector3.up;
-            if (Physics.Raycast(centre + Vector3.up * 2.5f, Vector3.down, out RaycastHit hit, 8f, ~0, QueryTriggerInteraction.Ignore))
-            {
-                groundPos = hit.point;
-                groundNormal = hit.normal;
-            }
+            TrySampleGround(centre, out Vector3 groundPos, out Vector3 groundNormal);
 
             if (!s_ringMesh)
                 s_ringMesh = BuildShockwaveRingMesh();
@@ -362,6 +373,7 @@ namespace MobileTacticalFPS.VFX
                 mr.sharedMaterial = GetScorchMaterial();
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 mr.receiveShadows = true;
+                AttachCraterRubble(quad.transform);
                 s_scorchPool.Add(quad);
                 return quad;
             }
@@ -385,6 +397,43 @@ namespace MobileTacticalFPS.VFX
             return s_particleMat;
         }
 
+        private static Mesh s_cubeMesh;
+        private static Material s_rubbleMat;
+
+        private static void AttachCraterRubble(Transform crater)
+        {
+            if (!s_cubeMesh)
+            {
+                GameObject tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                s_cubeMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
+                Object.DestroyImmediate(tmp);
+            }
+            if (!s_rubbleMat)
+            {
+                Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                s_rubbleMat = new Material(sh) { name = "Proc_CraterRubble" };
+                if (s_rubbleMat.HasProperty("_BaseColor")) s_rubbleMat.SetColor("_BaseColor", new Color(0.11f, 0.10f, 0.09f, 1f));
+                if (s_rubbleMat.HasProperty("_Smoothness")) s_rubbleMat.SetFloat("_Smoothness", 0.08f);
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                float a = (i / 5f) * Mathf.PI * 2f + 0.35f;
+                float r = 0.24f + (i % 2) * 0.05f;
+                GameObject chunk = new GameObject($"CraterRubble_{i}", typeof(MeshFilter), typeof(MeshRenderer));
+                chunk.transform.SetParent(crater, false);
+                chunk.GetComponent<MeshFilter>().sharedMesh = s_cubeMesh;
+                MeshRenderer rmr = chunk.GetComponent<MeshRenderer>();
+                rmr.sharedMaterial = s_rubbleMat;
+                rmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                // Quad is rotated with +Z facing DOWN, so -Z lifts chunks UP off asphalt
+                chunk.transform.localPosition = new Vector3(Mathf.Cos(a) * r, Mathf.Sin(a) * r, -0.012f);
+                chunk.transform.localRotation = Quaternion.Euler(i * 17f, i * 29f, i * 67f);
+                float sx = 0.032f + (i % 3) * 0.012f;
+                float sy = 0.026f + ((i + 1) % 2) * 0.014f;
+                chunk.transform.localScale = new Vector3(sx, sy, 0.048f);
+            }
+        }
+
         private static Material GetScorchMaterial()
         {
             if (s_scorchMat) return s_scorchMat;
@@ -399,28 +448,33 @@ namespace MobileTacticalFPS.VFX
                     float ny = (y / (float)(size - 1)) * 2f - 1f;
                     float r = Mathf.Sqrt(nx * nx + ny * ny);
                     float ang = Mathf.Atan2(ny, nx);
-                    float ray = 0.84f + 0.10f * Mathf.Sin(ang * 7f) + 0.06f * Mathf.Cos(ang * 13f + 0.8f);
+                    float ray = 0.80f + 0.08f * Mathf.Sin(ang * 7f) + 0.05f * Mathf.Cos(ang * 13f + 0.8f) + 0.04f * Mathf.Sin(ang * 19f - 0.5f);
                     float normR = r / Mathf.Max(0.2f, ray);
                     float sootAlpha = Mathf.Clamp01(1f - normR);
-                    sootAlpha = Mathf.Pow(sootAlpha, 1.35f);
+                    sootAlpha = Mathf.Pow(sootAlpha, 1.18f);
 
-                    float emberRing = Mathf.Exp(-Mathf.Pow((r - 0.34f) / 0.11f, 2f));
-                    float coreMask = Mathf.Clamp01(1f - r / 0.22f);
+                    float pitMask = Mathf.Clamp01(1f - r / 0.30f);
+                    float rimMask = Mathf.Exp(-Mathf.Pow((r - 0.40f) / 0.14f, 2f));
+                    float coreEmber = Mathf.Clamp01(1f - r / 0.18f) * Mathf.Clamp01(Mathf.Sin(ang * 9f + r * 28f));
 
-                    // Charcoal crater center + glowing cooling-ember inner ring + ragged soot rays
-                    float cr = Mathf.Lerp(26f, 14f, coreMask);
-                    float cg = Mathf.Lerp(22f, 12f, coreMask);
-                    float cb = Mathf.Lerp(20f, 11f, coreMask);
-                    cr = Mathf.Lerp(cr, 225f, emberRing * 0.88f);
-                    cg = Mathf.Lerp(cg, 78f, emberRing * 0.88f);
-                    cb = Mathf.Lerp(cb, 18f, emberRing * 0.88f);
+                    // Authentic dark recessed charred asphalt crater (NO glowing orange neon ring)
+                    float cr = Mathf.Lerp(32f, 11f, pitMask);
+                    float cg = Mathf.Lerp(26f, 10f, pitMask);
+                    float cb = Mathf.Lerp(22f, 9f, pitMask);
+                    cr = Mathf.Lerp(cr, 48f, rimMask * 0.45f);
+                    cg = Mathf.Lerp(cg, 42f, rimMask * 0.45f);
+                    cb = Mathf.Lerp(cb, 37f, rimMask * 0.45f);
+                    // Subtle muted dark-ember flecks deep inside the pit
+                    cr = Mathf.Lerp(cr, 115f, coreEmber * 0.38f);
+                    cg = Mathf.Lerp(cg, 38f, coreEmber * 0.38f);
+                    cb = Mathf.Lerp(cb, 14f, coreEmber * 0.38f);
 
-                    byte a = (byte)Mathf.RoundToInt(Mathf.Clamp01(sootAlpha * 0.94f + emberRing * 0.22f) * 255f);
+                    float alpha = Mathf.Max(pitMask * 0.96f, sootAlpha * 0.92f);
                     pixels[y * size + x] = new Color32(
                         (byte)Mathf.Clamp(Mathf.RoundToInt(cr), 0, 255),
                         (byte)Mathf.Clamp(Mathf.RoundToInt(cg), 0, 255),
                         (byte)Mathf.Clamp(Mathf.RoundToInt(cb), 0, 255),
-                        a);
+                        (byte)Mathf.RoundToInt(Mathf.Clamp01(alpha) * 255f));
                 }
             }
             s_scorchTex.SetPixels32(pixels);

@@ -595,13 +595,14 @@ namespace MobileTacticalFPS.Editor
             // 3. Extraction camp storytelling
             Place(parent, "Extraction_FieldTent", military + "Buildings/Tent_010.prefab", 109f, -57f, -20f, true);
             Place(parent, "Extraction_RadioStation", military + "Buildings/Radiostation_001.prefab", 135f, -54f, -20f, true);
-            Place(parent, "Extraction_Barrier", military + "Decorations/Barrier_006.prefab", 121f, -52f, 35f, true);
+            Place(parent, "Extraction_Barrier", military + "Decorations/Barrier_006.prefab", 119.5f, -53.2f, 35f, true);
             Place(parent, "Extraction_BarrierB", military + "Decorations/Barrier_008.prefab", 129f, -41f, -15f, true);
             Place(parent, "Extraction_Hedgehog", military + "Decorations/Hedgehog_001.prefab", 126f, -53f, 20f, true);
             Place(parent, "Extraction_Crate22", military + "Decorations/Box_022.prefab", 118f, -56f, 10f, true);
             Place(parent, "Extraction_Barrel", military + "Decorations/Barrel_005.prefab", 128f, -50f, 45f, true);
             Place(parent, "Extraction_Tires", military + "Decorations/Tires_001.prefab", 114f, -53f, 8f, false);
-            Place(parent, "East_Generator", military + "Vehicles/Generator_004.prefab", 82f, -8f, 45f, true);
+            GameObject gen = Place(parent, "East_Generator", military + "Vehicles/Generator_004.prefab", 82f, -12.5f, 45f, true);
+            gen.transform.position = OnGround(new Vector3(82f, 0f, -12.5f), 0.02f);
             Place(parent, "East_SupplyCrate", military + "Decorations/Box_005.prefab", 62f, -24f, 15f, true);
 
             // 4. Natural desert rock crags (use clean PT_Generic_Rock_01 — zero glowing runes/crystals!)
@@ -848,28 +849,28 @@ namespace MobileTacticalFPS.Editor
             string mortar = military + "Decorations/Mortar_001.prefab";
             string hedgehog = military + "Decorations/Hedgehog_001.prefab";
 
-            // Observation point dressing (keep top below parapet height)
-            Place(parent, "Lookout_Barrier", b06, -45.5f, -1.8f, 0f, false);
-            Place(parent, "Lookout_ParapetCrate", box03, -49f, 9.2f, 6f, false, 0.72f);
-            Place(parent, "Lookout_Crate", box05, -51.5f, -1.8f, 14f, false);
+            // Observation point dressing (keep >=1m clear of concrete walls & pilasters)
+            Place(parent, "Lookout_Barrier", b06, -45.5f, -3.1f, 0f, false);
+            Place(parent, "Lookout_ParapetCrate", box03, -49f, 8.2f, 6f, false, 0.72f);
+            Place(parent, "Lookout_Crate", box05, -51.5f, -3.1f, 14f, false);
             Place(parent, "Lookout_Tires", tires, -43.5f, 0.5f, 25f, false);
 
             // Ambush_SouthShelter & Ambush_DetonationParapet dressing
-            // CRITICAL: Keep all decorative props SOUTH of z=6.1f so standing Cover sees all 3 Hummers!
-            Place(parent, "Ambush_WallBarrier_A", b08, -9f, 5.7f, 0f, false);
-            Place(parent, "Ambush_WallBarrier_B", b08, -2f, 5.7f, 0f, false);
-            Place(parent, "Ambush_WallBarrier_C", b08, 6f, 5.7f, 0f, false);
-            Place(parent, "Ambush_NorthTrim_A", b08, -8f, 8.15f, 180f, false, 0.9f);
-            Place(parent, "Ambush_NorthTrim_B", b08, 3f, 8.15f, 180f, false, 0.9f);
+            // CRITICAL: Keep all decorative props SOUTH of z=6.1f and >=1m clear of pilasters!
+            Place(parent, "Ambush_WallBarrier_A", b08, -9f, 4.95f, 0f, false);
+            Place(parent, "Ambush_WallBarrier_B", b08, -2f, 4.95f, 0f, false);
+            Place(parent, "Ambush_WallBarrier_C", b08, 6f, 4.95f, 0f, false);
+            Place(parent, "Ambush_NorthTrim_A", b08, -8f, 8.85f, 180f, false, 0.9f);
+            Place(parent, "Ambush_NorthTrim_B", b08, 3f, 8.85f, 180f, false, 0.9f);
             // Soften west end-cap of Ambush_SouthShelter seen from Lookout
-            Place(parent, "Ambush_WestEnd_Barrier", b08, -14.8f, 6.2f, 90f, false);
-            Place(parent, "Ambush_WestEnd_Tires", tires, -15.2f, 4.8f, 25f, false);
-            Place(parent, "Ambush_Crate_A", box03, 15.5f, 5.6f, 10f, false, 0.85f);
-            Place(parent, "Ambush_Crate_B", box05, 19.5f, 5.6f, -8f, false, 0.80f);
-            Place(parent, "Ambush_Tires_A", tires, 28.5f, 5.5f, 18f, false, 0.85f);
-            Place(parent, "Ambush_Barrel_A", barrel, 32.5f, 5.4f, 40f, false, 0.85f);
-            Place(parent, "DetonationPost_Crate", box05, 29f, -5.2f, 20f, false);
-            Place(parent, "DetonationPost_Barrel", barrel, 25f, -6.5f, -15f, false);
+            Place(parent, "Ambush_WestEnd_Barrier", b08, -15.8f, 6.2f, 90f, false);
+            Place(parent, "Ambush_WestEnd_Tires", tires, -16.2f, 4.4f, 25f, false);
+            Place(parent, "Ambush_Crate_A", box03, 15.5f, 5.05f, 10f, false, 0.85f);
+            Place(parent, "Ambush_Crate_B", box05, 19.5f, 5.05f, -8f, false, 0.80f);
+            Place(parent, "Ambush_Tires_A", tires, 28.5f, 5.0f, 18f, false, 0.85f);
+            Place(parent, "Ambush_Barrel_A", barrel, 32.5f, 4.95f, 40f, false, 0.85f);
+            Place(parent, "DetonationPost_Crate", box05, 29.8f, -5.2f, 20f, false);
+            Place(parent, "DetonationPost_Barrel", barrel, 25f, -7.2f, -15f, false);
 
             // EastExit_Bunker outpost composition (roof lip + fortifications)
             GameObject bunkerRoof = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -882,22 +883,22 @@ namespace MobileTacticalFPS.Editor
             if (coverMat) bunkerRoof.GetComponent<MeshRenderer>().sharedMaterial = coverMat;
             GameObjectUtility.SetStaticEditorFlags(bunkerRoof, StaticEditorFlags.BatchingStatic);
 
-            Place(parent, "Bunker_Barrier_A", b06, 57.5f, -0.5f, -20f, false);
-            Place(parent, "Bunker_Barrier_B", b08, 66.5f, -3.5f, -20f, false);
-            Place(parent, "Bunker_Crate", box22, 60f, -5.5f, 12f, false);
-            Place(parent, "Bunker_Barrel", barrel, 64.5f, -5.2f, 35f, false);
-            Place(parent, "Bunker_Mortar", mortar, 61.5f, -2f, 145f, false);
-            Place(parent, "Bunker_Hedgehog", hedgehog, 56f, 2.5f, -15f, true);
+            Place(parent, "Bunker_Barrier_A", b06, 55.5f, 0.8f, -20f, false);
+            Place(parent, "Bunker_Barrier_B", b08, 68.2f, -4.5f, -20f, false);
+            Place(parent, "Bunker_Crate", box22, 59.5f, -6.6f, 12f, false);
+            Place(parent, "Bunker_Barrel", barrel, 64.8f, -6.4f, 35f, false);
+            Place(parent, "Bunker_Mortar", mortar, 54.5f, -5.8f, 145f, false);
+            Place(parent, "Bunker_Hedgehog", hedgehog, 56f, 2.8f, -15f, true);
 
             // Extraction lane micro-cover & checkpoint gate dressing
-            Place(parent, "EastCoverA_Sandbag", b07, 56.5f, -11f, -25f, false);
-            Place(parent, "EastCoverB_Crate", box03, 70f, -15f, 22f, false);
-            Place(parent, "ExtractCover_Barrel", barrel, 86.2f, -27.2f, 10f, false);
-            Place(parent, "ExtractRelay_Tires", tires, 105.5f, -41.2f, -20f, false);
+            Place(parent, "EastCoverA_Sandbag", b07, 55.5f, -12.2f, -25f, false);
+            Place(parent, "EastCoverB_Crate", box03, 71.2f, -16.2f, 22f, false);
+            Place(parent, "ExtractCover_Barrel", barrel, 87.5f, -28.0f, 10f, false);
+            Place(parent, "ExtractRelay_Tires", tires, 106.8f, -42.0f, -20f, false);
             Place(parent, "Gate_Hedgehog_L", hedgehog, 124f, -52.5f, 10f, true);
             Place(parent, "Gate_Hedgehog_R", hedgehog, 124f, -39.5f, -25f, true);
-            Place(parent, "Gate_Barrel_L", barrel, 122.8f, -50.8f, 30f, false);
-            Place(parent, "Gate_Crate_R", box22, 125.8f, -41.8f, 15f, false);
+            Place(parent, "Gate_Barrel_L", barrel, 122.0f, -51.4f, 30f, false);
+            Place(parent, "Gate_Crate_R", box22, 126.2f, -41.0f, 15f, false);
         }
 
         private static void BuildTowerPlinth(Transform tower, Transform parent, float x, float z, float size)
@@ -932,8 +933,8 @@ namespace MobileTacticalFPS.Editor
             obj.name = name;
             if (!Mathf.Approximately(uniformScale, 1f))
                 obj.transform.localScale = Vector3.Scale(obj.transform.localScale, Vector3.one * uniformScale);
-            // Sink slightly on uneven slopes so wide props never float at their low edge.
-            float sink = solid && !name.Contains("Tower") ? (name.Contains("Rock") ? -0.45f : -0.18f) : 0.02f;
+            // Keep props seated naturally without burying wheeled trailers, crates, or barrels.
+            float sink = solid && !name.Contains("Tower") ? (name.Contains("Rock") ? -0.45f : -0.03f) : 0.01f;
             obj.transform.SetPositionAndRotation(OnGround(new Vector3(x, 0f, z), sink),
                 Quaternion.Euler(0f, yaw, 0f));
             foreach (Collider collider in obj.GetComponentsInChildren<Collider>(true))
@@ -1118,9 +1119,45 @@ namespace MobileTacticalFPS.Editor
         private static void AddCampLantern(Transform parent, string name, float x, float z, float heightOffset,
             float range, float intensity, Color color, Material bulbMat)
         {
+            float groundY = GroundHeight(x, z);
             GameObject go = new GameObject(name);
             go.transform.SetParent(parent, false);
-            go.transform.position = OnGround(new Vector3(x, 0f, z), heightOffset);
+            go.transform.position = new Vector3(x, groundY + heightOffset, z);
+
+            Material poleMat = AssetDatabase.LoadAssetAtPath<Material>(MaterialFolder + "/L01_DarkSteel.mat");
+
+            // Grounded physical dark-steel pole so camp lamps never read as floating objective orbs
+            float poleHeight = heightOffset + 0.15f;
+            GameObject pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            UnityEngine.Object.DestroyImmediate(pole.GetComponent<Collider>());
+            pole.name = name + "_Pole";
+            pole.transform.SetParent(go.transform, false);
+            pole.transform.localPosition = new Vector3(0f, -poleHeight * 0.5f + 0.04f, 0f);
+            pole.transform.localScale = new Vector3(0.14f, poleHeight * 0.5f, 0.14f);
+            if (poleMat) pole.GetComponent<MeshRenderer>().sharedMaterial = poleMat;
+            GameObjectUtility.SetStaticEditorFlags(pole, StaticEditorFlags.BatchingStatic);
+
+            // Protective metal lamp hood cap
+            GameObject hood = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            UnityEngine.Object.DestroyImmediate(hood.GetComponent<Collider>());
+            hood.name = name + "_Hood";
+            hood.transform.SetParent(go.transform, false);
+            hood.transform.localPosition = new Vector3(0f, 0.06f, 0f);
+            hood.transform.localScale = new Vector3(0.34f, 0.10f, 0.34f);
+            if (poleMat) hood.GetComponent<MeshRenderer>().sharedMaterial = poleMat;
+            GameObjectUtility.SetStaticEditorFlags(hood, StaticEditorFlags.BatchingStatic);
+
+            // Tiny recessed bulb tucked cleanly beneath the hood
+            GameObject bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            UnityEngine.Object.DestroyImmediate(bulb.GetComponent<Collider>());
+            bulb.name = name + "_Bulb";
+            bulb.transform.SetParent(go.transform, false);
+            bulb.transform.localPosition = new Vector3(0f, -0.02f, 0f);
+            bulb.transform.localScale = Vector3.one * 0.11f;
+            MeshRenderer mr = bulb.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = bulbMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
 
             Light light = go.AddComponent<Light>();
             light.type = LightType.Point;
@@ -1129,16 +1166,6 @@ namespace MobileTacticalFPS.Editor
             light.color = color;
             light.shadows = LightShadows.None;
             light.renderMode = LightRenderMode.Auto;
-
-            GameObject bulb = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            UnityEngine.Object.DestroyImmediate(bulb.GetComponent<Collider>());
-            bulb.name = name + "_Bulb";
-            bulb.transform.SetParent(go.transform, false);
-            bulb.transform.localScale = Vector3.one * 0.22f;
-            MeshRenderer mr = bulb.GetComponent<MeshRenderer>();
-            mr.sharedMaterial = bulbMat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            mr.receiveShadows = false;
         }
 
         private static Material UnlitColorMaterial(string name, Color baseColor)
@@ -1763,10 +1790,12 @@ namespace MobileTacticalFPS.Editor
                 SerializedObject so = new SerializedObject(vehicles[i]);
                 so.FindProperty("startProgressOffset").floatValue = progress;
                 so.FindProperty("moveSpeed").floatValue = 2.3f;
+                SerializedProperty snapProp = so.FindProperty("groundSnapOffset");
+                if (snapProp != null) snapProp.floatValue = 0.055f;
                 so.ApplyModifiedPropertiesWithoutUndo();
                 if (spline.Evaluate(progress, out float3 position, out float3 tangent, out float3 _))
                 {
-                    Vector3 world = OnGround((Vector3)position, 0.06f);
+                    Vector3 world = OnGround((Vector3)position, 0.055f);
                     Vector3 forward = new Vector3(tangent.x, 0f, tangent.z);
                     vehicles[i].transform.SetPositionAndRotation(world,
                         forward.sqrMagnitude > 0.01f ? Quaternion.LookRotation(forward) : Quaternion.identity);

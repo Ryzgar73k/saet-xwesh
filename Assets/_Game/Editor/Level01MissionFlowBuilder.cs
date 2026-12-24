@@ -90,12 +90,7 @@ namespace MobileTacticalFPS.Editor
                 markerMaterial.color = new Color(1f, 0.72f, 0.13f);
                 AssetDatabase.CreateAsset(markerMaterial, MarkerMaterialPath);
             }
-            GameObject marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            marker.name = "ObjectiveMarker";
-            marker.transform.SetParent(root.transform, false);
-            marker.transform.localScale = Vector3.one * 0.55f;
-            UnityEngine.Object.DestroyImmediate(marker.GetComponent<Collider>());
-            marker.GetComponent<MeshRenderer>().sharedMaterial = markerMaterial;
+            GameObject marker = BuildCyanObjectiveMarker(root.transform);
             marker.SetActive(false);
 
             MinePlantingController mineController = player.GetComponent<MinePlantingController>();
@@ -235,7 +230,7 @@ namespace MobileTacticalFPS.Editor
                 throw new InvalidOperationException("Level 01 requires two extraction guards.");
             MonoBehaviour[] extractionTargets = Array.ConvertAll(extractionInfantry, v => (MonoBehaviour)v);
             AudioClip observeVoice = Voice("level01_observe.wav");
-            const float observationFocusSeconds = 2.2f;
+            const float observationFocusSeconds = 2.8f;
             MissionPhase[] phases =
             {
                 new MissionPhase {
@@ -254,7 +249,7 @@ namespace MobileTacticalFPS.Editor
                     kind = MissionPhaseKind.Observe, objective = "KULELERİN TARAMA DÜZENİNİ GÖZLE",
                     location = lookout, observationTarget = sweepFocus,
                     radius = 3f, cameraFocusSeconds = observationFocusSeconds,
-                    holdSeconds = observeVoice ? Mathf.Max(2.5f, observeVoice.length - observationFocusSeconds + 0.5f) : 2.5f,
+                    holdSeconds = 1.0f,
                     radioClip = observeVoice,
                     radioSubtitle = "Komuta: Kule ışıklarını izle. Boşlukta üç mayını kur."
                 },
@@ -270,7 +265,7 @@ namespace MobileTacticalFPS.Editor
                 new MissionPhase {
                     kind = MissionPhaseKind.ReachPoint, objective = "PATLATMA MEVZİSİNE GEÇ",
                     location = cover, routeVia = coverEntry, routeViaRadius = 3f,
-                    radius = 2.7f, radioClip = Voice("level01_cover.wav"),
+                    radius = 6.5f, radioClip = Voice("level01_cover.wav"),
                     radioSubtitle = "Komuta: Mayınlar hazır. Konvoy gelmeden sipere dön."
                 },
                 new MissionPhase {
@@ -467,6 +462,118 @@ namespace MobileTacticalFPS.Editor
             Mesh mesh = new Mesh { name = "L01_MineSiteRing" };
             mesh.SetVertices(verts);
             mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private static GameObject BuildCyanObjectiveMarker(Transform parent)
+        {
+            const string diamondMeshPath = "Assets/_Game/Generated/L01_ObjectiveDiamond.asset";
+            if (!AssetDatabase.IsValidFolder("Assets/_Game/Generated"))
+                AssetDatabase.CreateFolder("Assets/_Game", "Generated");
+            Mesh diamondMesh = BuildDiamondMesh(0.42f, 0.95f);
+            Mesh existing = AssetDatabase.LoadAssetAtPath<Mesh>(diamondMeshPath);
+            if (existing)
+            {
+                EditorUtility.CopySerialized(diamondMesh, existing);
+                EditorUtility.SetDirty(existing);
+                UnityEngine.Object.DestroyImmediate(diamondMesh);
+                diamondMesh = existing;
+            }
+            else
+            {
+                AssetDatabase.CreateAsset(diamondMesh, diamondMeshPath);
+            }
+
+            Material diamondMat = CreateTransparentUnlitMat("Assets/_Game/Materials/Level01/L01_ObjectiveBeacon.mat", "L01_ObjectiveBeacon", new Color(0.14f, 0.94f, 1.0f, 0.90f));
+            Material beamMat = CreateTransparentUnlitMat("Assets/_Game/Materials/Level01/L01_ObjectiveBeam.mat", "L01_ObjectiveBeam", new Color(0.14f, 0.94f, 1.0f, 0.22f));
+
+            GameObject root = new GameObject("ObjectiveMarker");
+            root.transform.SetParent(parent, false);
+
+            GameObject diamond = new GameObject("Diamond", typeof(MeshFilter), typeof(MeshRenderer));
+            diamond.transform.SetParent(root.transform, false);
+            diamond.GetComponent<MeshFilter>().sharedMesh = diamondMesh;
+            MeshRenderer dmr = diamond.GetComponent<MeshRenderer>();
+            dmr.sharedMaterial = diamondMat;
+            dmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            dmr.receiveShadows = false;
+            diamond.AddComponent<ObjectiveBeaconVisual>();
+
+            GameObject beam = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            UnityEngine.Object.DestroyImmediate(beam.GetComponent<Collider>());
+            beam.name = "BeaconBeam";
+            beam.transform.SetParent(root.transform, false);
+            beam.transform.localPosition = new Vector3(0f, 2.2f, 0f);
+            beam.transform.localScale = new Vector3(0.14f, 3.2f, 0.14f);
+            MeshRenderer bmr = beam.GetComponent<MeshRenderer>();
+            bmr.sharedMaterial = beamMat;
+            bmr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            bmr.receiveShadows = false;
+
+            return root;
+        }
+
+        private static Material CreateTransparentUnlitMat(string matPath, string matName, Color col)
+        {
+            if (!AssetDatabase.IsValidFolder("Assets/_Game/Materials/Level01"))
+                AssetDatabase.CreateFolder("Assets/_Game/Materials", "Level01");
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            if (!mat)
+            {
+                mat = new Material(sh) { name = matName };
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else if (mat.shader != sh)
+            {
+                mat.shader = sh;
+            }
+            if (mat.HasProperty("_Surface"))
+            {
+                mat.SetFloat("_Surface", 1f);
+                mat.SetFloat("_Blend", 0f);
+                mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                mat.SetFloat("_ZWrite", 0f);
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.SetOverrideTag("RenderType", "Transparent");
+                mat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            }
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", col);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", col);
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static Mesh BuildDiamondMesh(float radius, float height)
+        {
+            float hy = height * 0.5f;
+            Vector3 top = new Vector3(0f, hy, 0f);
+            Vector3 bot = new Vector3(0f, -hy, 0f);
+            Vector3[] ring =
+            {
+                new Vector3(0f, 0f, radius),
+                new Vector3(radius, 0f, 0f),
+                new Vector3(0f, 0f, -radius),
+                new Vector3(-radius, 0f, 0f)
+            };
+            var verts = new System.Collections.Generic.List<Vector3>();
+            var tris = new System.Collections.Generic.List<int>();
+            for (int i = 0; i < 4; i++)
+            {
+                int next = (i + 1) % 4;
+                int b = verts.Count;
+                verts.Add(top); verts.Add(ring[next]); verts.Add(ring[i]);
+                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+                int c = verts.Count;
+                verts.Add(bot); verts.Add(ring[i]); verts.Add(ring[next]);
+                tris.Add(c); tris.Add(c + 1); tris.Add(c + 2);
+            }
+            Mesh mesh = new Mesh { name = "L01_ObjectiveDiamond" };
+            mesh.SetVertices(verts);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();

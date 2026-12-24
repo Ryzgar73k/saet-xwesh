@@ -428,8 +428,11 @@ namespace MobileTacticalFPS.Mission
         {
             if (phase.routeVia && !_routeViaReached && _player)
             {
-                if (MissionSequenceController.FlatDistance(_player.transform.position,
-                    phase.routeVia.position) <= phase.routeViaRadius)
+                Vector3 pp = _player.transform.position;
+                bool closeToVia = MissionSequenceController.FlatDistance(pp, phase.routeVia.position) <= phase.routeViaRadius;
+                bool closerToDest = phase.location && MissionSequenceController.FlatDistance(pp, phase.location.position) < MissionSequenceController.FlatDistance(pp, phase.routeVia.position);
+                bool alreadySouthOfWall = pp.z <= 6.5f && pp.x >= -20f && pp.x <= 46f;
+                if (closeToVia || closerToDest || alreadySouthOfWall)
                     _routeViaReached = true;
                 else return phase.routeVia;
             }
@@ -507,13 +510,18 @@ namespace MobileTacticalFPS.Mission
             _bestDistance = Mathf.Min(_bestDistance, distance);
             if (_alertUntil > Time.time)
             {
-                UpdateArrow(destination.position);
+                if (routeArrowText) routeArrowText.gameObject.SetActive(false);
                 return;
             }
-            if (phase.kind == MissionPhaseKind.Observe && distance <= phase.radius + 1f)
+            if (phase.kind == MissionPhaseKind.Observe &&
+                (distance <= phase.radius + 3.5f ||
+                 (_player.transform.position.x >= -48f && _player.transform.position.x <= -18f &&
+                  _player.transform.position.z >= 2f && _player.transform.position.z <= 12f)))
             {
                 if (routeArrowText) routeArrowText.gameObject.SetActive(false);
-                routeText.text = IsCameraFocusActive ? "KULE IŞIKLARINI İZLE" : "MAYIN HATTINA BAK · GÖZLEMİ TAMAMLA";
+                routeText.text = IsCameraFocusActive
+                    ? "KEŞİF: KULELER VE MAYIN HATTI İZLENİYOR..."
+                    : "MAYIN HATTINA BAKARAK İLERLE";
                 return;
             }
             if (phase.kind == MissionPhaseKind.PlantMines && distance <= phase.mineSiteRadius)
@@ -537,7 +545,8 @@ namespace MobileTacticalFPS.Mission
                 return;
             }
             string direction = UpdateArrow(destination.position);
-            bool wrongWay = Time.time - _destinationEnteredAt > 4f && distance > _bestDistance + 8f;
+            bool escapingThreat = _encounter != null && (_encounter.Detection01 > 0.1f || _alertUntil > Time.time);
+            bool wrongWay = !escapingThreat && Time.time - _destinationEnteredAt > 4f && distance > _bestDistance + 8f;
             routeText.text = phase.kind == MissionPhaseKind.Observe
                 ? $"GÖZLEM TAMAMLANMADI · GÖZLEM NOKTASI {direction} · {distance:0} m"
                 : wrongWay

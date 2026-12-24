@@ -48,7 +48,7 @@ namespace FpsGame.Gameplay
         [SerializeField, Min(0f)] private float minRouteSeconds = 55f;
         [SerializeField, Min(1f)] private float turnSpeed = 140f;
         [SerializeField, Min(0.1f)] private float waypointReachThreshold = 1.5f;
-        [SerializeField] private float groundSnapOffset = 0.02f;
+        [SerializeField] private float groundSnapOffset = 0.055f;
         [SerializeField] private LayerMask groundMask = ~0;
 
         [Header("Body & Blast Physics")]

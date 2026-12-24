@@ -1958,6 +1958,74 @@ namespace MobileTacticalFPS.Tests
                 Assert.AreEqual(1f, objText.rectTransform.localScale.x, 0.01f, "Objective pulse must recover cleanly to scale 1.");
         }
 
+        [UnityTest]
+        public IEnumerator Level01_PlaytestFixes_CraterGroundsUnderHummerAndCyanObjectiveIsDistinct()
+        {
+            yield return LoadLevel01();
+            yield return null;
+
+            ConvoyVehicle h1 = GameObject.Find("Convoy_Hummer_01")?.GetComponent<ConvoyVehicle>();
+            Assert.IsNotNull(h1);
+            h1.transform.position = new Vector3(20f, 0.055f, 18f);
+            Physics.SyncTransforms();
+
+            GameObject scorch = MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnBlastScorch(new Vector3(20f, 0.2f, 18f), 3.6f);
+            Assert.IsNotNull(scorch);
+            Assert.Less(scorch.transform.position.y, 0.35f,
+                $"Blast crater must sit on asphalt beneath vehicle roof, got y={scorch.transform.position.y:F2}.");
+
+            GameObject objMarker = null;
+            foreach (GameObject go in Object.FindObjectsByType<GameObject>(FindObjectsInactive.Include))
+                if (go.name == "ObjectiveMarker") { objMarker = go; break; }
+            Assert.IsNotNull(objMarker, "ObjectiveMarker must exist.");
+            Assert.IsNotNull(objMarker.GetComponentInChildren<ObjectiveBeaconVisual>(true),
+                "ObjectiveMarker must use the rotating cyan diamond beacon visual.");
+
+            GameObject gen = GameObject.Find("East_Generator");
+            Assert.IsNotNull(gen, "East_Generator must exist.");
+            Assert.GreaterOrEqual(gen.transform.position.y, -0.05f, "East_Generator must rest above ground, not buried.");
+        }
+
+        [UnityTest]
+        public IEnumerator Level01_PlaytestFixes_ObserveCompletesOnStagingWalkAndCoverAcceptsEitherSide()
+        {
+            yield return LoadLevel01();
+            yield return null;
+            MissionSequenceController seq = Object.FindAnyObjectByType<MissionSequenceController>();
+            PlayerMotor player = Object.FindAnyObjectByType<PlayerMotor>();
+            CameraModeController cam = Object.FindAnyObjectByType<CameraModeController>();
+            Assert.IsNotNull(seq);
+            Assert.IsNotNull(player);
+            Assert.IsNotNull(cam);
+
+            PlaceOnGround(player, ApproachX, ApproachZ);
+            yield return null;
+            PlaceOnGround(player, LookoutX, LookoutZ);
+            yield return null;
+            Assert.AreEqual(2, seq.PhaseIndex);
+
+            float focusWait = 0f;
+            while (cam.IsMissionFocusActive && focusWait < 4.5f)
+            {
+                focusWait += Time.deltaTime;
+                yield return null;
+            }
+            // Walk east along covered staging corridor while looking toward mine line: must NOT pull player back!
+            PlaceOnGround(player, -36f, 6f);
+            float elapsed = 0f;
+            while (seq.PhaseIndex == 2 && elapsed < 3.5f)
+            {
+                Transform focus = seq.CurrentPhase.observationTarget;
+                Vector3 to = focus.position - cam.ActiveCamera.transform.position;
+                float flat = new Vector2(to.x, to.z).magnitude;
+                cam.SetRotation(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg,
+                    -Mathf.Atan2(to.y, Mathf.Max(0.001f, flat)) * Mathf.Rad2Deg);
+                elapsed += Time.deltaTime;
+                yield return null;
+            }
+            Assert.AreEqual(3, seq.PhaseIndex, "Walking east along the covered staging path while looking at mine lane must complete observation.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;

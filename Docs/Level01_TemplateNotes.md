@@ -39,12 +39,17 @@ Tüm çekirdek sistemler modülerdir ve yeni sahneler tarafından otomatik miras
 - **Ufuk Kanyon Sırtları & Kamera/Ses Cila (Aşama 12):** `BuildRidgeRing` üçgen sarım yönü vadi içine çevrilerek 360° iki katmanlı dağ silueti PC ve Mobile URP'de görünür hâle getirildi; zırhlı araç sekme HUD uyarısı (`"ZIRHLI ARAÇ · MAYIN KULLAN"`), iniş kamera esnemesi (`CameraModeController.TriggerLandingDip`), telsiz açılış klik sesi (`RadioSquelch`) ve görev zafer/yenilgi sesleri eklendi.
 - **Konvoy Tozu & Sıfır CS0618 Uyarısı (Aşama 13):** `ConvoyVehicle` hareket hâlindeyken arka tekerleklerden çöl tozu çıkarır ve patlama/kaçışta keser; `MissionSequenceController` ve `ConvoyEncounterController` içindeki eski `FindObjectsSortMode` çağrıları temizlendi.
 
-## 6. Aşama 14–15 Atmosfer, Hissiyat & Vitrin Doğrulaması
+## 6. Aşama 14–16 Atmosfer, Hissiyat & Playtest Düzeltmeleri
 - **Nefes Alan Çöl Rüzgârı & Kule Havacılık İkazları (Aşama 14):** `DryWindGustModulator` rüzgâr sesini düşük frekanslı dalgalarla hacim/perde olarak modüle eder (`AudioVolumeBinder` baz değerine saygılı). Her iki gözetleme kulesinin projektör gövdesinde `MaterialPropertyBlock` kullanan yanıp sönen kırmızı havacılık ikaz lambaları (`BlinkingBeaconVisual`, `L01_TowerBeacon.mat`).
 - **Mayın Kurma & Görev Geçiş Hissiyatı (Aşama 14):** `MinePlantingController.TryPlantMine` anında hafif kamera darbesi (`TriggerLandingDip(0.28f)`) ve küçük beton toz efekti; `MissionHudController.SetObjectivePhase` yeni göreve geçerken 0.28s altın renk/ölçek nabzı; `Assets/_Game/Scripts/` içinde `0` adet `CS0618` obsolete API uyarısı (`PlaytestBot.cs` dahil; yalnızca 8 önemsiz eski `CS0414` alanı kaldı).
-- **PC + Mobile URP Vitrin Doğrulaması (Aşama 15):** Gözlem tepesi, pusu patlama draması, doğu sığınağı/havacılık ikazı ve Mobile URP kanyon panoraması GPU üzerinden incelendi ve doğrulandı.
+- **Playtest Düzeltmeleri (Aşama 16):**
+  - Krater raycast'i (`ImpactVfxSpawner.TrySampleGround`) araç/asker/oyuncu collider'larını atlayarak doğrudan asfalta oturur (`y ≈ 0.068m`, koyu yanık çukur + 5 moloz parçası).
+  - Tehdit uyarısı sırasında yön oku gizlenir ve `"ROTADAN UZAKLAŞTIN"` bastırılır; siper duvarının sol/sağ iki ucundan kaçış serbesttir (`Cover` kabul yarıçapı `6.5m`).
+  - Görev işareti dönen camgöbeği elmas + dikey ışık sütunu (`ObjectiveBeaconVisual`), kamp ışıkları ise zemine oturan koyu çelik direkli ve şapkalı lamba oldu.
+  - Gözlem fazı (`Observe`): 2.8s yönlendirmeli kamera + 1.0s onay ve örtülü koridorda doğuya yürürken tamamlanabilirlik.
+  - Hummer `groundSnapOffset = 0.055f`, `East_Generator` düz zemine taşındı, `Bunker_Mortar` sığınak dışına alındı, tüm duvar/pilaster prop çakışmaları ayrıldı.
 
 ## 7. PC + Mobil URP & Doğrulama Standardı
 - `Mobile_RPAsset` (`ShadowDistance: 80`, `AdditionalLightsShadowmapResolution: 1024`) ve `PC_RPAsset` (`ShadowDistance: 95`) her görsel değişiklikte GPU çekimleriyle birlikte doğrulanır (`ProjectSettings/GraphicsSettings.asset` değiştirilmez; geçici çekimler `QualitySettings.renderPipeline` kullanır).
 - Static dekorasyonlarda `BatchingStatic` (`NavMeshSurface` zaten `PhysicsColliders` toplar; `NavigationStatic` gereksiz uyarı üretmez).
-- Her aşama sonunda 0 derleme hatası + PlayMode test suite (`Level01_|Phase4_1ControlsFixTests`, güncel: **36/36 Passed**) ve temiz lokal commit.
+- Her aşama sonunda 0 derleme hatası + PlayMode test suite (`Level01_|Phase4_1ControlsFixTests`, güncel: **38/38 Passed**) ve temiz lokal commit.

@@ -289,11 +289,13 @@ namespace MobileTacticalFPS.Mission
                 case MissionPhaseKind.Observe:
                     if (!_player || !phase.location || !phase.observationTarget ||
                         !_presentation || !_presentation.ActiveCamera) return false;
-                    bool inPosition = FlatDistance(_player.transform.position, phase.location.position) <= phase.radius + 1f;
+                    Vector3 pp = _player.transform.position;
+                    bool inCoveredWalk = pp.x >= -48f && pp.x <= -18f && pp.z >= 2f && pp.z <= 12f;
+                    bool inPosition = FlatDistance(pp, phase.location.position) <= phase.radius + 3.5f || inCoveredWalk;
                     Vector3 observationPoint = phase.observationTarget.position;
                     Vector3 sight = observationPoint - _presentation.ActiveCamera.transform.position;
                     bool watching = sight.sqrMagnitude > 0.01f &&
-                        Vector3.Angle(_presentation.ActiveCamera.transform.forward, sight) <= 35f &&
+                        Vector3.Angle(_presentation.ActiveCamera.transform.forward, sight) <= 48f &&
                         HasClearObservationSight(_presentation.ActiveCamera.transform.position,
                             observationPoint, phase.observationTarget);
                     if (!_presentation.IsCameraFocusActive && inPosition && watching)
