@@ -149,6 +149,11 @@ namespace MobileTacticalFPS.Gameplay
         private bool _hasPendingAllyAlarm;
         private bool _wasSeeingPlayer;
         private float _baseAgentSpeed = -1f;
+        private int _suppressiveShotsRemaining;
+        private float _nextSuppressiveShotAt;
+
+        public int SuppressiveShotsFiredCount { get; private set; }
+        public int SuppressiveShotsQueued => _suppressiveShotsRemaining;
 
         /// <summary>Raised the first frame a soldier sees the player.
         /// Scene alarm coordinators subscribe to this to open the shared alarm.</summary>
@@ -596,7 +601,14 @@ namespace MobileTacticalFPS.Gameplay
             {
                 _wasSeeingPlayer = false;
                 if (_alerted && CurrentState == EnemySoldierState.Attack)
+                {
+                    if (_hasLineOfSight == false && Vector3.Distance(transform.position, _lastKnownPlayerPos) <= preferredAttackRange + 10f && _suppressiveShotsRemaining == 0)
+                    {
+                        _suppressiveShotsRemaining = 2;
+                        _nextSuppressiveShotAt = Time.time + 0.18f;
+                    }
                     SetState(EnemySoldierState.AlertAdvance);
+                }
             }
         }
 
@@ -735,7 +747,61 @@ namespace MobileTacticalFPS.Gameplay
                 _agent.SetDestination(_lastKnownPlayerPos);
             }
 
+            if (_suppressiveShotsRemaining > 0 && Time.time >= _nextSuppressiveShotAt &&
+                (!useCombatSlotBudget || EnemyAssaultDirector.ActiveInstance == null || HasAttackSlot))
+            {
+                FireSuppressiveShot();
+                _suppressiveShotsRemaining--;
+                _nextSuppressiveShotAt = Time.time + 0.16f;
+            }
+
             FacePoint(_hasLineOfSight && _playerTransform ? _playerTransform.position : _lastKnownPlayerPos, dt, 6f);
+        }
+
+        private void FireSuppressiveShot()
+        {
+            Vector3 origin = muzzlePoint ? muzzlePoint.position : (transform.position + Vector3.up * 1.4f);
+            Vector3 target = _lastKnownPlayerPos + Vector3.up * 1.15f;
+            Vector3 baseDir = target - origin;
+            float dist = baseDir.magnitude;
+            if (dist < 0.2f) return;
+            baseDir /= dist;
+
+            Vector3 localRight = Vector3.Cross(Vector3.up, baseDir);
+            if (localRight.sqrMagnitude < 0.0001f) localRight = transform.right;
+            else localRight.Normalize();
+            Vector3 localUp = Vector3.Cross(baseDir, localRight).normalized;
+            float spread = shotSpreadDegrees * 1.4f;
+            Vector3 shotDir = (Quaternion.AngleAxis(UnityEngine.Random.Range(-spread, spread), localRight)
+                * (Quaternion.AngleAxis(UnityEngine.Random.Range(-spread, spread), localUp) * baseDir)).normalized;
+
+            float maxDist = Mathf.Min(dist + 12f, detectionRange + 15f);
+            Vector3 tracerEnd = origin + shotDir * maxDist;
+            RaycastHit[] hits = Physics.RaycastAll(origin, shotDir, maxDist, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            foreach (RaycastHit hit in hits)
+            {
+                if (!hit.collider || hit.collider.transform.IsChildOf(transform)) continue;
+                tracerEnd = hit.point;
+                if (_playerTransform && hit.collider.transform.IsChildOf(_playerTransform))
+                {
+                    if (_playerHealth)
+                        _playerHealth.TakeDamage(new DamageInfo { Amount = damagePerShot, HitPoint = hit.point, HitNormal = hit.normal, Direction = shotDir, Source = gameObject, Type = DamageType.Bullet });
+                }
+                else
+                {
+                    MobileTacticalFPS.VFX.ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, MobileTacticalFPS.VFX.ImpactSurface.Concrete);
+                }
+                break;
+            }
+
+            if (muzzleFlashPrefab && muzzlePoint)
+                Instantiate(muzzleFlashPrefab, origin, muzzlePoint.rotation);
+            TriggerEnemyMuzzleLight(origin);
+            if (AudioManager.Instance && AudioManager.Instance.RifleShotClip)
+                AudioManager.Instance.PlayAt(AudioManager.Instance.RifleShotClip, origin, 0.30f, 0.08f, 0.85f);
+            ShowTracer(origin, tracerEnd);
+            SuppressiveShotsFiredCount++;
         }
 
         private void UpdateAttack(float dt)

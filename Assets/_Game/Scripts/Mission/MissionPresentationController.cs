@@ -38,6 +38,24 @@ namespace MobileTacticalFPS.Mission
         private string _alert;
         private float _alertUntil;
         private float _exposure;
+        private float _nextReconScanAt;
+        private FpsGame.Gameplay.TowerSearchlight[] _reconTowers;
+        private FpsGame.Gameplay.ConvoyVehicle[] _reconVehicles;
+
+        private sealed class ReconTag
+        {
+            public Transform Target;
+            public GameObject Marker;
+            public TextMeshPro Label;
+            public float HeightOffset;
+            public bool IsVehicle;
+        }
+
+        private readonly System.Collections.Generic.List<ReconTag> _reconTags = new System.Collections.Generic.List<ReconTag>();
+        private readonly System.Collections.Generic.HashSet<Transform> _taggedTargets = new System.Collections.Generic.HashSet<Transform>();
+
+        public int TaggedReconCount => _taggedTargets.Count;
+        public int ActiveReconMarkerCount => _reconTags.Count;
 
         public Camera ActiveCamera => _camera ? _camera.ActiveCamera : null;
         public bool IsCameraFocusActive => _focusHeld && _camera && _camera.IsMissionFocusActive;
@@ -84,6 +102,7 @@ namespace MobileTacticalFPS.Mission
             }
             ReleaseFocus(_mission && _mission.State == MissionState.InProgress);
             ReleaseBriefing(_mission && _mission.State == MissionState.InProgress);
+            ClearReconTags();
         }
 
         private void Update()
@@ -97,6 +116,7 @@ namespace MobileTacticalFPS.Mission
                 if (radioSubtitleText) radioSubtitleText.gameObject.SetActive(false);
                 if (routeText) routeText.gameObject.SetActive(false);
                 if (routeArrowText) routeArrowText.gameObject.SetActive(false);
+                ClearReconTags();
                 return;
             }
             bool paused = SettingsPanelController.AnyModalOpen || Time.timeScale <= 0.0001f;
@@ -123,6 +143,7 @@ namespace MobileTacticalFPS.Mission
                     ReleaseBriefing(true);
             }
             if (_focusHeld && (!_camera || !_camera.IsMissionFocusActive)) ReleaseFocus(true);
+            UpdateReconSystem();
             MissionPhase phase = _sequence.CurrentPhase;
             if (radioSubtitleText && radioSubtitleText.gameObject.activeSelf && Time.time >= _subtitleUntil)
                 radioSubtitleText.gameObject.SetActive(false);
@@ -228,7 +249,131 @@ namespace MobileTacticalFPS.Mission
                 }
             }
             UpdateWaypoint(phase);
+            if (_sequence.PhaseIndex >= 6)
+                ClearReconTags();
             if (_hud) _hud.SetObjectivePhase(phase.objective, 0f);
+        }
+
+        private void UpdateReconSystem()
+        {
+            if (!_sequence || !_sequence.IsRunning || _sequence.PhaseIndex >= 6)
+            {
+                if (_reconTags.Count > 0) ClearReconTags();
+                return;
+            }
+
+            Camera cam = ActiveCamera;
+            if (_sequence.PhaseIndex == 2 && cam && Time.time >= _nextReconScanAt)
+            {
+                _nextReconScanAt = Time.time + 0.12f;
+                if (_reconTowers == null)
+                    _reconTowers = FindObjectsByType<FpsGame.Gameplay.TowerSearchlight>(FindObjectsInactive.Exclude);
+                if (_reconVehicles == null)
+                    _reconVehicles = FindObjectsByType<FpsGame.Gameplay.ConvoyVehicle>(FindObjectsInactive.Exclude);
+
+                if (_reconTowers != null)
+                {
+                    foreach (FpsGame.Gameplay.TowerSearchlight tower in _reconTowers)
+                    {
+                        if (!tower || _taggedTargets.Contains(tower.transform)) continue;
+                        if (IsInReconView(cam, tower.transform.position, 22f, 160f))
+                        {
+                            string label = tower.name.EndsWith("A") ? "◆ KULE A" : (tower.name.EndsWith("B") ? "◆ KULE B" : "◆ KULE");
+                            TryTagReconTarget(tower.transform, label, 1.85f, false);
+                        }
+                    }
+                }
+                if (_reconVehicles != null)
+                {
+                    int idx = 1;
+                    foreach (FpsGame.Gameplay.ConvoyVehicle v in _reconVehicles)
+                    {
+                        int number = idx++;
+                        if (!v || v.IsDefeated || v.HasEscaped || _taggedTargets.Contains(v.transform)) continue;
+                        if (IsInReconView(cam, v.transform.position + Vector3.up * 1.4f, 22f, 160f))
+                            TryTagReconTarget(v.transform, $"◆ KONVOY {number}", 3.2f, true);
+                    }
+                }
+            }
+
+            for (int i = _reconTags.Count - 1; i >= 0; i--)
+            {
+                ReconTag tag = _reconTags[i];
+                if (!tag.Target || !tag.Marker)
+                {
+                    if (tag.Marker) Destroy(tag.Marker);
+                    _reconTags.RemoveAt(i);
+                    continue;
+                }
+                if (tag.IsVehicle)
+                {
+                    var cv = tag.Target.GetComponent<FpsGame.Gameplay.ConvoyVehicle>();
+                    if (cv && (cv.IsDefeated || cv.HasEscaped))
+                    {
+                        Destroy(tag.Marker);
+                        _reconTags.RemoveAt(i);
+                        continue;
+                    }
+                }
+                Vector3 pos = tag.Target.position + Vector3.up * tag.HeightOffset;
+                tag.Marker.transform.position = pos;
+                if (cam)
+                {
+                    Vector3 toCam = pos - cam.transform.position;
+                    float dist = toCam.magnitude;
+                    if (dist > 0.1f)
+                        tag.Marker.transform.rotation = Quaternion.LookRotation(toCam);
+                    float scale = Mathf.Clamp(dist * 0.022f, 0.55f, 2.2f);
+                    tag.Marker.transform.localScale = Vector3.one * scale;
+                }
+            }
+        }
+
+        private static bool IsInReconView(Camera cam, Vector3 worldPos, float maxAngleDeg, float maxRange)
+        {
+            Vector3 to = worldPos - cam.transform.position;
+            float dist = to.magnitude;
+            if (dist < 1f || dist > maxRange) return false;
+            return Vector3.Angle(cam.transform.forward, to / dist) <= maxAngleDeg;
+        }
+
+        public bool TryTagReconTarget(Transform target, string label, float heightOffset, bool isVehicle)
+        {
+            if (!target || _taggedTargets.Contains(target) || _reconTags.Count >= 5) return false;
+            _taggedTargets.Add(target);
+
+            GameObject go = new GameObject("ReconTag_" + target.name);
+            go.transform.position = target.position + Vector3.up * heightOffset;
+            TextMeshPro tmp = go.AddComponent<TextMeshPro>();
+            if (radioSubtitleText && radioSubtitleText.font) tmp.font = radioSubtitleText.font;
+            tmp.text = label;
+            tmp.fontSize = 3.8f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.rectTransform.sizeDelta = new Vector2(6f, 1.4f);
+            tmp.color = isVehicle ? new Color(1f, 0.78f, 0.24f, 0.92f) : new Color(0.45f, 0.92f, 1f, 0.92f);
+            tmp.outlineWidth = 0.22f;
+            tmp.outlineColor = new Color(0f, 0f, 0f, 0.85f);
+
+            _reconTags.Add(new ReconTag
+            {
+                Target = target,
+                Marker = go,
+                Label = tmp,
+                HeightOffset = heightOffset,
+                IsVehicle = isVehicle
+            });
+            MobileTacticalFPS.Audio.ProceduralCombatAudio.PlayReconPing();
+            return true;
+        }
+
+        public void ClearReconTags()
+        {
+            for (int i = 0; i < _reconTags.Count; i++)
+                if (_reconTags[i].Marker) Destroy(_reconTags[i].Marker);
+            _reconTags.Clear();
+            _taggedTargets.Clear();
         }
 
         private void ApplyCombinedInputLock()

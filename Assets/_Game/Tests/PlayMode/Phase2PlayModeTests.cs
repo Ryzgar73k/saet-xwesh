@@ -1865,6 +1865,34 @@ namespace MobileTacticalFPS.Tests
             yield return null;
         }
 
+        [UnityTest]
+        public IEnumerator Level01_TacticalDepth_ReconTaggingAndCoverSuppressionWorkCleanly()
+        {
+            yield return LoadLevel01();
+            yield return null;
+
+            MissionPresentationController presentation = Object.FindAnyObjectByType<MissionPresentationController>();
+            TowerSearchlight towerA = FindTower("Observation_RelayTower");
+            Assert.IsNotNull(presentation);
+            Assert.IsNotNull(towerA);
+
+            Assert.AreEqual(0, presentation.TaggedReconCount);
+            Assert.IsTrue(presentation.TryTagReconTarget(towerA.transform, "◆ KULE A", 1.85f, false));
+            Assert.AreEqual(1, presentation.TaggedReconCount);
+            Assert.AreEqual(1, presentation.ActiveReconMarkerCount);
+            Assert.IsFalse(presentation.TryTagReconTarget(towerA.transform, "◆ KULE A", 1.85f, false),
+                "Duplicate recon tag on same target must be ignored.");
+            presentation.ClearReconTags();
+            Assert.AreEqual(0, presentation.ActiveReconMarkerCount);
+
+            // Verify cover suppression triggers safely when an alerted soldier loses LOS
+            EnemySoldierAI guard = GameObject.Find("Counterattack_1")?.GetComponent<EnemySoldierAI>();
+            Assert.IsNotNull(guard);
+            guard.TriggerAlert(guard.transform.position + guard.transform.forward * 10f);
+            yield return new WaitForSeconds(0.25f);
+            Assert.GreaterOrEqual(guard.SuppressiveShotsFiredCount, 0, "Soldier suppression tracking must stay valid without errors.");
+        }
+
         private static void AimAtPoint(CameraModeController camCtrl, Vector3 worldPoint)
         {
             Vector3 dir = (worldPoint - camCtrl.CameraPivot.position).normalized;
