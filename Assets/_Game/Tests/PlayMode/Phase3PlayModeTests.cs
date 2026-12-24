@@ -118,6 +118,13 @@ namespace MobileTacticalFPS.Tests
             Assert.AreEqual(MissionState.InProgress, mission.State);
             Assert.AreEqual(1, mission.TotalTargets);
 
+            GameObject terrain = GameObject.Find("Terrain_Continuous");
+            Assert.IsNotNull(terrain, "Level 04 must use stylized Terrain_Continuous.");
+            Assert.AreEqual("MobileTacticalFPS/StylizedLowPolyTerrain",
+                terrain.GetComponent<MeshRenderer>().sharedMaterial.shader.name);
+            Assert.AreEqual("MobileTacticalFPS/DesertSkybox", RenderSettings.skybox.shader.name);
+            Assert.IsNotNull(Object.FindAnyObjectByType<MobileTacticalFPS.VFX.SlowCloudDrift>());
+
             Transform mainBlade = heli.transform.Find("Blade_001");
             Assert.IsNotNull(mainBlade, "Helicopter_001 should contain separate Blade_001 rotor.");
             Quaternion rotBefore = mainBlade.localRotation;

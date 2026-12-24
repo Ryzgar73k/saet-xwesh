@@ -1,0 +1,321 @@
+#if UNITY_EDITOR
+using System;
+using MobileTacticalFPS.Gameplay;
+using MobileTacticalFPS.Mission;
+using MobileTacticalFPS.Player;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace MobileTacticalFPS.Editor
+{
+    /// <summary>
+    /// Level 04 (Helicopter Down) — Option A Stylized Low-Poly Afternoon Red Canyon.
+    /// Player holds a high ridge overlooking a wide red-sandstone canyon basin while
+    /// Target_Helicopter_001 orbits cleanly overhead on its closed Catmull-Rom loop (y=22.7..27.8m).
+    /// </summary>
+    public static class Level04RebuildBuilder
+    {
+        private const string ScenePath = "Assets/_Game/Scenes/Level04_HelicopterDown.unity";
+        private const string RootName = "L04_Blockout";
+        private const string MaterialFolder = "Assets/_Game/Materials/Level04";
+
+        public static StylizedTheme CreateTheme() => new StylizedTheme
+        {
+            Prefix = "L04",
+            MaterialFolder = MaterialFolder,
+            // Warm afternoon red-copper canyon sandstone palette
+            SandColor = new Color(0.86f, 0.58f, 0.38f),
+            SlopeColor = new Color(0.68f, 0.34f, 0.22f),
+            RockSlopeColor = new Color(0.45f, 0.27f, 0.22f),
+            HighRidgeColor = new Color(0.79f, 0.44f, 0.28f),
+            ShadowTint = new Color(0.24f, 0.16f, 0.28f, 1f),
+            RimColor = new Color(1.0f, 0.78f, 0.48f, 1f),
+            RimStrength = 0.14f,
+
+            SunEuler = new Vector3(32f, 138f, 0f),
+            SunColor = new Color(1.0f, 0.86f, 0.64f),
+            SunIntensity = 1.68f,
+            FogColor = new Color(0.64f, 0.49f, 0.44f),
+            FogStart = 66f,
+            FogEnd = 240f,
+            AmbientSky = new Color(0.38f, 0.50f, 0.78f),
+            AmbientEquator = new Color(0.66f, 0.48f, 0.38f),
+            AmbientGround = new Color(0.32f, 0.21f, 0.17f),
+
+            SkyZenith = new Color(0.11f, 0.28f, 0.66f, 1f),
+            SkyHorizon = new Color(0.92f, 0.62f, 0.42f, 1f),
+            SkyGround = new Color(0.50f, 0.30f, 0.24f, 1f),
+            SkySunColor = new Color(1.0f, 0.90f, 0.66f, 1f),
+            SkyCloudTint = new Color(0.98f, 0.80f, 0.66f, 1f),
+            SkySunSize = 0.0024f,
+            SkySunGlow = 0.60f,
+            SkyExposure = 0.94f,
+
+            CloudTop = new Color(1.0f, 0.89f, 0.76f, 1f),
+            CloudBottom = new Color(0.72f, 0.52f, 0.52f, 1f),
+
+            MountainNear = new Color(0.58f, 0.34f, 0.28f),
+            MountainInner = new Color(0.46f, 0.30f, 0.34f),
+            MountainOuter = new Color(0.36f, 0.30f, 0.42f),
+
+            RockA = new Color(0.58f, 0.35f, 0.26f),
+            RockWarm = new Color(0.68f, 0.42f, 0.29f),
+            RockDark = new Color(0.42f, 0.28f, 0.24f),
+            DesertSage = new Color(0.42f, 0.43f, 0.27f),
+            DryGrass = new Color(0.70f, 0.55f, 0.33f),
+            DeadWood = new Color(0.40f, 0.29f, 0.21f),
+
+            BloomIntensity = 0.30f,
+            BloomThreshold = 1.04f,
+            VignetteIntensity = 0.18f,
+            PostExposure = 0.06f,
+            Contrast = 12f,
+            Saturation = 11f
+        };
+
+        public static float GroundHeight(float x, float z)
+        {
+            // Flat elevated south command plateau for Player (y=4.0m)
+            float ridgeX = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(10f, 22f, Mathf.Abs(x)));
+            float ridgeZ = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(5f, 14f, z))
+                         * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-20f, -11f, z));
+            float plateau = 4.0f * ridgeX * ridgeZ;
+
+            // Keep wide open canyon basin directly under helicopter loop (x:-54..110, z:14..88)
+            float basinClearX = Mathf.Clamp01(Mathf.InverseLerp(52f, 76f, Mathf.Abs(x - 28f)));
+            float basinClearZ = Mathf.Clamp01(Mathf.InverseLerp(34f, 52f, Mathf.Abs(z - 52f)));
+            float canyonEdge = Mathf.Clamp01(Mathf.Max(basinClearX, basinClearZ));
+
+            float relief = 0.6f + Mathf.Sin(x * 0.045f) * 0.35f + Mathf.Cos(z * 0.055f) * 0.35f;
+            float walls =
+                StylizedLevelKit.RidgeBump(x, z, -78f, 48f, 28f, 38f, 18.0f, 8f) +
+                StylizedLevelKit.RidgeBump(x, z, 132f, 48f, 30f, 42f, 19.5f, -10f) +
+                StylizedLevelKit.RidgeBump(x, z, 28f, 118f, 68f, 26f, 21.0f, 0f) +
+                StylizedLevelKit.RidgeBump(x, z, -44f, 108f, 34f, 26f, 16.5f, 18f) +
+                StylizedLevelKit.RidgeBump(x, z, 96f, 108f, 34f, 26f, 17.5f, -18f) +
+                StylizedLevelKit.RidgeBump(x, z, -52f, -34f, 32f, 26f, 12.5f, -12f) +
+                StylizedLevelKit.RidgeBump(x, z, 48f, -34f, 34f, 26f, 13.0f, 12f) +
+                StylizedLevelKit.RidgeBump(x, z, 0f, -58f, 46f, 22f, 14.0f, 0f);
+
+            float h = plateau + (relief + walls) * canyonEdge;
+            float strata = -0.45f * Mathf.Sin(h * 1.15f) * Mathf.Clamp01((h - 4.5f) / 4.0f);
+
+            // Keep valley camp pads crisp and flat
+            float padLock = Mathf.Min(
+                Mathf.Min(
+                    StylizedLevelKit.PadClearFactor(x, z, -18f, 36f, 9f, 15f),
+                    StylizedLevelKit.PadClearFactor(x, z, 46f, 42f, 9f, 15f)),
+                Mathf.Min(
+                    StylizedLevelKit.PadClearFactor(x, z, 16f, 26f, 8f, 13f),
+                    StylizedLevelKit.PadClearFactor(x, z, 68f, 52f, 8f, 14f)));
+            // Also ensure exact flat y=4.0 well past the entire player slab & corners
+            if (Mathf.Abs(x) <= 12.0f && z >= -9.5f && z <= 7.5f)
+                return 4.0f;
+
+            return Mathf.Max(0f, (h + strata) * Mathf.Lerp(0.05f, 1f, padLock));
+        }
+
+        [MenuItem("MobileTacticalFPS/Level 04/Rebuild Stylized Canyon")]
+        public static void Rebuild()
+        {
+            Scene previous = SceneManager.GetActiveScene();
+            string prevPath = previous.IsValid() ? previous.path : string.Empty;
+            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            try
+            {
+                Build(scene);
+                EditorSceneManager.SaveScene(scene);
+                AssetDatabase.SaveAssets();
+                Debug.Log("[Level04Rebuild] Stylized afternoon red canyon rebuilt cleanly.");
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(prevPath) && prevPath != ScenePath && System.IO.File.Exists(prevPath))
+                    EditorSceneManager.OpenScene(prevPath, OpenSceneMode.Single);
+            }
+        }
+
+        public static void RebuildHeadless()
+        {
+            try
+            {
+                Rebuild();
+                EditorApplication.Exit(0);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+                EditorApplication.Exit(1);
+            }
+        }
+
+        private static void Build(Scene scene)
+        {
+            StylizedTheme theme = CreateTheme();
+            StylizedLevelKit.RetireLegacyEnvironment(scene, RootName, "ForestSafetyGroundCollider", "Terrain_Continuous");
+
+            GameObject root = new GameObject(RootName);
+            SceneManager.MoveGameObjectToScene(root, scene);
+
+            Material coverMat = StylizedLevelKit.FlatMat(theme, "Cover", theme.CoverColor, 0.12f);
+            Material trimMat = StylizedLevelKit.FlatMat(theme, "ConcreteTrim", theme.ConcreteTrim, 0.16f);
+            Material steelMat = StylizedLevelKit.FlatMat(theme, "DarkSteel", theme.DarkSteel, 0.38f, 0.62f);
+            Material woodMat = StylizedLevelKit.FlatMat(theme, "WeatheredWood", theme.Wood, 0.08f);
+            Material pathMat = StylizedLevelKit.FlatMat(theme, "Path", theme.PathColor, 0.06f);
+            Material roadMat = StylizedLevelKit.FlatMat(theme, "Road", theme.RoadColor, 0.18f);
+            Material amberMat = StylizedLevelKit.FlatMat(theme, "GateAccent", new Color(0.90f, 0.56f, 0.16f), 0.18f);
+            Material redMat = StylizedLevelKit.FlatMat(theme, "DangerCrimson", new Color(0.76f, 0.19f, 0.14f), 0.16f);
+            Material bulbMat = StylizedLevelKit.UnlitMat(theme, "LanternBulb", new Color(2.4f, 1.7f, 0.9f, 1f));
+
+            // 1. Wide faceted red canyon terrain (84x84x2 = 42,336 verts < 65,535)
+            // Covers x: -102..150, z: -78..148 -> frames entire helicopter loop (x:-51..108, z:13.5..88.5)
+            StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -102f, -78f, 84, 84, 3.0f, GroundHeight);
+
+            // 2. Elevated south command ridge slab & low cover parapets (open sky overhead, zero z-fighting!)
+            const float padTopY = 4.18f;
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Ridge_ConcretePad", 0f, -0.5f, 0f, 16f, 11.5f,
+                (x, z) => 4.0f, roadMat, 0.18f);
+            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_N", new Vector3(0f, padTopY + 0.015f, 5.1f), Quaternion.identity, new Vector3(15.6f, 0.03f, 0.25f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_W", new Vector3(-7.7f, padTopY + 0.015f, -0.5f), Quaternion.identity, new Vector3(0.25f, 0.03f, 11.2f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_E", new Vector3(7.7f, padTopY + 0.015f, -0.5f), Quaternion.identity, new Vector3(0.25f, 0.03f, 11.2f), amberMat);
+
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_FrontParapet", 0f, 4.7f, new Vector3(7.4f, 1.05f, 0.72f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverW", -6.2f, 2.2f, new Vector3(3.6f, 1.28f, 0.78f), 32f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverE", 6.2f, 2.2f, new Vector3(3.6f, 1.28f, 0.78f), -32f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_AmmoCrate", StylizedLevelKit.Box003, -4.6f, 0.5f, 15f, (x, z) => padTopY, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Barrel", StylizedLevelKit.Barrel005, 4.8f, 0.4f, -20f, (x, z) => padTopY, true);
+
+            // Warning signboards framing the drop-off
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_W", -10.5f, 5.8f, 15f, GroundHeight, steelMat, amberMat, redMat);
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_E", 10.5f, 5.8f, -15f, GroundHeight, steelMat, amberMat, redMat);
+
+            // 3. Curved Chaikin canyon floor trail kept cleanly inside the flat valley floor beside tent pads
+            StylizedLevelKit.BuildChaikinStrip(root.transform, theme, "Canyon_FloorTrail", new[] {
+                new Vector3(-52f, 0f, 46f),
+                new Vector3(-22f, 0f, 43f),
+                new Vector3(14f, 0f, 38f),
+                new Vector3(42f, 0f, 52f),
+                new Vector3(72f, 0f, 44f),
+                new Vector3(92f, 0f, 46f)
+            }, 4.0f, GroundHeight, pathMat);
+
+            // 4. Valley military camp underneath helicopter flight oval (strong depth & scale cues)
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Valley_TentAPad", -18f, 34f, 18f, 7.6f, 5.6f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Valley_TentA", StylizedLevelKit.Tent002, -18f, 34f, 18f, GroundHeight, true, 1f, -0.04f);
+
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Valley_TentBPad", 48f, 38f, -20f, 7.6f, 5.6f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Valley_TentB", StylizedLevelKit.Tent010, 48f, 38f, -20f, GroundHeight, true, 1f, -0.04f);
+
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Valley_RadioPad", 16f, 26f, 12f, 4.8f, 7.8f, GroundHeight, trimMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Valley_Radio", StylizedLevelKit.Radiostation001, 16f, 26f, 12f, GroundHeight, true, 1f, -0.04f);
+
+            // Perimeter watchtower with blinking red aviation beacon (addSentry: false preserves TotalTargets == 1)
+            StylizedLevelKit.BuildWatchtower(root.transform, theme, "Valley_Watchtower", "A",
+                68f, 52f, 235f, GroundHeight,
+                addSearchlight: false, range: 0f, spotAngle: 0f, intensity: 0f,
+                traverseSpeed: 0f, endDwell: 0f, startPhase: 0f, scanXZ: null,
+                addSentry: false, sentryLocalFace: Vector3.forward);
+
+            // Unbroken utility powerline across the canyon floor (well below helicopter y=22.7..27.8m)
+            Vector2[] poles = {
+                new Vector2(-42f, 58f), new Vector2(-12f, 58f), new Vector2(18f, 58f),
+                new Vector2(48f, 58f), new Vector2(78f, 58f), new Vector2(98f, 58f)
+            };
+            StylizedLevelKit.BuildContinuousUtilityLine(root.transform, "PowerPole", poles, GroundHeight,
+                woodMat, steelMat, out Vector3[] leftIns, out Vector3[] rightIns);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_Radio", leftIns[2],
+                new Vector3(15.2f, GroundHeight(16f, 26f) + 2.55f, 27.6f), 1.0f, steelMat);
+            StylizedLevelKit.BuildSaggingCable(root.transform, "Feeder_Tower", rightIns[4],
+                new Vector3(68f, GroundHeight(68f, 52f) + 9.6f, 52f), 1.1f, steelMat);
+
+            // 5. Red-canyon boulders, dead pines, cacti & desert scrub clusters (zero green trees/shrubs!)
+            var rocks = new (float x, float z, Vector3 s, float yaw, float tilt)[]
+            {
+                (-38f, 20f, new Vector3(3.4f, 1.8f, 2.8f), 25f, 6f),
+                (34f, 18f, new Vector3(3.2f, 1.6f, 2.5f), -42f, -5f),
+                (82f, 34f, new Vector3(3.6f, 1.9f, 2.9f), 70f, 5f),
+                (-34f, 68f, new Vector3(3.8f, 2.0f, 3.0f), 115f, -6f),
+                (22f, 76f, new Vector3(4.0f, 2.1f, 3.2f), 18f, 4f),
+                (78f, 74f, new Vector3(3.5f, 1.8f, 2.7f), -75f, 5f),
+                (-58f, 30f, new Vector3(4.4f, 2.3f, 3.4f), 40f, -5f),
+                (108f, 36f, new Vector3(4.2f, 2.2f, 3.2f), -30f, 6f),
+                (-16f, 12f, new Vector3(2.8f, 1.4f, 2.3f), 62f, 4f),
+                (20f, 10f, new Vector3(2.6f, 1.3f, 2.1f), -58f, -5f)
+            };
+            for (int i = 0; i < rocks.Length; i++)
+                StylizedLevelKit.PlaceGroundedRock(root.transform, theme, $"CanyonRock_{i}",
+                    StylizedLevelKit.GenericRock, rocks[i].x, rocks[i].z, rocks[i].yaw, rocks[i].tilt, rocks[i].s, GroundHeight, true);
+
+            Vector2[] deadPines = {
+                new Vector2(-26f, 28f), new Vector2(36f, 32f), new Vector2(56f, 32f),
+                new Vector2(-42f, 50f), new Vector2(8f, 48f), new Vector2(76f, 40f),
+                new Vector2(-18f, 64f), new Vector2(44f, 66f), new Vector2(94f, 64f),
+                new Vector2(-14f, -12f), new Vector2(16f, -12f)
+            };
+            for (int i = 0; i < deadPines.Length; i++)
+                StylizedLevelKit.PlaceDeadPine(root.transform, theme, $"DeadPine_{i}",
+                    deadPines[i].x, deadPines[i].y, i * 47f, 0.88f + (i % 3) * 0.14f, GroundHeight);
+
+            Vector2[] cacti = {
+                new Vector2(-10f, 20f), new Vector2(28f, 22f), new Vector2(-30f, 44f),
+                new Vector2(58f, 52f), new Vector2(2f, 62f), new Vector2(86f, 42f),
+                new Vector2(-12f, -6f), new Vector2(12f, -6f)
+            };
+            for (int i = 0; i < cacti.Length; i++)
+            {
+                GameObject c = StylizedLevelKit.PlaceGroundedProp(root.transform, $"DesertCactus_{i}",
+                    i % 2 == 0 ? StylizedLevelKit.Cactus01 : StylizedLevelKit.Cactus02,
+                    cacti[i].x, cacti[i].y, i * 67f, GroundHeight, false, 0.9f + (i % 3) * 0.1f, -0.02f);
+                StylizedLevelKit.ApplyFoliageMaterial(c, theme, "sage");
+            }
+
+            Vector2[] clusters = {
+                new Vector2(-6f, 16f), new Vector2(10f, 18f), new Vector2(-28f, 36f),
+                new Vector2(36f, 44f), new Vector2(60f, 44f), new Vector2(0f, 46f),
+                new Vector2(32f, 64f), new Vector2(-8f, -10f)
+            };
+            for (int i = 0; i < clusters.Length; i++)
+                StylizedLevelKit.PlaceDesertCluster(root.transform, theme, i, clusters[i].x, clusters[i].y, GroundHeight);
+
+            // 6. Subtle camp lanterns pushed out to ridge back corners so spawn sightline stays wide open
+            GameObject lanterns = new GameObject("Camp_Lanterns");
+            lanterns.transform.SetParent(root.transform, false);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeW", -7.4f, -4.6f, 2.2f, 10f, 2.4f, new Color(1f, 0.80f, 0.48f), (x, z) => padTopY, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeE", 7.4f, -4.6f, 2.2f, 10f, 2.4f, new Color(1f, 0.80f, 0.48f), (x, z) => padTopY, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_Radio", 20.5f, 28f, 2.3f, 11f, 2.6f, new Color(1f, 0.82f, 0.50f), GroundHeight, steelMat, bulbMat);
+
+            // 7. 3-layer horizon ridges, high 3D clouds (clear above heli loop), ambience & lighting
+            Vector2 horizonCenter = new Vector2(26f, 38f);
+            StylizedLevelKit.BuildHorizonMountains(root.transform, theme, horizonCenter, 175f, 245f, 330f, 1.05f);
+            StylizedLevelKit.BuildStylizedSkyClouds(root.transform, theme, horizonCenter, 14, 155f, 96f, 1.02f);
+            StylizedLevelKit.BuildAmbience(root.transform, theme, 0.16f);
+            StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
+            StylizedLevelKit.BuildPerimeterBounds(root.transform, -7.8f, 7.8f, -6.0f, 5.0f, 18f);
+
+            // 8. Snap Player cleanly onto the ridge pad facing north across the canyon
+            PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
+            if (player)
+            {
+                CharacterController cc = player.GetComponent<CharacterController>();
+                if (cc) cc.enabled = false;
+                player.transform.SetPositionAndRotation(new Vector3(0f, padTopY + 0.04f, -0.5f), Quaternion.identity);
+                if (cc) cc.enabled = true;
+                EditorUtility.SetDirty(player.transform);
+            }
+
+            // Place Target_Helicopter_001 on its airborne loop pose in EditMode so it never sits inside the ridge pad
+            AirTarget heli = UnityEngine.Object.FindAnyObjectByType<AirTarget>();
+            if (heli)
+            {
+                heli.transform.SetPositionAndRotation(new Vector3(14.6f, 24.5f, 64f), Quaternion.Euler(0f, 120f, 0f));
+                EditorUtility.SetDirty(heli.transform);
+            }
+            MissionManager mm = UnityEngine.Object.FindAnyObjectByType<MissionManager>();
+            Debug.Log($"[Level04Rebuild] Summary: heli={(heli ? $"{heli.name} hp={heli.MaxHealth} pos={heli.transform.position}" : "none")}, mission={(mm ? mm.name : "none")}");
+            EditorSceneManager.MarkSceneDirty(scene);
+        }
+    }
+}
+#endif

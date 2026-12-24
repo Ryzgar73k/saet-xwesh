@@ -706,7 +706,8 @@ namespace MobileTacticalFPS.Weapons
             Ray     ray      = new Ray(cam.transform.position, cam.transform.forward);
             Vector3 endPoint = ray.origin + ray.direction * data.range;
 
-            RaycastHit[] hits = Physics.RaycastAll(ray, data.range, hitMask, QueryTriggerInteraction.Ignore);
+            int rayMask = hitMask & ~Physics.IgnoreRaycastLayer;
+            RaycastHit[] hits = Physics.RaycastAll(ray, data.range, rayMask, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 
             bool hitDamageable = false;
@@ -848,7 +849,8 @@ namespace MobileTacticalFPS.Weapons
             Vector3 aimDir    = cam ? cam.transform.forward  : transform.forward;
 
             Vector3 targetPoint = aimOrigin + aimDir * data.range;
-            RaycastHit[] hits = Physics.RaycastAll(aimOrigin, aimDir, data.range, hitMask, QueryTriggerInteraction.Ignore);
+            int rayMask = hitMask & ~Physics.IgnoreRaycastLayer;
+            RaycastHit[] hits = Physics.RaycastAll(aimOrigin, aimDir, data.range, rayMask, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             foreach (RaycastHit hit in hits)
             {

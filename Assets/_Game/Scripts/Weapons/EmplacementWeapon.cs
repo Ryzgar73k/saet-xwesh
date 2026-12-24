@@ -376,15 +376,16 @@ namespace MobileTacticalFPS.Weapons
                 aimDir = (Quaternion.Euler(sx, sy, 0f) * aimDir).normalized;
             }
 
+            int rayMask = hitMask & ~Physics.IgnoreRaycastLayer;
             Vector3 tracerEnd = aimOrigin + aimDir * maxRange;
-            if (Physics.Raycast(aimOrigin, aimDir, out RaycastHit hit, maxRange, hitMask, QueryTriggerInteraction.Ignore))
+            if (Physics.Raycast(aimOrigin, aimDir, out RaycastHit hit, maxRange, rayMask, QueryTriggerInteraction.Ignore))
             {
                 tracerEnd = hit.point;
 
                 // Ensure player's own collider isn't hit if close to mount.
                 if (_playerMotor && hit.collider.transform.IsChildOf(_playerMotor.transform))
                 {
-                    if (Physics.Raycast(hit.point + aimDir * 0.08f, aimDir, out RaycastHit retryHit, maxRange, hitMask, QueryTriggerInteraction.Ignore))
+                    if (Physics.Raycast(hit.point + aimDir * 0.08f, aimDir, out RaycastHit retryHit, maxRange, rayMask, QueryTriggerInteraction.Ignore))
                     {
                         hit = retryHit;
                         tracerEnd = hit.point;

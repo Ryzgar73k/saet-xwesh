@@ -103,7 +103,8 @@ namespace MobileTacticalFPS.Weapons
                 if (_velocity.sqrMagnitude > 0.01f)
                     transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
 
-                RaycastHit[] hits = Physics.SphereCastAll(transform.position, collisionRadius, dir, dist, _hitMask, QueryTriggerInteraction.Ignore);
+                int rayMask = _hitMask & ~Physics.IgnoreRaycastLayer;
+                RaycastHit[] hits = Physics.SphereCastAll(transform.position, collisionRadius, dir, dist, rayMask, QueryTriggerInteraction.Ignore);
                 System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 
                 foreach (RaycastHit hit in hits)

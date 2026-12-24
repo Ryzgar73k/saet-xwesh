@@ -1593,6 +1593,8 @@ namespace MobileTacticalFPS.Editor
         private static void AddInvisibleWall(Transform parent, string name, Vector3 pos, Vector3 size)
         {
             GameObject go = new GameObject(name, typeof(BoxCollider));
+            // Layer 2 (Ignore Raycast): blocks CharacterController movement without intercepting gunfire or RPG rockets
+            go.layer = 2;
             go.transform.SetParent(parent, false);
             go.transform.position = pos;
             go.GetComponent<BoxCollider>().size = size;
