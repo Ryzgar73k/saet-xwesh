@@ -24,6 +24,11 @@ namespace MobileTacticalFPS.Editor
         private const string RootName = "L02_Blockout";
         private const string MaterialFolder = "Assets/_Game/Materials/Level02";
 
+        private static Vector3[] _roadPts;
+        private static float _roadZ = 28f;
+        private static readonly Vector2 RampTopXZ = new Vector2(-9.75f, -1.2f);
+        private static readonly Vector2 RampBottomXZ = new Vector2(-24.0f, 2.8f);
+
         public static StylizedTheme CreateTheme() => new StylizedTheme
         {
             Prefix = "L02",
@@ -78,10 +83,26 @@ namespace MobileTacticalFPS.Editor
             Saturation = 10f
         };
 
+        private static float DistanceToRoad(Vector2 p)
+        {
+            if (_roadPts != null && _roadPts.Length >= 2)
+            {
+                float minD = float.MaxValue;
+                for (int i = 0; i < _roadPts.Length - 1; i++)
+                {
+                    Vector2 a = new Vector2(_roadPts[i].x, _roadPts[i].z);
+                    Vector2 b = new Vector2(_roadPts[i + 1].x, _roadPts[i + 1].z);
+                    minD = Mathf.Min(minD, StylizedLevelKit.DistanceToSegment(p, a, b));
+                }
+                return minD;
+            }
+            return StylizedLevelKit.DistanceToSegment(p, new Vector2(-115f, _roadZ), new Vector2(115f, _roadZ));
+        }
+
         public static float GroundHeight(float x, float z)
         {
-            // Flat valley road corridor along z=28
-            float roadDist = StylizedLevelKit.DistanceToSegment(new Vector2(x, z), new Vector2(-115f, 28f), new Vector2(115f, 28f));
+            // Flat valley road corridor aligned 1:1 with ConvoySpline polyline
+            float roadDist = DistanceToRoad(new Vector2(x, z));
             float roadMask = Mathf.Clamp01((roadDist - 7.5f) / 11f);
 
             // Elevated overlook ridge plateau at y=4.0m (player spawn 0,4,-1 and test spot 0,4,2.8)
@@ -134,6 +155,21 @@ namespace MobileTacticalFPS.Editor
             float plateauLock = StylizedLevelKit.RectPlateauBlend(x, z, -10.5f, 10.5f, -7.8f, 3.4f, 3.5f);
             h = Mathf.Max(h, ridgeHeight);
             h = Mathf.Lerp(h, 3.88f, plateauLock);
+
+            // Tuck terrain smoothly beneath the west walkable ramp so no dirt pokes through the sloped concrete deck.
+            Vector2 pXZ = new Vector2(x, z);
+            Vector2 rampSeg = RampBottomXZ - RampTopXZ;
+            float rampLenSq = Mathf.Max(0.01f, rampSeg.sqrMagnitude);
+            float rampT = Mathf.Clamp01(Vector2.Dot(pXZ - RampTopXZ, rampSeg) / rampLenSq);
+            float rampDist = Vector2.Distance(pXZ, RampTopXZ + rampSeg * rampT);
+            if (rampDist < 4.2f)
+            {
+                float targetRampDeck = Mathf.Lerp(4.00f, 1.72f, rampT) - 0.16f;
+                float blend = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2.2f, 4.2f, rampDist));
+                if (h > targetRampDeck)
+                    h = Mathf.Lerp(h, targetRampDeck, blend);
+            }
+
             // Keep road corridor completely flat at y=0
             float roadLock = 1f - Mathf.Clamp01((roadDist - 5.2f) / 3.5f);
             h = Mathf.Lerp(h, 0f, roadLock);
@@ -177,6 +213,12 @@ namespace MobileTacticalFPS.Editor
         private static void Build(Scene scene)
         {
             StylizedTheme theme = CreateTheme();
+
+            // Read ConvoySpline world-space knots BEFORE retiring legacy objects so asphalt aligns 1:1 with the convoy path.
+            _roadPts = ReadConvoyRoadPoints(out float avgRoadZ);
+            _roadZ = avgRoadZ;
+            Debug.Log($"[Level02Rebuild] Convoy road avgZ={_roadZ:F2}, pts={_roadPts.Length}");
+
             StylizedLevelKit.RetireLegacyEnvironment(scene, RootName);
 
             GameObject root = new GameObject(RootName);
@@ -209,25 +251,16 @@ namespace MobileTacticalFPS.Editor
             // 1. Faceted low-poly canyon terrain (92x74x2 = 13,616 tris -> 40,848 verts < 65535)
             StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -120f, -56f, 92, 74, 2.6f, GroundHeight);
 
-            // 2. Clean matte asphalt valley highway + shoulders + painted edge lines + center dashes
-            StylizedLevelKit.BuildRoad(root.transform, theme, new[]
-            {
-                new Vector3(-115f, 0f, 28f),
-                new Vector3(-60f, 0f, 27.5f),
-                new Vector3(-25f, 0f, 26.8f),
-                new Vector3(0f, 0f, 28f),
-                new Vector3(26f, 0f, 29.2f),
-                new Vector3(64f, 0f, 28f),
-                new Vector3(115f, 0f, 28f)
-            }, 5.0f, GroundHeight, addDashes: true);
+            // 2. Clean matte asphalt valley highway aligned 1:1 with ConvoySpline + shoulders + painted edge lines + center dashes
+            StylizedLevelKit.BuildRoad(root.transform, theme, _roadPts, 5.0f, GroundHeight, addDashes: true);
 
-            // 3. Curved desert footpath easing down the west ridge slope to valley floor
+            // 3. Curved desert footpath continuing from the bottom of the west ridge concrete ramp down to the valley floor
             StylizedLevelKit.BuildChaikinStrip(root.transform, theme, "Ridge_AccessTrail", new[]
             {
-                new Vector3(-11.5f, 0f, -1.5f),
-                new Vector3(-18f, 0f, 1.5f),
-                new Vector3(-26f, 0f, 7.5f),
-                new Vector3(-32f, 0f, 16f)
+                new Vector3(RampBottomXZ.x + 0.5f, 0f, RampBottomXZ.y + 0.1f),
+                new Vector3(-27.5f, 0f, 6.2f),
+                new Vector3(-31.5f, 0f, 11.8f),
+                new Vector3(-34.0f, 0f, 17.5f)
             }, 2.8f, GroundHeight, pathMat);
 
             // 4. Flat concrete ambush pad capping the overlook ridge cleanly at y=4.00m (zero z-fighting!)
@@ -235,31 +268,38 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildPropFoundation(root.transform, "OverlookRidge_Slab", 0f, -1.3f, 0f, 19.6f, 9.8f,
                 (x, z) => 3.92f, trimMat, 0.08f);
 
-            // Left & right dressed concrete parapets (center x=-4.4..4.4 wide open for RPG line of sight!)
-            StylizedLevelKit.BuildConcreteWall(root.transform, "RidgeParapet_L", -6.5f, 2.6f,
-                new Vector3(4.2f, 1.15f, 0.85f), 0f, SlabTop, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.BuildConcreteWall(root.transform, "RidgeParapet_R", 6.5f, 2.6f,
-                new Vector3(4.2f, 1.15f, 0.85f), 0f, SlabTop, coverMat, trimMat, steelMat, true);
+            // Smooth NavMesh-friendly walkable concrete ramp connecting the west ridge slope flush to the overlook slab
+            Vector3 rampBottom = new Vector3(RampBottomXZ.x, GroundHeight(RampBottomXZ.x, RampBottomXZ.y), RampBottomXZ.y);
+            Vector3 rampTop = new Vector3(RampTopXZ.x, 4.00f, RampTopXZ.y);
+            StylizedLevelKit.BuildWalkableRamp(root.transform, "OverlookRidge_WestRamp",
+                rampBottom, rampTop, width: 3.2f, thickness: 0.42f, coverMat, trimMat, addGuardRails: true);
+
+            // Stepped tactical side parapets — center firing corridor x=[-5.7, 5.7] stays 100% open for spawn (0,4,-1) & test vantage (0,4,2.8)!
+            // Low center lip (0.88m) and wings (1.15m, top y=5.15m < standing eye ~5.62m) never clip angled RPG or AK shots across the convoy road.
+            StylizedLevelKit.BuildTacticalStepParapet(root.transform, "RidgeParapet_L",
+                -7.8f, 2.6f, 6f, 4.2f, 0.88f, 1.15f, SlabTop, coverMat, trimMat, steelMat);
+            StylizedLevelKit.BuildTacticalStepParapet(root.transform, "RidgeParapet_R",
+                7.8f, 2.6f, -6f, 4.2f, 0.88f, 1.15f, SlabTop, coverMat, trimMat, steelMat);
 
             // Ridge command dressing — all seated cleanly INSIDE the concrete slab bounds!
-            // Center corridor x=[-4.2, 4.2] and test vantage (0, 4, 2.8) remain 100% open.
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_Sandbags_L", -6.8f, 1.45f, -14f, 3.0f, true, SlabTop, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_Sandbags_R", 6.8f, 1.45f, 14f, 3.0f, true, SlabTop, sandbagMat, woodMat, steelMat);
+            // Center corridor x=[-5.2, 5.2], west ramp entrance (z=-2.8..0.4), and test vantage (0, 4, 2.8) remain 100% open.
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_Sandbags_L", -7.5f, 1.15f, 18f, 2.8f, true, SlabTop, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_Sandbags_R", 7.5f, 1.15f, -18f, 2.8f, true, SlabTop, sandbagMat, woodMat, steelMat);
             StylizedLevelKit.BuildCamoCanopyShelter(root.transform, "Ridge_CommandCanopy", -6.8f, -3.35f, 10f, 4.4f, 3.6f, SlabTop, steelMat, tarpMat, woodMat);
             StylizedLevelKit.BuildSupplyDepotCluster(root.transform, "Ridge_SupplyDepot", 6.6f, -3.4f, -16f, SlabTop, woodMat, oliveMat, steelMat, redMat);
             StylizedLevelKit.BuildConcreteTWallSegment(root.transform, "Ridge_TWall_R", 9.0f, -2.5f, 90f, 4.6f, 1.9f, SlabTop, coverMat, trimMat, amberMat, true);
             StylizedLevelKit.BuildConcreteTWallSegment(root.transform, "Ridge_TWall_BackL", -5.4f, -5.95f, 0f, 4.6f, 1.8f, SlabTop, coverMat, trimMat, amberMat, true);
             StylizedLevelKit.BuildSolarRelayTower(root.transform, "Ridge_SolarRelay", 13.8f, -2.4f, -22f, GroundHeight, trimMat, steelMat, solarPanelMat, amberMat, beaconRedMat);
 
-            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Crate_L", StylizedLevelKit.Box005, -8.1f, -0.4f, 16f, SlabTop, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Crate_L", StylizedLevelKit.Box005, -5.2f, -1.0f, 16f, SlabTop, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Crate_R", StylizedLevelKit.Box003, 7.5f, -0.4f, -18f, SlabTop, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Radio", StylizedLevelKit.Radiostation001, -5.6f, -3.6f, 22f, SlabTop, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Tires_L", StylizedLevelKit.Tires001, -3.6f, -4.5f, 10f, SlabTop, false);
 
-            // 5. Continuous unbroken utility powerline along north valley edge (behind checkpoint gantries & guard posts)
+            // 5. Continuous unbroken utility powerline along north valley edge (x=26 shifts pole clear of ridge->watchtower sentry LOS!)
             Vector2[] poleLine = {
                 new Vector2(-96f, 38.8f), new Vector2(-64f, 38.8f), new Vector2(-32f, 38.8f),
-                new Vector2(0f, 38.8f), new Vector2(32f, 38.8f), new Vector2(64f, 38.8f), new Vector2(96f, 38.8f)
+                new Vector2(0f, 38.8f), new Vector2(26f, 38.8f), new Vector2(60f, 38.8f), new Vector2(96f, 38.8f)
             };
             StylizedLevelKit.BuildContinuousUtilityLine(root.transform, "PowerPole", poleLine, GroundHeight,
                 woodMat, steelMat, out Vector3[] leftIns, out Vector3[] rightIns);
@@ -284,7 +324,7 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildTacticalSpotlightMast(root.transform, "Depot_SpotMast_E", 10.8f, 40.8f, 180f, 6.2f, GroundHeight, trimMat, steelMat, bulbMat, false);
 
             GameObject tower = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Valley_Watchtower", "A",
-                38f, 46f, 195f, GroundHeight,
+                38f, 46f, 218f, GroundHeight,
                 addSearchlight: true, range: 52f, spotAngle: 12f, intensity: 110f,
                 traverseSpeed: 5.5f, endDwell: 1.8f, startPhase: 0f,
                 scanXZ: new[] { new Vector2(20f, 38f), new Vector2(45f, 36f) },
@@ -443,7 +483,7 @@ namespace MobileTacticalFPS.Editor
             // 8. Camp lanterns grounding the ridge & valley outpost
             GameObject lanterns = new GameObject("Camp_Lanterns");
             lanterns.transform.SetParent(root.transform, false);
-            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeL", -8.9f, -1.0f, 2.2f, 10f, 2.8f, new Color(1f, 0.78f, 0.44f), SlabTop, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeL", -8.9f, 0.85f, 2.2f, 10f, 2.8f, new Color(1f, 0.78f, 0.44f), SlabTop, steelMat, bulbMat);
             StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_ValleyCamp", -30.5f, 42.5f, 2.4f, 13f, 3.6f, new Color(1f, 0.74f, 0.40f), GroundHeight, steelMat, bulbMat);
             StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_TowerBase", 35.2f, 43.2f, 2.4f, 13f, 3.6f, new Color(1f, 0.74f, 0.40f), GroundHeight, steelMat, bulbMat);
 
@@ -497,7 +537,7 @@ namespace MobileTacticalFPS.Editor
                 : UnityEngine.Object.FindAnyObjectByType<WatchtowerSentry>();
             if (sentry)
             {
-                sentry.ConfigureCombat(hp: 60f, range: 64f, dmg: 5.5f, reaction: 0.9f, burstCd: 2.3f, shots: 2, spread: 4.5f, autonomous: true);
+                sentry.ConfigureCombat(hp: 60f, range: 68f, dmg: 5.5f, reaction: 0.9f, burstCd: 2.3f, shots: 2, spread: 4.5f, autonomous: true);
                 EditorUtility.SetDirty(sentry);
             }
 
@@ -602,10 +642,47 @@ namespace MobileTacticalFPS.Editor
                 EditorUtility.SetDirty(mm);
             }
 
+            int staticUpdated = StylizedLevelKit.ApplyStaticEnvironmentFlags(root, true);
             Debug.Log($"[Level02Rebuild] Summary: vehicles={vehicles.Length} (hummers={hummers.Count}, tanks={tanks.Count}), " +
                       $"phases={phases.Count}, tower={(tower ? tower.name : "none")}, sentry={(sentry ? sentry.name : "none")}, " +
-                      $"director={(director ? "ready" : "missing")}, playerMaxHp={playerMaxHp}, focus={focusPos}, mission={(mm ? mm.name : "none")}");
+                      $"director={(director ? "ready" : "missing")}, playerMaxHp={playerMaxHp}, focus={focusPos}, " +
+                      $"staticUpdated={staticUpdated}, mission={(mm ? mm.name : "none")}");
             EditorSceneManager.MarkSceneDirty(scene);
+        }
+
+        private static Vector3[] ReadConvoyRoadPoints(out float avgZ)
+        {
+            var pts = new List<Vector3>();
+            GameObject spGo = GameObject.Find("ConvoySpline");
+            SplineContainer sc = spGo ? spGo.GetComponent<SplineContainer>() : null;
+            if (sc && sc.Spline != null && sc.Spline.Count >= 2)
+            {
+                float sumZ = 0f;
+                for (int i = 0; i < sc.Spline.Count; i++)
+                {
+                    Vector3 wp = sc.transform.TransformPoint(sc.Spline[i].Position);
+                    pts.Add(new Vector3(wp.x, 0f, wp.z));
+                    sumZ += wp.z;
+                }
+                avgZ = sumZ / pts.Count;
+                // Extend straight ends past the canyon roadblocks (x=+-98) and terrain bounds.
+                Vector3 d0 = (pts[0] - pts[1]).normalized;
+                Vector3 d1 = (pts[pts.Count - 1] - pts[pts.Count - 2]).normalized;
+                pts.Insert(0, pts[0] + d0 * 50f);
+                pts.Add(pts[pts.Count - 1] + d1 * 50f);
+                return pts.ToArray();
+            }
+            avgZ = 28f;
+            return new[]
+            {
+                new Vector3(-115f, 0f, 28f),
+                new Vector3(-60f, 0f, 27.5f),
+                new Vector3(-25f, 0f, 26.8f),
+                new Vector3(0f, 0f, 28f),
+                new Vector3(26f, 0f, 29.2f),
+                new Vector3(64f, 0f, 28f),
+                new Vector3(115f, 0f, 28f)
+            };
         }
 
         private static float GetStartProgressOffset(ConvoyVehicle vehicle)

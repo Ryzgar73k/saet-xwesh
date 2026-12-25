@@ -98,9 +98,22 @@ namespace MobileTacticalFPS.Input
             SetCursorLocked(lockCursorOnStart && !SuppressMouseCapture);
         }
 
+        private void OnDisable()
+        {
+            ResetFrameTriggers();
+            Move = Vector2.zero;
+            LookDelta = Vector2.zero;
+            Sprint = false;
+            FireHeld = false;
+            AimHeld = false;
+        }
+
         private void Update()
         {
             ResetFrameTriggers();
+
+            if (!Application.isMobilePlatform)
+                IsCursorLocked = Cursor.lockState == CursorLockMode.Locked;
 
             Keyboard kb = Keyboard.current;
             Mouse mouse = Mouse.current;
@@ -111,6 +124,9 @@ namespace MobileTacticalFPS.Input
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             focused |= AutomationBypassFocus;
 #endif
+            if (focused && !_wasFocused)
+                _lookGraceUntil = Time.unscaledTime + LookLockGraceSeconds;
+            _wasFocused = focused;
             bool modalOpen = MobileTacticalFPS.UI.SettingsPanelController.AnyModalOpen;
             bool gameplayBlocked = modalOpen
                                    || !focused
@@ -188,10 +204,6 @@ namespace MobileTacticalFPS.Input
                     SetCursorLocked(true);
                     relockedThisFrame = true;
                 }
-
-                if (focused && !_wasFocused)
-                    _lookGraceUntil = Time.unscaledTime + LookLockGraceSeconds;
-                _wasFocused = focused;
 
                 bool gameplayMouse = !gameplayBlocked
                                      && (!suppressMouseLookWhenUnlocked || IsCursorLocked);

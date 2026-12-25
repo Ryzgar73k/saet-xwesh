@@ -66,6 +66,12 @@ namespace MobileTacticalFPS.Progression
 
         public static event Action Changed;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Changed = null;
+        }
+
         public static int Gold => PlayerPrefs.GetInt(GoldKey, 0);
 
         public static void AddGold(int amount)
@@ -104,9 +110,33 @@ namespace MobileTacticalFPS.Progression
             Changed?.Invoke();
         }
 
+        public static bool TryBuyAndSelect(SkinWeapon weapon, int index, int price)
+        {
+            if (IsOwned(weapon, index))
+            {
+                Select(weapon, index);
+                return true;
+            }
+
+            int gold = Gold;
+            if (price < 0 || gold < price)
+                return false;
+
+            int clampedIndex = Mathf.Clamp(index, 0, WeaponSkinCatalog.Count(weapon) - 1);
+            PlayerPrefs.SetInt(GoldKey, gold - price);
+            PlayerPrefs.SetInt(OwnedKey(weapon, clampedIndex), 1);
+            PlayerPrefs.SetInt(SelectedKey(weapon), clampedIndex);
+            PlayerPrefs.Save();
+            Changed?.Invoke();
+            return true;
+        }
+
         public static int Selected(SkinWeapon weapon)
         {
-            return PlayerPrefs.GetInt(SelectedKey(weapon), 0);
+            int count = WeaponSkinCatalog.Count(weapon);
+            if (count <= 0)
+                return 0;
+            return Mathf.Clamp(PlayerPrefs.GetInt(SelectedKey(weapon), 0), 0, count - 1);
         }
 
         public static void Select(SkinWeapon weapon, int index)

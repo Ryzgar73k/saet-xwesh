@@ -114,11 +114,15 @@ namespace MobileTacticalFPS.Editor
             float h = berm + (relief + ridges) * runwayFlat;
             float padLock = Mathf.Min(
                 Mathf.Min(
-                    StylizedLevelKit.PadClearFactor(x, z, -46f, 30f, 9f, 14f),
-                    StylizedLevelKit.PadClearFactor(x, z, 46f, 30f, 9f, 14f)),
+                    Mathf.Min(
+                        StylizedLevelKit.PadClearFactor(x, z, -46f, 30f, 9f, 14f),
+                        StylizedLevelKit.PadClearFactor(x, z, 46f, 30f, 9f, 14f)),
+                    Mathf.Min(
+                        StylizedLevelKit.PadClearFactor(x, z, -26f, 18f, 8f, 13f),
+                        StylizedLevelKit.PadClearFactor(x, z, 28f, 20f, 8f, 13f))),
                 Mathf.Min(
-                    StylizedLevelKit.PadClearFactor(x, z, -26f, 18f, 8f, 13f),
-                    StylizedLevelKit.PadClearFactor(x, z, 28f, 20f, 8f, 13f)));
+                    StylizedLevelKit.PadClearFactor(x, z, -50f, 47.5f, 6f, 10f),
+                    StylizedLevelKit.PadClearFactor(x, z, 50f, 47.5f, 6f, 10f)));
             return Mathf.Max(0f, h * Mathf.Lerp(0.05f, 1f, padLock));
         }
 
@@ -210,11 +214,15 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildSandbagEmplacement(root.transform, "AA_Sandbag_NE", 4.8f, 4.0f, 24f, 2.8f, false, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
             StylizedLevelKit.BuildSandbagEmplacement(root.transform, "AA_Sandbag_SW", -4.6f, -4.6f, -165f, 3.2f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
             StylizedLevelKit.BuildSandbagEmplacement(root.transform, "AA_Sandbag_SE", 4.6f, -4.6f, 165f, 3.2f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
-            // Visual rear walk-up concrete steps framing the south entrance path
+            // Visual rear walk-up concrete approach treads seated flush on the plateau and strictly inside south bound (-7.8f)
             for (int step = 0; step < 3; step++)
+            {
+                float stepH = 0.12f - step * 0.02f;
+                float topY = padTopY - 0.025f * (step + 1);
                 StylizedLevelKit.DecorativeBox(root.transform, $"AA_EntryStep_{step}",
-                    new Vector3(0f, padTopY - 0.14f - step * 0.24f, -6.55f - step * 0.72f),
-                    Quaternion.identity, new Vector3(4.2f, 0.26f, 0.85f), trimMat);
+                    new Vector3(0f, topY - stepH * 0.5f, -6.28f - step * 0.54f),
+                    Quaternion.identity, new Vector3(4.2f, stepH, 0.64f), trimMat);
+            }
             StylizedLevelKit.PlaceGroundedProp(root.transform, "AA_AmmoBox", StylizedLevelKit.Box003, -3.6f, -1.2f, 10f, (x, z) => padTopY, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "AA_Barrel", StylizedLevelKit.Barrel005, 3.8f, -1.0f, -15f, (x, z) => padTopY, true);
 
@@ -252,19 +260,20 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildPropFoundation(root.transform, "Radio_Pad", 28f, 20f, -14f, 4.8f, 7.8f, GroundHeight, trimMat);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Airbase_Radio", StylizedLevelKit.Radiostation001, 28f, 20f, -14f, GroundHeight, true, 1f, -0.04f);
 
-            // 2 perimeter watchtowers with blinking red beacons, sweeping searchlights, and autonomous sentries
+            // 2 perimeter watchtowers positioned INSIDE Bixi ±56° yaw / -10..65° pitch envelope (yaw ≈ ±46.5°, pitch ≈ +4.6°)
+            // and cleanly south of the runway shoulder (z=50.6m) with zero building/runway overlap.
             // (WatchtowerSentry implements IDamageable only, preserving the 5-jet TotalTargets count).
             GameObject towerW = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Airbase_TowerW", "A",
-                -68f, 46f, 130f, GroundHeight,
+                -50f, 47.5f, 130f, GroundHeight,
                 addSearchlight: true, range: 105f, spotAngle: 26f, intensity: 14f,
                 traverseSpeed: 9f, endDwell: 1.5f, startPhase: 0f,
-                scanXZ: new[] { new Vector2(-44f, 60f), new Vector2(-18f, 38f), new Vector2(-8f, 18f) },
+                scanXZ: new[] { new Vector2(-36f, 56f), new Vector2(-18f, 38f), new Vector2(-8f, 18f) },
                 addSentry: true, sentryLocalFace: Vector3.forward);
             GameObject towerE = StylizedLevelKit.BuildWatchtower(root.transform, theme, "Airbase_TowerE", "B",
-                68f, 46f, 230f, GroundHeight,
+                50f, 47.5f, 230f, GroundHeight,
                 addSearchlight: true, range: 105f, spotAngle: 26f, intensity: 14f,
                 traverseSpeed: 9f, endDwell: 1.5f, startPhase: 3.5f,
-                scanXZ: new[] { new Vector2(44f, 60f), new Vector2(18f, 38f), new Vector2(8f, 18f) },
+                scanXZ: new[] { new Vector2(36f, 56f), new Vector2(18f, 38f), new Vector2(8f, 18f) },
                 addSentry: true, sentryLocalFace: Vector3.forward);
             ConfigureTowerSentry(towerW, turret);
             ConfigureTowerSentry(towerE, turret);
@@ -450,7 +459,7 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildStylizedSkyClouds(root.transform, theme, horizonCenter, 16, 260f, 128f, 1.28f);
             StylizedLevelKit.BuildAmbience(root.transform, theme, 0.14f);
             StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
-            StylizedLevelKit.BuildPerimeterBounds(root.transform, -6.8f, 6.8f, -5.8f, 4.8f, 18f);
+            StylizedLevelKit.BuildPerimeterBounds(root.transform, -6.8f, 6.8f, -7.8f, 4.8f, 18f);
 
             // Keep all 5 fighter jets active at start so TotalTargets == 5.
             // Give jets clean EditMode airborne positions over the runway and persist air combat settings.
@@ -576,7 +585,8 @@ namespace MobileTacticalFPS.Editor
                 foreach (Transform c in turret.GetComponentsInChildren<Transform>(true))
                     Debug.Log($"[Level05Rebuild]   TurretChild: {c.name} localPos={c.localPosition}");
             }
-            Debug.Log($"[Level05Rebuild] Summary: turret={(turret ? $"{turret.name} pos={turret.transform.position}" : "none")}, padBaseY={_padBaseY:F2}, jets={jets.Length}, wave1={wave1.Count}, wave2={wave2.Count}");
+            int staticCount = StylizedLevelKit.ApplyStaticEnvironmentFlags(root, true);
+            Debug.Log($"[Level05Rebuild] Summary: turret={(turret ? $"{turret.name} pos={turret.transform.position}" : "none")}, padBaseY={_padBaseY:F2}, jets={jets.Length}, wave1={wave1.Count}, wave2={wave2.Count}, staticFlagged={staticCount}");
 
             EditorSceneManager.MarkSceneDirty(scene);
         }

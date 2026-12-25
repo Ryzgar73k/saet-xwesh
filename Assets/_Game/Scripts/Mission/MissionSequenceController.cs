@@ -69,6 +69,8 @@ namespace MobileTacticalFPS.Mission
         private bool _plantingUnlocked;
         private bool _suppressNextRadio;
         private ConvoyVehicle[] _vehicles;
+        private readonly System.Collections.Generic.HashSet<int> _phasesWithAssignedTargets = new System.Collections.Generic.HashSet<int>();
+        private readonly System.Collections.Generic.HashSet<int> _warnedEmptyTargetPhases = new System.Collections.Generic.HashSet<int>();
 
         public event Action<MissionPhase, int> PhaseEntered;
         public event Action<MissionPhase, float> PhaseProgressed;
@@ -98,6 +100,17 @@ namespace MobileTacticalFPS.Mission
             _player = FindAnyObjectByType<PlayerMotor>();
             if (_player) _playerHealth = _player.GetComponent<MobileTacticalFPS.Combat.HealthComponent>();
             _vehicles = FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Include);
+            _phasesWithAssignedTargets.Clear();
+            if (phases != null)
+            {
+                for (int i = 0; i < phases.Length; i++)
+                {
+                    MissionPhase phase = phases[i];
+                    if (phase?.targets == null) continue;
+                    foreach (MonoBehaviour b in phase.targets)
+                        if (b) { _phasesWithAssignedTargets.Add(i); break; }
+                }
+            }
             if (_mines && phases != null)
                 foreach (MissionPhase phase in phases)
                     if (phase.kind == MissionPhaseKind.PlantMines && phase.location)
@@ -201,14 +214,22 @@ namespace MobileTacticalFPS.Mission
             return false;
         }
 
-        private bool AreTargetsDefeated(MissionPhase phase)
+        private bool AreTargetsDefeated(MissionPhase phase, int phaseIndex)
         {
             if (phase == null || phase.targets == null || phase.targets.Length == 0) return false;
+            bool anyValid = false;
             foreach (MonoBehaviour behaviour in phase.targets)
             {
                 if (!behaviour) continue;
+                anyValid = true;
                 if (!(behaviour is MobileTacticalFPS.Mission.IMissionTarget target)) return false;
                 if (!target.IsDefeated) return false;
+            }
+            if (!anyValid && !_phasesWithAssignedTargets.Contains(phaseIndex))
+            {
+                if (_warnedEmptyTargetPhases.Add(phaseIndex))
+                    Debug.LogWarning($"[MissionSequence] Phase {phaseIndex} ('{phase.objective}') has only null target slots; refusing to skip.", this);
+                return false;
             }
             return true;
         }
@@ -224,7 +245,7 @@ namespace MobileTacticalFPS.Mission
             }
             MissionPhase phase = phases[index];
             // Skip already-cleared DefeatTargets phases without cutting in a 1-frame radio clip.
-            if (phase.kind == MissionPhaseKind.DefeatTargets && AreTargetsDefeated(phase))
+            if (phase.kind == MissionPhaseKind.DefeatTargets && AreTargetsDefeated(phase, index))
             {
                 ActivatePhaseObjects(phase);
                 _suppressNextRadio = false;
@@ -245,7 +266,7 @@ namespace MobileTacticalFPS.Mission
 
         private void ActivatePhaseObjects(MissionPhase phase)
         {
-            if (phase == null || phase.activateOnEnter == null) return;
+            if (phase == null || phase.activateOnEnter == null || phase.activateOnEnter.Length == 0) return;
             foreach (GameObject item in phase.activateOnEnter)
                 if (item)
                 {
@@ -335,13 +356,21 @@ namespace MobileTacticalFPS.Mission
                 case MissionPhaseKind.DefeatTargets:
                     if (phase.targets == null || phase.targets.Length == 0) return false;
                     int defeated = 0;
+                    bool anyLiveOrAssigned = false;
                     foreach (MonoBehaviour behaviour in phase.targets)
                     {
                         if (!behaviour) { defeated++; continue; }
+                        anyLiveOrAssigned = true;
                         if (!(behaviour is IMissionTarget target)) return false;
                         if (target.IsDefeated) defeated++;
                         else if (target.HasEscaped)
                             _mission.FailSequence(target.TargetDisplayName + " kaçış noktasına ulaştı!");
+                    }
+                    if (!anyLiveOrAssigned && !_phasesWithAssignedTargets.Contains(_phaseIndex))
+                    {
+                        if (_warnedEmptyTargetPhases.Add(_phaseIndex))
+                            Debug.LogWarning($"[MissionSequence] Phase {_phaseIndex} ('{phase.objective}') has only null target slots; refusing to auto-complete.", this);
+                        return false;
                     }
                     progress = (float)defeated / phase.targets.Length;
                     return defeated == phase.targets.Length;
@@ -372,7 +401,7 @@ namespace MobileTacticalFPS.Mission
             float distance = direction.magnitude;
             if (distance < 0.01f) return false;
             RaycastHit[] hits = Physics.RaycastAll(eye, direction / distance, distance,
-                ~0, QueryTriggerInteraction.Ignore);
+                ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             float nearest = float.PositiveInfinity;
             Collider first = null;
             foreach (RaycastHit hit in hits)

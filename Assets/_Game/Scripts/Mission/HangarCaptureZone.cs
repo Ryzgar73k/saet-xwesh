@@ -71,6 +71,8 @@ namespace MobileTacticalFPS.Mission
         private int _totalWaveGuards;
         private bool _captureNoticeShown;
         private float _lastHudRefreshTime = -1f;
+        private readonly List<Coroutine> _waveCoroutines = new List<Coroutine>();
+        private bool _reinforcementConfigError;
 
         public string TargetDisplayName => targetDisplayName;
         public bool IsDefeated { get; private set; }
@@ -192,10 +194,26 @@ namespace MobileTacticalFPS.Mission
             PublishObjectiveHud(true);
         }
 
+        private void OnDisable()
+        {
+            StopWaveCoroutines();
+        }
+
         private void OnDestroy()
         {
+            StopWaveCoroutines();
             if (_ringMaterial)
                 Destroy(_ringMaterial);
+        }
+
+        private void StopWaveCoroutines()
+        {
+            for (int i = 0; i < _waveCoroutines.Count; i++)
+            {
+                if (_waveCoroutines[i] != null)
+                    StopCoroutine(_waveCoroutines[i]);
+            }
+            _waveCoroutines.Clear();
         }
 
         private void BuildCaptureRing()
@@ -269,6 +287,16 @@ namespace MobileTacticalFPS.Mission
             if (useThreePhaseRaid)
             {
                 UpdateThreePhaseRaid();
+                return;
+            }
+
+            if (!_missionManager)
+                _missionManager = FindAnyObjectByType<MissionManager>();
+            if (_missionManager && _missionManager.State != MissionState.InProgress)
+            {
+                _isCapturing = false;
+                if (_missionHud)
+                    _missionHud.SetCaptureProgress(false, 0f, string.Empty);
                 return;
             }
 
@@ -424,8 +452,8 @@ namespace MobileTacticalFPS.Mission
                 if (_playerHud)
                     _playerHud.ShowKillConfirm("AŞAMA 2: HANGARA SIZ!");
                 if (!_presentation) _presentation = FindAnyObjectByType<MissionPresentationController>();
-                if (captureRadioClip)
-                    _presentation?.PlayAlert(captureRadioClip, "Komuta: Dış avlu temiz! Hangara sız ve kontrol noktasını ele geçir.", 5f, "AŞAMA 2: HANGARA SIZ");
+                if (captureRadioClip && _presentation)
+                    _presentation.PlayAlert(captureRadioClip, "Komuta: Dış avlu temiz! Hangara sız ve kontrol noktasını ele geçir.", 5f, "AŞAMA 2: HANGARA SIZ");
                 if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)
                     AudioManager.Instance.PlayUi(AudioManager.Instance.MineBeepClip, 0.7f);
                 PublishObjectiveHud(true);
@@ -493,6 +521,16 @@ namespace MobileTacticalFPS.Mission
 
         private void UpdateCounterAttackDefense()
         {
+            if (_reinforcementConfigError)
+            {
+                CaptureStatusText = "TAKVİYE YAPILANDIRMA HATASI";
+                if (_missionHud)
+                    _missionHud.SetCaptureProgress(true, 0f, CaptureStatusText);
+                UpdateRingVisualColor(captureColorRed);
+                PublishObjectiveHud(false);
+                return;
+            }
+
             WaveGuardsRemaining = CountAlive(_waveGuards);
             int remainingTotal = WaveGuardsRemaining + _pendingWaveSpawns;
 
@@ -517,10 +555,25 @@ namespace MobileTacticalFPS.Mission
 
         private void BeginCounterAttack()
         {
+            if (IsDefeated || RaidPhase == HangarRaidPhase.CounterAttackDefense || RaidPhase == HangarRaidPhase.Completed)
+                return;
+
             RaidPhase = HangarRaidPhase.CounterAttackDefense;
             _isCapturing = false;
             CaptureStatusText = string.Empty;
             _progress = 1f;
+            _reinforcementConfigError = false;
+
+            if (!reinforcementPrefab || !reinforcementPrefab.GetComponentInChildren<EnemySoldierAI>(true))
+            {
+                _reinforcementConfigError = true;
+                _totalWaveGuards = 0;
+                _pendingWaveSpawns = 0;
+                _waveGuards.Clear();
+                Debug.LogError("[HangarCaptureZone] reinforcementPrefab is missing or has no EnemySoldierAI component; aborting counter-attack auto-complete.", this);
+                PublishObjectiveHud(true);
+                return;
+            }
 
             MatchManagerSafe(out int waveSize, out float firstDelay, out float secondDelay, out float stagger);
             _totalWaveGuards = waveSize * 2;
@@ -530,13 +583,14 @@ namespace MobileTacticalFPS.Mission
             if (_playerHud)
                 _playerHud.ShowKillConfirm("AŞAMA 3: KARŞI SALDIRI!");
             if (!_presentation) _presentation = FindAnyObjectByType<MissionPresentationController>();
-            if (counterAttackRadioClip)
-                _presentation?.PlayAlert(counterAttackRadioClip, "Komuta: Karşı saldırı dalgaları girişlerden yaklaşıyor! Mevzini koru.", 5f, "AŞAMA 3: KARŞI SALDIRI");
+            if (counterAttackRadioClip && _presentation)
+                _presentation.PlayAlert(counterAttackRadioClip, "Komuta: Karşı saldırı dalgaları girişlerden yaklaşıyor! Mevzini koru.", 5f, "AŞAMA 3: KARŞI SALDIRI");
             if (AudioManager.Instance && AudioManager.Instance.MineBeepClip)
                 AudioManager.Instance.PlayUi(AudioManager.Instance.MineBeepClip, 0.9f);
 
-            StartCoroutine(SpawnWaveAfterDelay(reinforcementEntranceA, firstDelay, waveSize, stagger, "A"));
-            StartCoroutine(SpawnWaveAfterDelay(reinforcementEntranceB, secondDelay, waveSize, stagger, "B"));
+            StopWaveCoroutines();
+            _waveCoroutines.Add(StartCoroutine(SpawnWaveAfterDelay(reinforcementEntranceA, firstDelay, waveSize, stagger, "A")));
+            _waveCoroutines.Add(StartCoroutine(SpawnWaveAfterDelay(reinforcementEntranceB, secondDelay, waveSize, stagger, "B")));
             PublishObjectiveHud(true);
         }
 
@@ -563,15 +617,23 @@ namespace MobileTacticalFPS.Mission
         private IEnumerator SpawnWaveAfterDelay(Transform entrance, float delay, int count, float stagger, string waveTag)
         {
             yield return new WaitForSeconds(delay);
+            if (IsDefeated || (_missionManager && _missionManager.State != MissionState.InProgress))
+                yield break;
 
             Vector3 fallback = transform.position + Vector3.back * (captureRadius + 2f);
             Vector3 basePos = entrance ? entrance.position : fallback;
 
             for (int i = 0; i < count; i++)
             {
+                if (IsDefeated || (_missionManager && _missionManager.State != MissionState.InProgress))
+                    yield break;
                 SpawnReinforcement(basePos, waveTag + "_" + (i + 1));
                 if (i < count - 1 && stagger > 0f)
+                {
                     yield return new WaitForSeconds(stagger);
+                    if (IsDefeated || (_missionManager && _missionManager.State != MissionState.InProgress))
+                        yield break;
+                }
             }
         }
 
@@ -699,6 +761,10 @@ namespace MobileTacticalFPS.Mission
 
         private void CompleteCapture()
         {
+            if (IsDefeated)
+                return;
+
+            StopWaveCoroutines();
             IsDefeated = true;
             _isCapturing = false;
             _progress = 1f;

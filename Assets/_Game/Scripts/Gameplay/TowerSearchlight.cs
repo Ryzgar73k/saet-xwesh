@@ -13,6 +13,7 @@ namespace FpsGame.Gameplay
         [Header("Beam")]
         [SerializeField] private Light spotLight;
         [SerializeField] private Renderer beamRenderer;
+        [SerializeField] private Transform towerRoot;
 
         [Header("Sweep schedule")]
         [Tooltip("World points the beam visits in order. The two outer points are the turning ends.")]
@@ -39,8 +40,11 @@ namespace FpsGame.Gameplay
         private float _alertLevel;
         private Transform _groundRing;
         private Renderer _groundRingRenderer;
+        private Mesh _groundRingMesh;
         private Material _groundRingMat;
         private MaterialPropertyBlock _groundRingMpb;
+        private Transform _cachedTowerRoot;
+        private Transform _cachedTowerParent;
 
         public float CurrentAlertLevel => _alertLevel;
         public bool IsDisabled { get; private set; }
@@ -147,6 +151,12 @@ namespace FpsGame.Gameplay
                 if (Application.isPlaying) Destroy(_groundRing.gameObject);
                 else DestroyImmediate(_groundRing.gameObject);
             }
+            if (_groundRingMesh)
+            {
+                if (Application.isPlaying) Destroy(_groundRingMesh);
+                else DestroyImmediate(_groundRingMesh);
+                _groundRingMesh = null;
+            }
             if (_groundRingMat)
             {
                 if (Application.isPlaying) Destroy(_groundRingMat);
@@ -159,7 +169,8 @@ namespace FpsGame.Gameplay
             if (_groundRing || !spotLight) return;
             GameObject go = new GameObject(name + "_GroundPoolRing", typeof(MeshFilter), typeof(MeshRenderer));
             go.hideFlags = HideFlags.DontSave;
-            go.GetComponent<MeshFilter>().sharedMesh = BuildGroundRingMesh();
+            _groundRingMesh = BuildGroundRingMesh();
+            go.GetComponent<MeshFilter>().sharedMesh = _groundRingMesh;
             _groundRingRenderer = go.GetComponent<MeshRenderer>();
             _groundRingRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _groundRingRenderer.receiveShadows = false;
@@ -220,6 +231,34 @@ namespace FpsGame.Gameplay
             return m;
         }
 
+        private Transform ResolveTowerRoot()
+        {
+            if (towerRoot) return towerRoot;
+            Transform parent = transform.parent;
+            if (!parent) return transform;
+            if (_cachedTowerRoot && _cachedTowerParent == parent)
+                return _cachedTowerRoot;
+            _cachedTowerParent = parent;
+            string pn = parent.name;
+            bool looksLikeContainer =
+                string.Equals(pn, "Towers", System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(pn, "Level", System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(pn, "Environment", System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(pn, "World", System.StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(pn, "Props", System.StringComparison.OrdinalIgnoreCase);
+            if (looksLikeContainer ||
+                parent.GetComponentsInChildren<TowerSearchlight>(true).Length > 1 ||
+                parent.GetComponentsInChildren<MobileTacticalFPS.Gameplay.WatchtowerSentry>(true).Length > 1)
+            {
+                _cachedTowerRoot = transform;
+            }
+            else
+            {
+                _cachedTowerRoot = parent;
+            }
+            return _cachedTowerRoot;
+        }
+
         private void UpdateGroundPoolRing()
         {
             if (IsDisabled || !spotLight || !spotLight.enabled)
@@ -231,8 +270,8 @@ namespace FpsGame.Gameplay
             if (!_groundRing) return;
 
             Transform lt = spotLight.transform;
-            Transform towerRoot = transform.parent;
-            RaycastHit[] hits = Physics.RaycastAll(lt.position, lt.forward, spotLight.range, ~0, QueryTriggerInteraction.Ignore);
+            Transform ignoredRoot = ResolveTowerRoot();
+            RaycastHit[] hits = Physics.RaycastAll(lt.position, lt.forward, spotLight.range, ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             float bestDist = float.PositiveInfinity;
             RaycastHit bestHit = default;
             bool found = false;
@@ -240,7 +279,7 @@ namespace FpsGame.Gameplay
             {
                 Collider col = hits[i].collider;
                 if (!col || hits[i].distance >= bestDist) continue;
-                if (towerRoot && col.transform.IsChildOf(towerRoot)) continue;
+                if (ignoredRoot && col.transform.IsChildOf(ignoredRoot)) continue;
                 if (col.GetComponentInParent<PlayerMotor>() != null) continue;
                 if (col.GetComponentInParent<ConvoyVehicle>() != null) continue;
                 if (col.GetComponentInParent<MobileTacticalFPS.Gameplay.EnemySoldierAI>() != null) continue;
@@ -311,7 +350,7 @@ namespace FpsGame.Gameplay
         private int NextValidTarget(int from, int direction, out int nextDirection)
         {
             nextDirection = direction;
-            if (scanTargets == null || scanTargets.Length == 0) return from;
+            if (scanTargets == null || scanTargets.Length <= 1) return from;
             for (int i = 0; i < scanTargets.Length; i++)
             {
                 int candidate = from + nextDirection;
@@ -323,6 +362,12 @@ namespace FpsGame.Gameplay
                 if (candidate >= 0 && candidate < scanTargets.Length && scanTargets[candidate])
                     return candidate;
                 from = candidate;
+            }
+            if (from < 0 || from >= scanTargets.Length || !scanTargets[from])
+            {
+                for (int i = 0; i < scanTargets.Length; i++)
+                    if (scanTargets[i]) return i;
+                return 0;
             }
             return from;
         }
@@ -342,6 +387,7 @@ namespace FpsGame.Gameplay
 
         private void Update()
         {
+            if (IsDisabled) return;
             float dt = Mathf.Min(Time.deltaTime, 0.1f);
             if (dt <= 0f) return;
             _motionTime += dt;
@@ -500,14 +546,14 @@ namespace FpsGame.Gameplay
             if (Vector3.Angle(lightTransform.forward, direction) > spotLight.spotAngle * 0.5f)
                 return false;
 
-            RaycastHit[] hits = Physics.RaycastAll(origin, direction, distance, ~0, QueryTriggerInteraction.Ignore);
+            RaycastHit[] hits = Physics.RaycastAll(origin, direction, distance, ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             float nearest = float.PositiveInfinity;
             Collider first = null;
-            Transform towerRoot = transform.parent;
+            Transform ignoredRoot = ResolveTowerRoot();
             foreach (RaycastHit hit in hits)
             {
                 if (!hit.collider || hit.distance >= nearest) continue;
-                if (towerRoot && hit.collider.transform.IsChildOf(towerRoot)) continue;
+                if (ignoredRoot && hit.collider.transform.IsChildOf(ignoredRoot)) continue;
                 nearest = hit.distance;
                 first = hit.collider;
             }
@@ -526,14 +572,14 @@ namespace FpsGame.Gameplay
             Vector3 direction = ray / distance;
             if (Vector3.Angle(lightTransform.forward, direction) > spotLight.spotAngle * 0.5f) return false;
 
-            RaycastHit[] hits = Physics.RaycastAll(origin, direction, distance, ~0, QueryTriggerInteraction.Ignore);
+            RaycastHit[] hits = Physics.RaycastAll(origin, direction, distance, ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             float nearest = float.PositiveInfinity;
             Collider first = null;
-            Transform towerRoot = transform.parent;
+            Transform ignoredRoot = ResolveTowerRoot();
             foreach (RaycastHit hit in hits)
             {
                 if (!hit.collider || hit.distance >= nearest) continue;
-                if (towerRoot && hit.collider.transform.IsChildOf(towerRoot)) continue;
+                if (ignoredRoot && hit.collider.transform.IsChildOf(ignoredRoot)) continue;
                 nearest = hit.distance;
                 first = hit.collider;
             }

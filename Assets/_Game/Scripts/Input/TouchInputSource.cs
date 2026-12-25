@@ -30,6 +30,9 @@ namespace MobileTacticalFPS.Input
         private bool _touchAimToggled;
         private MobileTacticalFPS.Mission.MissionManager _missionManager;
         private FpsGame.Weapons.WeaponSwitcher _weaponSwitcher;
+        private bool _weaponSwitcherLookupDone;
+        private MobileTacticalFPS.Weapons.MinePlantingController _mineController;
+        private bool _mineControllerLookupDone;
         private FpsGame.Weapons.WeaponItem _lastWeaponItem;
         private UnityEngine.UI.Image _aimButtonImage;
         private Color _aimButtonRestingColor = Color.white;
@@ -61,7 +64,8 @@ namespace MobileTacticalFPS.Input
             ResolveJumpButton();
             LayoutTouchZones();
             _missionManager = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionManager>();
-            _weaponSwitcher = GetComponent<FpsGame.Weapons.WeaponSwitcher>();
+            ResolveWeaponSwitcher();
+            ResolveMineController();
             if (aimButton)
             {
                 _aimButtonImage = aimButton.GetComponent<UnityEngine.UI.Image>();
@@ -156,6 +160,48 @@ namespace MobileTacticalFPS.Input
             }
         }
 
+        private void ResolveWeaponSwitcher()
+        {
+            if (_weaponSwitcher)
+                return;
+            _weaponSwitcher = GetComponent<FpsGame.Weapons.WeaponSwitcher>();
+            if (!_weaponSwitcher && !_weaponSwitcherLookupDone)
+            {
+                _weaponSwitcherLookupDone = true;
+                _weaponSwitcher = FindAnyObjectByType<FpsGame.Weapons.WeaponSwitcher>();
+            }
+        }
+
+        private void ResolveMineController()
+        {
+            if (_mineController || _mineControllerLookupDone)
+                return;
+            _mineControllerLookupDone = true;
+            _mineController = FindAnyObjectByType<MobileTacticalFPS.Weapons.MinePlantingController>();
+        }
+
+        private void DrainChildTouchInputs()
+        {
+            if (touchLookArea) touchLookArea.ConsumeLookDelta();
+            DrainButton(fireButton);
+            DrainButton(aimButton);
+            DrainButton(reloadButton);
+            DrainButton(crouchButton);
+            DrainButton(jumpButton);
+            DrainButton(switchWeaponButton);
+            DrainButton(cameraToggleButton);
+            DrainButton(interactButton);
+            DrainButton(detonateButton);
+        }
+
+        private static void DrainButton(TouchButton button)
+        {
+            if (!button)
+                return;
+            button.ConsumePressed();
+            button.ConsumeDragLookDelta();
+        }
+
         public void SetMountedEmplacementHud(bool mounted)
         {
             if (moveJoystick) moveJoystick.gameObject.SetActive(!mounted);
@@ -164,7 +210,17 @@ namespace MobileTacticalFPS.Input
             if (jumpButton) jumpButton.gameObject.SetActive(!mounted);
             if (switchWeaponButton) switchWeaponButton.gameObject.SetActive(!mounted);
             if (cameraToggleButton) cameraToggleButton.gameObject.SetActive(!mounted);
-            if (mounted && detonateButton) detonateButton.gameObject.SetActive(false);
+            if (mounted)
+            {
+                if (detonateButton) detonateButton.gameObject.SetActive(false);
+            }
+            else
+            {
+                _lastWeaponItem = null;
+                ResolveMineController();
+                if (detonateButton)
+                    detonateButton.gameObject.SetActive(_mineController && _mineController.DetonationEnabled && _mineController.PlantedMineCount > 0);
+            }
         }
 
         private void Update()
@@ -175,10 +231,14 @@ namespace MobileTacticalFPS.Input
                 modalOpen || Time.timeScale <= 0.0001f || missionEnded)
             {
                 if (modalOpen || missionEnded) _touchAimToggled = false;
+                DrainChildTouchInputs();
                 ClearFrameState();
                 SyncAimVisual();
                 return;
             }
+
+            if (!_weaponSwitcher)
+                ResolveWeaponSwitcher();
 
             if (_weaponSwitcher)
             {

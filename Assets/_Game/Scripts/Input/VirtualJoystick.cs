@@ -12,7 +12,7 @@ namespace MobileTacticalFPS.Input
     /// from TouchLookArea and action buttons.
     /// </summary>
     [DisallowMultipleComponent]
-    public class VirtualJoystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    public class VirtualJoystick : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler, ICancelHandler
     {
         [Header("References")]
         [SerializeField] private RectTransform background;
@@ -90,11 +90,34 @@ namespace MobileTacticalFPS.Input
 
         private void OnDisable()
         {
+            ResetPointer();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                ResetPointer();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus)
+                ResetPointer();
+        }
+
+        public void OnCancel(BaseEventData eventData)
+        {
+            ResetPointer();
+        }
+
+        private void ResetPointer()
+        {
             _activePointerId = int.MinValue;
             _value = Vector2.zero;
             if (handle)
                 handle.anchoredPosition = Vector2.zero;
             RestoreRestingPose();
+            ApplyVisual(false);
         }
 
         public void OnPointerDown(PointerEventData eventData)
@@ -151,10 +174,10 @@ namespace MobileTacticalFPS.Input
         /// </summary>
         private void MoveBaseToPointer(PointerEventData eventData)
         {
-            if (!background)
+            RectTransform area = ResolveTouchArea();
+            if (!background || background == area)
                 return;
 
-            RectTransform area = ResolveTouchArea();
             if (!area || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
                     area, eventData.position, eventData.pressEventCamera, out Vector2 areaLocal))
                 return;

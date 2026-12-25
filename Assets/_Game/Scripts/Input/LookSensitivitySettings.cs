@@ -30,6 +30,17 @@ namespace MobileTacticalFPS.Input
         /// <summary>Raised whenever the aim assist setting changes.</summary>
         public static event Action<bool> AimAssistChanged;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Changed = null;
+            AimAssistChanged = null;
+            _loaded = false;
+            _value = DefaultValue;
+            _aimAssistLoaded = false;
+            _aimAssistEnabled = false;
+        }
+
         public static float Value
         {
             get

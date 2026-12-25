@@ -83,15 +83,26 @@ Shader "MobileTacticalFPS/SearchlightBeam"
             {
                 float2 screenUV = input.screenPos.xy / max(input.screenPos.w, 1e-5);
                 float rawDepth = SampleSceneDepth(screenUV);
-                float sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
-                float fragEyeDepth = -input.positionVS.z;
+                // Fallback to 1.0 when the URP Depth Texture is disabled or cleared on mobile tiers.
+                float depthFade = 1.0;
+                #if UNITY_REVERSED_Z
+                    if (rawDepth > 0.00001)
+                #else
+                    if (rawDepth > 0.00001 && rawDepth < 0.99999)
+                #endif
+                {
+                    float sceneEyeDepth = LinearEyeDepth(rawDepth, _ZBufferParams);
+                    float fragEyeDepth = -input.positionVS.z;
+                    float depthDelta = sceneEyeDepth - fragEyeDepth;
+                    depthFade = saturate(depthDelta / max(_DepthFade, 0.001));
+                }
 
                 // Softly fade the cone where it meets real scene geometry (no clip() to preserve mobile Early-Z).
-                float depthDelta = sceneEyeDepth - fragEyeDepth;
-                float depthFade = saturate(depthDelta / max(_DepthFade, 0.001));
-                float3 viewDirWS = normalize(GetWorldSpaceViewDir(input.positionWS));
-                float facing = saturate(dot(normalize(input.normalWS), viewDirWS));
-                float silhouette = pow(facing, _EdgeSoftness);
+                float3 rawView = GetWorldSpaceViewDir(input.positionWS);
+                float3 viewDirWS = rawView * rsqrt(max(dot(rawView, rawView), 1e-8));
+                float3 nrmWS = input.normalWS * rsqrt(max(dot(input.normalWS, input.normalWS), 1e-8));
+                float facing = saturate(dot(nrmWS, viewDirWS));
+                float silhouette = pow(max(facing, 1e-4), _EdgeSoftness);
 
                 float along = input.uv.y;
                 float nearFade = smoothstep(0.0, max(_NearFade, 0.001), along);

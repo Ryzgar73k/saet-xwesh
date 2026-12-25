@@ -60,8 +60,10 @@ namespace MobileTacticalFPS.UI
         // ── private state ──────────────────────────────────────────────────────
 
         private Coroutine _hitmarkerRoutine;
+        private Color _hitmarkerBaseColor = Color.white;
         private float _damageFlashTimer;
         private EmplacementWeapon _trackedEmplacement;
+        private readonly RaycastHit[] _tickHits = new RaycastHit[12];
 
         // Compass
         private static readonly string[] CardinalLabels = { "K", "KD", "D", "GD", "G", "GB", "B", "KB" };
@@ -97,7 +99,10 @@ namespace MobileTacticalFPS.UI
                 playerHealth = playerMotor.GetComponent<HealthComponent>();
 
             if (hitmarkerGraphic)
+            {
+                _hitmarkerBaseColor = hitmarkerGraphic.color;
                 hitmarkerGraphic.enabled = false;
+            }
             if (damageOverlayGroup)
                 damageOverlayGroup.alpha = 0f;
 
@@ -162,6 +167,36 @@ namespace MobileTacticalFPS.UI
                 _trackedEmplacement.TargetHitConfirmed -= HandleHitConfirmed;
                 _trackedEmplacement = null;
             }
+
+            if (_hitmarkerRoutine != null)
+            {
+                StopCoroutine(_hitmarkerRoutine);
+                _hitmarkerRoutine = null;
+            }
+            if (hitmarkerGraphic)
+            {
+                hitmarkerGraphic.rectTransform.localScale = Vector3.one;
+                hitmarkerGraphic.color = _hitmarkerBaseColor;
+                hitmarkerGraphic.enabled = false;
+            }
+
+            if (_damageIndicatorRoutine != null)
+            {
+                StopCoroutine(_damageIndicatorRoutine);
+                _damageIndicatorRoutine = null;
+            }
+            if (directionalDamageGroup)
+                directionalDamageGroup.alpha = 0f;
+
+            if (_killConfirmRoutine != null)
+            {
+                StopCoroutine(_killConfirmRoutine);
+                _killConfirmRoutine = null;
+            }
+            if (killConfirmGroup)
+                killConfirmGroup.alpha = 0f;
+            if (killConfirmText)
+                killConfirmText.gameObject.SetActive(false);
         }
 
         private void Start()
@@ -317,27 +352,39 @@ namespace MobileTacticalFPS.UI
             Ray ray = new Ray(camTransform.position, camTransform.forward);
             bool hitsEnemy = false;
 
-            if (Physics.Raycast(ray, out RaycastHit hit, 500f, ~0, QueryTriggerInteraction.Ignore))
+            int hitCount = Physics.RaycastNonAlloc(ray, _tickHits, 500f, ~0, QueryTriggerInteraction.Ignore);
+            float nearestDist = float.MaxValue;
+            GameObject nearestHitGo = null;
+            for (int i = 0; i < hitCount; i++)
             {
-                // Check the hit object and its parents for IDamageable, excluding the player and defeated targets.
-                GameObject hitGo = hit.collider.gameObject;
-                bool isPlayer = playerMotor != null && hitGo.transform.IsChildOf(playerMotor.transform);
-                if (!isPlayer)
+                Collider col = _tickHits[i].collider;
+                if (!col)
+                    continue;
+                GameObject go = col.gameObject;
+                if (playerMotor != null && go.transform.IsChildOf(playerMotor.transform))
+                    continue;
+                if (_tickHits[i].distance < nearestDist)
                 {
-                    IDamageable damageable = hitGo.GetComponentInParent<IDamageable>();
-                    if (damageable != null)
-                    {
-                        IMissionTarget target = hitGo.GetComponentInParent<IMissionTarget>();
-                        HealthComponent hc = hitGo.GetComponentInParent<HealthComponent>();
-                        var vehicle = hitGo.GetComponentInParent<FpsGame.Gameplay.ConvoyVehicle>();
-                        bool bulletImmune = vehicle && vehicle.BulletDamageMultiplier <= 0f &&
-                            weaponController && weaponController.Switcher &&
-                            weaponController.Switcher.CurrentWeapon &&
-                            weaponController.Switcher.CurrentWeapon.Data &&
-                            weaponController.Switcher.CurrentWeapon.Data.archetype == WeaponArchetype.Hitscan;
-                        bool isDefeated = (target != null && target.IsDefeated) || (hc != null && hc.IsDead);
-                        hitsEnemy = !isDefeated && !bulletImmune;
-                    }
+                    nearestDist = _tickHits[i].distance;
+                    nearestHitGo = go;
+                }
+            }
+
+            if (nearestHitGo)
+            {
+                IDamageable damageable = nearestHitGo.GetComponentInParent<IDamageable>();
+                if (damageable != null)
+                {
+                    IMissionTarget target = nearestHitGo.GetComponentInParent<IMissionTarget>();
+                    HealthComponent hc = nearestHitGo.GetComponentInParent<HealthComponent>();
+                    var vehicle = nearestHitGo.GetComponentInParent<FpsGame.Gameplay.ConvoyVehicle>();
+                    bool bulletImmune = vehicle && vehicle.BulletDamageMultiplier <= 0f &&
+                        weaponController && weaponController.Switcher &&
+                        weaponController.Switcher.CurrentWeapon &&
+                        weaponController.Switcher.CurrentWeapon.Data &&
+                        weaponController.Switcher.CurrentWeapon.Data.archetype == WeaponArchetype.Hitscan;
+                    bool isDefeated = (target != null && target.IsDefeated) || (hc != null && hc.IsDead);
+                    hitsEnemy = !isDefeated && !bulletImmune;
                 }
             }
 
@@ -671,7 +718,8 @@ namespace MobileTacticalFPS.UI
             _damageFlashTimer = damageFlashDuration;
             if (damageOverlayGroup)
                 damageOverlayGroup.alpha = 0.52f;
-            cameraController?.AddTrauma(0.28f);
+            if (cameraController)
+                cameraController.AddTrauma(0.28f);
             ShowDirectionalDamage(info);
         }
 
@@ -761,7 +809,7 @@ namespace MobileTacticalFPS.UI
         {
             Color targetColor = isKill
                 ? new Color(1f, 0.28f, 0.22f, 1f)
-                : (isHeadshot ? new Color(1f, 0.84f, 0.25f, 1f) : Color.white);
+                : (isHeadshot ? new Color(1f, 0.84f, 0.25f, 1f) : _hitmarkerBaseColor);
             hitmarkerGraphic.color = targetColor;
             hitmarkerGraphic.enabled = true;
 
@@ -771,6 +819,11 @@ namespace MobileTacticalFPS.UI
             float elapsed = 0f;
             while (elapsed < duration)
             {
+                if (Time.timeScale <= 0f)
+                {
+                    yield return null;
+                    continue;
+                }
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / Mathf.Max(0.01f, duration));
                 float scale = Mathf.Lerp(peakScale, 1f, 1f - (1f - t) * (1f - t));
@@ -778,7 +831,7 @@ namespace MobileTacticalFPS.UI
                 yield return null;
             }
             if (rt) rt.localScale = Vector3.one;
-            hitmarkerGraphic.color = Color.white;
+            hitmarkerGraphic.color = _hitmarkerBaseColor;
             hitmarkerGraphic.enabled = false;
             _hitmarkerRoutine = null;
         }

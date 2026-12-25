@@ -109,6 +109,12 @@ namespace FpsGame.Gameplay
 
         private static readonly HashSet<ConvoyVehicle> ActiveVehicles = new HashSet<ConvoyVehicle>();
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            ActiveVehicles.Clear();
+        }
+
         public string TargetDisplayName => targetDisplayName;
         public float MaxHealth => maxHealth;
         public float CurrentHealth => _currentHealth;
@@ -158,7 +164,8 @@ namespace FpsGame.Gameplay
 
         private void Start()
         {
-            _departureAt = Time.time + Mathf.Max(0f, departureDelay);
+            if (!_departureConfiguredByScript)
+                _departureAt = Time.time + Mathf.Max(0f, departureDelay);
             InitializePath();
             SnapToGround();
             InitializeEngineAudio();
@@ -263,6 +270,7 @@ namespace FpsGame.Gameplay
         }
 
         private float _departureAt;
+        private bool _departureConfiguredByScript;
         private float _routeSpeedScale = 1f;
         private float _alarmSpeedMultiplier = 1f;
         private float _targetAlarmSpeedMultiplier = 1f;
@@ -306,6 +314,7 @@ namespace FpsGame.Gameplay
 
         public void ReleaseDeparture(float warningSeconds = 2f)
         {
+            _departureConfiguredByScript = true;
             _departureAt = Time.time + Mathf.Max(0f, warningSeconds);
             _departureHeld = false;
         }
@@ -486,7 +495,19 @@ namespace FpsGame.Gameplay
             if (!splinePath)
                 splinePath = GetComponentInParent<SplineContainer>();
             if (!splinePath)
-                splinePath = FindAnyObjectByType<SplineContainer>();
+            {
+                SplineContainer[] containers = FindObjectsByType<SplineContainer>(FindObjectsInactive.Exclude);
+                for (int i = 0; i < containers.Length; i++)
+                {
+                    SplineContainer candidate = containers[i];
+                    if (!candidate || candidate.GetComponentInParent<MobileTacticalFPS.Gameplay.AirTarget>())
+                        continue;
+                    splinePath = candidate;
+                    break;
+                }
+                if (splinePath)
+                    Debug.LogWarning($"[ConvoyVehicle] '{name}' has no explicit splinePath assigned; auto-bound to '{splinePath.name}'.", this);
+            }
 
             if (splinePath && splinePath.Spline != null && splinePath.Spline.Count >= 2)
             {
@@ -747,6 +768,9 @@ namespace FpsGame.Gameplay
             if (!waypointPath || waypointPath.Count == 0)
                 return;
 
+            if (Time.time < _departureAt)
+                return;
+
             Transform targetTransform = waypointPath.GetWaypoint(_waypointIndex);
             if (!targetTransform)
                 return;
@@ -783,9 +807,6 @@ namespace FpsGame.Gameplay
             // Apply speed scaling from traffic computation
             float targetSpeedScale = ComputeLiveTrafficSpeedScale(deltaTime);
             _currentSpeedScale = Mathf.MoveTowards(_currentSpeedScale, targetSpeedScale, 3.5f * deltaTime);
-
-            if (Time.time < _departureAt)
-                return;
 
             float baseStep = EffectiveMoveSpeed() * deltaTime * _currentSpeedScale;
             Vector3 nextPosition = position + direction * baseStep;

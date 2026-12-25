@@ -139,6 +139,8 @@ namespace MobileTacticalFPS.Gameplay
         private Vector3 _lastTangent;
         private float _currentBankAngle;
         private float _hoverPhase;
+        private float _hoverBaseY;
+        private bool _hoverBaseYCaptured;
         private bool _hasHitGround;
         private bool _hasSpawnedCrashExplosion;
         private Transform _chaseTarget;
@@ -177,6 +179,7 @@ namespace MobileTacticalFPS.Gameplay
         private float _airTracerHideAt;
         private MissionSequenceController _sequence;
         private MissionPresentationController _presentation;
+        private MissionManager _missionManager;
         private HealthComponent _playerHealth;
 
         [Header("Fair Fight Timing")]
@@ -187,6 +190,14 @@ namespace MobileTacticalFPS.Gameplay
         private const float GlobalMinDroneVolleyGap = 3.4f;
         private static Material _sharedRocketBodyMat;
         private static Material _sharedRocketTrailMat;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            _lastGlobalDroneRocketTime = -10f;
+            _sharedRocketBodyMat = null;
+            _sharedRocketTrailMat = null;
+        }
 
         public string TargetDisplayName => targetDisplayName;
         public float MaxHealth => maxHealth;
@@ -240,11 +251,14 @@ namespace MobileTacticalFPS.Gameplay
             EnsurePhysicsComponents();
             _sequence = FindAnyObjectByType<MissionSequenceController>();
             _presentation = FindAnyObjectByType<MissionPresentationController>();
+            _missionManager = FindAnyObjectByType<MissionManager>();
             if (useLoopedFlightPath && HasValidLoop())
                 InitializeLoopPosition();
             else
                 InitializeSplinePosition();
             _hoverPhase = Random.Range(0f, Mathf.PI * 2f);
+            _hoverBaseY = transform.position.y;
+            _hoverBaseYCaptured = true;
 
             // Randomize drone patrol parameters
             _orbitAngle = Random.Range(0f, 360f);
@@ -355,8 +369,14 @@ namespace MobileTacticalFPS.Gameplay
             {
                 if (movementMode == AirMovementMode.HoverPatrol)
                 {
-                    float bob = Mathf.Sin(Time.time * hoverBobFrequency + _hoverPhase) * hoverBobAmplitude * dt;
-                    transform.position += Vector3.up * bob;
+                    if (!_hoverBaseYCaptured)
+                    {
+                        _hoverBaseY = transform.position.y;
+                        _hoverBaseYCaptured = true;
+                    }
+                    Vector3 p = transform.position;
+                    p.y = _hoverBaseY + Mathf.Sin(Time.time * hoverBobFrequency + _hoverPhase) * hoverBobAmplitude;
+                    transform.position = p;
                 }
                 return;
             }
@@ -613,10 +633,17 @@ namespace MobileTacticalFPS.Gameplay
             {
                 PlayerMotor motor = FindAnyObjectByType<PlayerMotor>();
                 if (motor)
+                {
                     _chaseTarget = motor.transform;
+                    _playerHealth = motor.GetComponent<HealthComponent>();
+                }
                 if (!_chaseTarget)
                     return;
             }
+            if (!_playerHealth)
+                _playerHealth = _chaseTarget.GetComponent<HealthComponent>();
+            if (!_missionManager)
+                _missionManager = FindAnyObjectByType<MissionManager>();
 
             Vector3 targetPos = _chaseTarget.position + Vector3.up * 1.1f;
             Vector3 toTarget = targetPos - transform.position;
@@ -674,9 +701,13 @@ namespace MobileTacticalFPS.Gameplay
                 ApplyAircraftOrientation(newDir, Vector3.up, yawRate, targetPitch, false, dt);
             }
 
+            bool combatBlocked = (_sequence && _sequence.IsObserveOrBriefingActive)
+                                 || (_playerHealth && _playerHealth.IsDead)
+                                 || (_missionManager && _missionManager.State != MissionState.InProgress);
+
             if (telegraphing)
             {
-                if (_sequence && _sequence.IsObserveOrBriefingActive)
+                if (combatBlocked)
                 {
                     EndAttackTelegraph();
                 }
@@ -696,7 +727,7 @@ namespace MobileTacticalFPS.Gameplay
                     }
                 }
             }
-            else if ((!_sequence || !_sequence.IsObserveOrBriefingActive) &&
+            else if (!combatBlocked &&
                      Time.time >= _nextRocketTime && Time.time >= _lastGlobalDroneRocketTime + GlobalMinDroneVolleyGap && flatDistance < 48f)
             {
                 if (!requireLineOfSightToFire || HasClearLineOfSightToPlayer())
@@ -771,7 +802,9 @@ namespace MobileTacticalFPS.Gameplay
         private void UpdateSplineOrLoopAirAttack(float dt)
         {
             if (!_sequence) _sequence = FindAnyObjectByType<MissionSequenceController>();
-            if (_sequence && _sequence.IsObserveOrBriefingActive)
+            if (!_missionManager) _missionManager = FindAnyObjectByType<MissionManager>();
+            if ((_sequence && _sequence.IsObserveOrBriefingActive) ||
+                (_missionManager && _missionManager.State != MissionState.InProgress))
             {
                 if (_isTelegraphing) EndAttackTelegraph();
                 return;
@@ -934,7 +967,7 @@ namespace MobileTacticalFPS.Gameplay
 
             direction /= distance;
 
-            RaycastHit[] hits = Physics.RaycastAll(dronePos, direction, distance, ~0, QueryTriggerInteraction.Ignore);
+            RaycastHit[] hits = Physics.RaycastAll(dronePos, direction, distance, ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 
             for (int i = 0; i < hits.Length; i++)
@@ -1208,11 +1241,6 @@ namespace MobileTacticalFPS.Gameplay
                 _rb.AddTorque(torque, ForceMode.VelocityChange);
             }
 
-            if (wreckSmokeVfxPrefab)
-            {
-                _activeSmoke = Instantiate(wreckSmokeVfxPrefab, transform.position, Quaternion.identity, transform);
-            }
-
             if (crashCameraShakeIntensity > 0f && crashCameraShakeDuration > 0f)
             {
                 CameraModeController camCtrl = FindAnyObjectByType<CameraModeController>();
@@ -1268,6 +1296,7 @@ namespace MobileTacticalFPS.Gameplay
                 return;
 
             HasEscaped = true;
+            EndAttackTelegraph();
             TargetEscaped?.Invoke(this);
         }
     }

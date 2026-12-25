@@ -46,6 +46,7 @@ namespace MobileTacticalFPS.Player
         private float _verticalVelocity;
         private bool _isCrouching;
         private float _capsuleRadius;
+        private readonly RaycastHit[] _groundHits = new RaycastHit[8];
 
         public bool IsGrounded => _controller && (_controller.isGrounded || _groundedGraceUntil >= Time.time || HasGroundBeneath());
         public bool IsCrouching => _isCrouching;
@@ -62,6 +63,7 @@ namespace MobileTacticalFPS.Player
                 _planarVelocity = Vector3.zero;
                 _verticalVelocity = 0f;
                 IsSprinting = false;
+                _jumpBufferedAt = -10f;
             }
         }
 
@@ -81,7 +83,7 @@ namespace MobileTacticalFPS.Player
 
         private void Update()
         {
-            if (IsMovementLocked)
+            if (IsMovementLocked || Time.deltaTime <= 0f)
                 return;
 
             if (_inputSource == null)
@@ -202,10 +204,10 @@ namespace MobileTacticalFPS.Player
             if (!_controller || _verticalVelocity > 0.1f)
                 return false;
             Vector3 origin = transform.position + Vector3.up * 0.25f;
-            RaycastHit[] hits = Physics.RaycastAll(origin, Vector3.down, 0.43f, ceilingCheckMask, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < hits.Length; i++)
+            int hitCount = Physics.RaycastNonAlloc(origin, Vector3.down, _groundHits, 0.43f, ceilingCheckMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < hitCount; i++)
             {
-                if (hits[i].collider && !hits[i].collider.transform.IsChildOf(transform))
+                if (_groundHits[i].collider && !_groundHits[i].collider.transform.IsChildOf(transform))
                     return true;
             }
             return false;

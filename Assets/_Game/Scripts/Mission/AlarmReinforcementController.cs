@@ -26,6 +26,7 @@ namespace MobileTacticalFPS.Mission
         private bool _deployQueued;
         private Coroutine _deployRoutine;
         private MissionPresentationController _presentation;
+        private MissionManager _mission;
 
         public bool ReinforcementsDeployed { get; private set; }
         public int DeployedCount { get; private set; }
@@ -53,8 +54,19 @@ namespace MobileTacticalFPS.Mission
         private void Awake()
         {
             _presentation = GetComponent<MissionPresentationController>();
+            _mission = GetComponent<MissionManager>() ?? FindAnyObjectByType<MissionManager>();
             if (!ReinforcementsDeployed)
                 DeactivateAll();
+        }
+
+        private void OnDisable()
+        {
+            if (_deployRoutine != null && !ReinforcementsDeployed)
+            {
+                StopCoroutine(_deployRoutine);
+                _deployRoutine = null;
+                _deployQueued = false;
+            }
         }
 
         private void DeactivateAll()
@@ -77,6 +89,14 @@ namespace MobileTacticalFPS.Mission
             if (deployDelaySeconds > 0f)
                 yield return new WaitForSeconds(deployDelaySeconds);
 
+            if (!_mission) _mission = GetComponent<MissionManager>() ?? FindAnyObjectByType<MissionManager>();
+            if (_mission && _mission.State != MissionState.InProgress)
+            {
+                _deployRoutine = null;
+                _deployQueued = false;
+                yield break;
+            }
+
             int count = 0;
             foreach (GameObject go in reinforcementSoldiers)
             {
@@ -98,12 +118,15 @@ namespace MobileTacticalFPS.Mission
             if (ReinforcementsDeployed)
             {
                 if (!_presentation) _presentation = GetComponent<MissionPresentationController>();
-                if (deployRadioClip)
-                    _presentation?.PlayAlert(deployRadioClip, deployAnnouncement, 5f, deployThreatBanner);
-                else
+                if (_presentation)
                 {
-                    _presentation?.Announce(deployAnnouncement, 5f);
-                    _presentation?.ShowThreat(1f, deployThreatBanner, 4f);
+                    if (deployRadioClip)
+                        _presentation.PlayAlert(deployRadioClip, deployAnnouncement, 5f, deployThreatBanner);
+                    else
+                    {
+                        _presentation.Announce(deployAnnouncement, 5f);
+                        _presentation.ShowThreat(1f, deployThreatBanner, 4f);
+                    }
                 }
             }
         }

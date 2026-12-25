@@ -19,6 +19,12 @@ namespace MobileTacticalFPS.Weapons
         private static readonly HashSet<RocketProjectile> ActiveRockets = new HashSet<RocketProjectile>();
         public static int ActiveCount => ActiveRockets.Count;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            ActiveRockets.Clear();
+        }
+
         [SerializeField] private float collisionRadius = 0.18f;
         [SerializeField] private float maxLifetime = 6f;
 
@@ -104,7 +110,8 @@ namespace MobileTacticalFPS.Weapons
                     transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
 
                 int rayMask = _hitMask & ~Physics.IgnoreRaycastLayer;
-                RaycastHit[] hits = Physics.SphereCastAll(transform.position, collisionRadius, dir, dist, rayMask, QueryTriggerInteraction.Ignore);
+                Vector3 prevPos = transform.position;
+                RaycastHit[] hits = Physics.SphereCastAll(prevPos, collisionRadius, dir, dist, rayMask, QueryTriggerInteraction.Ignore);
                 System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 
                 foreach (RaycastHit hit in hits)
@@ -118,26 +125,29 @@ namespace MobileTacticalFPS.Weapons
                     return;
                 }
 
-                transform.position += step;
+                Vector3 nextPos = prevPos + step;
+                transform.position = nextPos;
 
                 // Convoy vehicles may carry no colliders (their hulls are visual only),
                 // so a rocket would otherwise sail through them and detonate on the
                 // ground behind, dealing only splash damage. Treat the visible hull as
-                // a hit proxy so a well-aimed rocket connects.
-                if (TryHitVehicleHull())
+                // a hit proxy along the swept segment so a fast rocket cannot tunnel through.
+                if (TryHitVehicleHull(prevPos, nextPos, dir, dist, out Vector3 hullHitPoint))
                 {
-                    Detonate(transform.position, Vector3.up);
+                    transform.position = hullHitPoint;
+                    Detonate(hullHitPoint, -dir);
                     return;
                 }
             }
         }
 
-        private bool TryHitVehicleHull()
+        private bool TryHitVehicleHull(Vector3 startPoint, Vector3 endPoint, Vector3 dir, float stepDist, out Vector3 hitPoint)
         {
+            hitPoint = endPoint;
             if (_vehicles.Length == 0)
                 return false;
 
-            Vector3 point = transform.position;
+            Ray segmentRay = new Ray(startPoint, dir);
             foreach (ConvoyVehicle vehicle in _vehicles)
             {
                 if (!vehicle || vehicle.IsHitByBlast || vehicle.HasEscaped)
@@ -148,8 +158,16 @@ namespace MobileTacticalFPS.Weapons
 
                 // Expand by the projectile radius so a near-miss grazes the hull.
                 hull.Expand(collisionRadius * 2f);
-                if (hull.Contains(point))
+                if (hull.Contains(endPoint))
+                {
+                    hitPoint = endPoint;
                     return true;
+                }
+                if (hull.IntersectRay(segmentRay, out float hitDist) && hitDist >= 0f && hitDist <= stepDist)
+                {
+                    hitPoint = startPoint + dir * hitDist;
+                    return true;
+                }
             }
 
             return false;
@@ -217,7 +235,8 @@ namespace MobileTacticalFPS.Weapons
 
                 vehicle.TakeDamage(dmg);
                 damagedTargets.Add(vehicle);
-                HitConfirmed?.Invoke(dmg);
+                if (!dmg.VictimWasDead)
+                    HitConfirmed?.Invoke(dmg);
             }
 
             // 2. Any non-vehicle IDamageable or loose Rigidbody within explosionRadius
@@ -241,9 +260,12 @@ namespace MobileTacticalFPS.Weapons
                     HealthComponent victimHealth = victimComp ? victimComp.GetComponentInParent<HealthComponent>() : null;
                     if (victimHealth)
                         wasDead = victimHealth.IsDead;
+                    float dist = Vector3.Distance(point, col.bounds.ClosestPoint(point));
+                    float radius = Mathf.Max(0.01f, _explosionRadius);
+                    float falloff = Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(1f - dist / radius));
                     DamageInfo dmg = new DamageInfo
                     {
-                        Amount = _explosionDamage,
+                        Amount = _explosionDamage * falloff,
                         HitPoint = point,
                         HitNormal = normal,
                         Direction = (col.transform.position - point).normalized,
@@ -253,7 +275,8 @@ namespace MobileTacticalFPS.Weapons
                         VictimWasDead = wasDead
                     };
                     dmgTarget.TakeDamage(dmg);
-                    HitConfirmed?.Invoke(dmg);
+                    if (!wasDead)
+                        HitConfirmed?.Invoke(dmg);
                 }
 
                 Rigidbody rb = col.attachedRigidbody;

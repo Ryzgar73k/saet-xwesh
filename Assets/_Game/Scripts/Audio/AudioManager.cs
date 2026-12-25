@@ -25,6 +25,7 @@ namespace MobileTacticalFPS.Audio
         [SerializeField] private AudioClip playerHitClip;
 
         private readonly List<AudioSource> _pool = new List<AudioSource>();
+        private readonly List<float> _poolBaseVolumes = new List<float>();
         private int _nextIndex;
         private AudioSource _musicSource;
 
@@ -82,6 +83,14 @@ namespace MobileTacticalFPS.Audio
         {
             if (_musicSource)
                 _musicSource.volume = AudioSettings.MusicVolume * 0.7f;
+
+            float sfx = AudioSettings.SfxVolume;
+            int count = Mathf.Min(_pool.Count, _poolBaseVolumes.Count);
+            for (int i = 0; i < count; i++)
+            {
+                if (_pool[i] && _pool[i].isPlaying)
+                    _pool[i].volume = _poolBaseVolumes[i] * sfx;
+            }
         }
 
         public void PlayMusic(AudioClip clip)
@@ -111,6 +120,7 @@ namespace MobileTacticalFPS.Audio
         private void BuildPool()
         {
             _pool.Clear();
+            _poolBaseVolumes.Clear();
             for (int i = 0; i < poolSize; i++)
             {
                 GameObject go = new GameObject($"SFX_Voice_{i:00}");
@@ -122,6 +132,7 @@ namespace MobileTacticalFPS.Audio
                 src.minDistance = 4f;
                 src.maxDistance = 120f;
                 _pool.Add(src);
+                _poolBaseVolumes.Add(0f);
             }
         }
 
@@ -130,10 +141,13 @@ namespace MobileTacticalFPS.Audio
             if (!clip || _pool.Count == 0)
                 return;
 
-            AudioSource src = NextSource();
+            int idx = NextSourceIndex();
+            AudioSource src = _pool[idx];
+            float clampedVol = Mathf.Clamp01(volume);
+            _poolBaseVolumes[idx] = clampedVol;
             src.transform.position = worldPos;
             src.clip = clip;
-            src.volume = Mathf.Clamp01(volume) * AudioSettings.SfxVolume;
+            src.volume = clampedVol * AudioSettings.SfxVolume;
             src.pitch = 1f + UnityEngine.Random.Range(-pitchJitter, pitchJitter);
             src.spatialBlend = Mathf.Clamp01(spatialBlend);
             src.Play();
@@ -144,16 +158,19 @@ namespace MobileTacticalFPS.Audio
             if (!clip || _pool.Count == 0)
                 return;
 
-            AudioSource src = NextSource();
+            int idx = NextSourceIndex();
+            AudioSource src = _pool[idx];
+            float clampedVol = Mathf.Clamp01(volume);
+            _poolBaseVolumes[idx] = clampedVol;
             src.transform.position = transform.position;
             src.clip = clip;
-            src.volume = Mathf.Clamp01(volume) * AudioSettings.SfxVolume;
+            src.volume = clampedVol * AudioSettings.SfxVolume;
             src.pitch = 1f;
             src.spatialBlend = 0f;
             src.Play();
         }
 
-        private AudioSource NextSource()
+        private int NextSourceIndex()
         {
             // Prefer an idle voice first; fallback to round-robin.
             for (int i = 0; i < _pool.Count; i++)
@@ -162,11 +179,11 @@ namespace MobileTacticalFPS.Audio
                 if (!_pool[idx].isPlaying)
                 {
                     _nextIndex = (idx + 1) % _pool.Count;
-                    return _pool[idx];
+                    return idx;
                 }
             }
 
-            AudioSource fallback = _pool[_nextIndex];
+            int fallback = _nextIndex;
             _nextIndex = (_nextIndex + 1) % _pool.Count;
             return fallback;
         }

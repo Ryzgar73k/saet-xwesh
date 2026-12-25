@@ -8,7 +8,7 @@ namespace MobileTacticalFPS.Input
     /// forwarding (useful for Fire button drag-to-aim on mobile shooters) via pointerId.
     /// </summary>
     [DisallowMultipleComponent]
-    public class TouchButton : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    public class TouchButton : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler, ICancelHandler
     {
         [Header("Optional Visual Feedback")]
         [SerializeField] private UnityEngine.UI.Image targetGraphic;
@@ -19,6 +19,8 @@ namespace MobileTacticalFPS.Input
         [SerializeField] private bool forwardDragToLook;
         [Tooltip("Fallback sensitivity used only when no TouchLookArea is assigned.")]
         [SerializeField, Min(0.01f)] private float dragSensitivity = 0.30f;
+        [SerializeField, Min(1f)] private float maxDragDeltaPerFrame = 150f;
+        [SerializeField] private bool invertYFallback;
         [Tooltip("Look area that receives this button's drag deltas. Auto-found when omitted.")]
         [SerializeField] private TouchLookArea lookArea;
 
@@ -36,12 +38,34 @@ namespace MobileTacticalFPS.Input
                 targetGraphic = GetComponent<UnityEngine.UI.Image>();
 
             if (!lookArea && forwardDragToLook)
-                lookArea = FindAnyObjectByType<TouchLookArea>();
+                lookArea = FindAnyObjectByType<TouchLookArea>(FindObjectsInactive.Include);
 
             ApplyVisual(false);
         }
 
         private void OnDisable()
+        {
+            ResetPointer();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                ResetPointer();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus)
+                ResetPointer();
+        }
+
+        public void OnCancel(BaseEventData eventData)
+        {
+            ResetPointer();
+        }
+
+        private void ResetPointer()
         {
             _activePointerId = int.MinValue;
             _pressedThisFrame = false;
@@ -71,7 +95,10 @@ namespace MobileTacticalFPS.Input
                 return;
             }
 
-            _dragLookDelta += eventData.delta * dragSensitivity;
+            Vector2 clamped = Vector2.ClampMagnitude(eventData.delta, maxDragDeltaPerFrame);
+            float sensitivity = dragSensitivity * LookSensitivitySettings.Multiplier;
+            _dragLookDelta.x += clamped.x * sensitivity;
+            _dragLookDelta.y += clamped.y * sensitivity * (invertYFallback ? -1f : 1f);
         }
 
         public void OnPointerUp(PointerEventData eventData)

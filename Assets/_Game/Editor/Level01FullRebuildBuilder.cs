@@ -95,6 +95,8 @@ namespace MobileTacticalFPS.Editor
             BuildHighwayDetails(root.transform, darkSteel, concreteTrim);
             BuildLandmarks(root.transform, cover, concreteTrim, darkSteel);
             BuildLevel01V2Landmarks(root.transform, cover, concreteTrim, darkSteel);
+            BuildStealthReinforcements(root.transform, cover, concreteTrim, darkSteel);
+            BuildTrailGuidePosts(root.transform, darkSteel, concreteTrim);
             BuildPerimeterBounds(root.transform);
             BuildDressing(root.transform);
             BuildHorizonMountains(root.transform);
@@ -108,6 +110,9 @@ namespace MobileTacticalFPS.Editor
             GameObject infantry = BuildInfantry(scene);
             GameObject extractionInfantry = BuildExtractionInfantry(scene);
             GameObject[] reinforcements = BuildAlarmReinforcements(scene);
+
+            int staticUpdated = StylizedLevelKit.ApplyStaticEnvironmentFlags(root, true);
+            Debug.Log($"[Level01] Applied static environment flags to {staticUpdated} objects.");
 
             NavMeshSurface surface = root.AddComponent<NavMeshSurface>();
             surface.collectObjects = CollectObjects.Children;
@@ -798,6 +803,8 @@ namespace MobileTacticalFPS.Editor
         private static void AddWall(Transform parent, string name, Vector3 pos, Vector3 size)
         {
             GameObject go = new GameObject(name, typeof(BoxCollider));
+            // Layer 2 (Ignore Raycast): blocks CharacterController movement without intercepting gunfire or RPG rockets.
+            go.layer = 2;
             go.transform.SetParent(parent, false);
             go.transform.position = pos;
             go.GetComponent<BoxCollider>().size = size;
@@ -1665,7 +1672,9 @@ namespace MobileTacticalFPS.Editor
             Material bulbMat = UnlitColorMaterial("LanternBulb", new Color(2.5f, 1.6f, 0.7f, 1f));
             var warmAmber = new Color(1f, 0.72f, 0.38f);
             AddCampLantern(group.transform, "Lantern_Insertion", -158f, -79f, 2.2f, 11f, 3.6f, warmAmber, bulbMat);
+            AddCampLantern(group.transform, "Lantern_Approach", -97.5f, -39.0f, 2.2f, 9f, 2.4f, warmAmber, bulbMat);
             AddCampLantern(group.transform, "Lantern_TowerA", -54f, -0.5f, 2.6f, 10f, 2.8f, warmAmber, bulbMat);
+            AddCampLantern(group.transform, "Lantern_CoverPost", 24.2f, -6.4f, 2.2f, 9f, 2.2f, warmAmber, bulbMat);
             AddCampLantern(group.transform, "Lantern_EastGen", 80f, -9f, 2.3f, 12f, 3.8f, warmAmber, bulbMat);
             AddCampLantern(group.transform, "Lantern_Extraction", 131f, -51f, 2.8f, 14f, 4.6f, new Color(0.95f, 0.85f, 0.55f), bulbMat);
         }
@@ -2375,6 +2384,92 @@ namespace MobileTacticalFPS.Editor
             Block(parent, "Extraction_GateLeft", new Vector3(124f, 0f, -50f), new Vector3(1.2f, 2.8f, 1.2f), cover);
             Block(parent, "Extraction_GateRight", new Vector3(124f, 0f, -42f), new Vector3(1.2f, 2.8f, 1.2f), cover);
             DressExtractionGantry(parent, trim, steel);
+        }
+
+        private static void BuildStealthReinforcements(Transform parent, Material cover, Material trim, Material steel)
+        {
+            GameObject group = new GameObject("L01_StealthFlow_V4");
+            group.transform.SetParent(parent, false);
+
+            // Stepping-stone stealth cover flanking the Dry Creek approach toward Tower A (route stays >6m clear).
+            StylizedLevelKit.BuildTacticalStepParapet(group.transform, "Stealth_ApproachStep_A",
+                -85.0f, -31.8f, -22f, 4.6f, 1.05f, 1.90f, GroundHeight, cover, trim, steel);
+
+            // Bridge the south gap between Lookout (-47,6) and Ambush_SouthShelter (-14,7) without touching MineRoute or Lookout LOS.
+            StylizedLevelKit.BuildTacticalStepParapet(group.transform, "Stealth_ApproachStep_B",
+                -35.5f, 3.6f, 10f, 5.0f, 1.05f, 1.90f, GroundHeight, cover, trim, steel);
+            StylizedLevelKit.BuildTacticalStepParapet(group.transform, "Stealth_ApproachStep_C",
+                -21.5f, 4.4f, 6f, 4.6f, 1.05f, 1.90f, GroundHeight, cover, trim, steel);
+
+            // Frame Cover (24,-1.5) SE flank cleanly south of the real-input walk corridor (24,-1.5)->(52,-8)
+            // (segment at x=41.5 is z=-5.56 -> 6.94m clear!) while still shielding against long SE flanking lines.
+            StylizedLevelKit.BuildTacticalStepParapet(group.transform, "Stealth_CoverFlank_SE",
+                41.5f, -12.5f, -20f, 4.6f, 1.05f, 1.90f, GroundHeight, cover, trim, steel);
+
+            // Protected overhead staging bay overlooking the east extraction courtyard (clear of ExtractionRoute & ExtractionGuard LOS).
+            StylizedLevelKit.BuildOverheadCoverBay(group.transform, "Extraction_StagingBay",
+                76.5f, -31.5f, 32f, 5.2f, 3.6f, 3.2f, GroundHeight, trim, steel, cover, openFront: true);
+        }
+
+        private static void BuildTrailGuidePosts(Transform parent, Material steel, Material trim)
+        {
+            // Collider-free visual leading lines placed strictly outside walking corridors to guide the player
+            // Spawn -> Approach -> Lookout -> Mine Sites -> Cover -> Extraction.
+            GameObject group = new GameObject("L01_TrailGuidePosts");
+            group.transform.SetParent(parent, false);
+            Material stealthAmber = StylizedFlatMaterial("GateAccent", new Color(0.95f, 0.68f, 0.16f), 0.22f);
+            Material extractGold = StylizedFlatMaterial("ExtractGuideGold", new Color(0.98f, 0.84f, 0.34f), 0.26f);
+
+            Vector2[] approachMarkers =
+            {
+                new Vector2(-138.0f, -64.0f),
+                new Vector2(-123.5f, -64.5f),
+                new Vector2(-104.5f, -51.5f),
+                new Vector2(-86.5f, -41.5f),
+                new Vector2(-65.5f, -32.2f),
+                new Vector2(-48.0f, -16.2f),
+                new Vector2(-37.5f, -5.5f),
+                new Vector2(-41.2f, 2.2f)
+            };
+            for (int i = 0; i < approachMarkers.Length; i++)
+                PlaceGuidePost(group.transform, $"Guide_Approach_{i}", approachMarkers[i].x, approachMarkers[i].y,
+                    0.92f, steel, trim, stealthAmber);
+
+            Vector2[] mineMarkers =
+            {
+                new Vector2(-33.5f, 5.2f),
+                new Vector2(-19.5f, 5.6f),
+                new Vector2(-2.0f, 4.6f),
+                new Vector2(18.5f, 3.8f)
+            };
+            for (int i = 0; i < mineMarkers.Length; i++)
+                PlaceGuidePost(group.transform, $"Guide_MineAccess_{i}", mineMarkers[i].x, mineMarkers[i].y,
+                    0.86f, steel, trim, stealthAmber);
+
+            Vector2[] extractMarkers =
+            {
+                new Vector2(49.5f, -10.8f),
+                new Vector2(59.6f, -18.5f),
+                new Vector2(74.5f, -22.2f),
+                new Vector2(88.2f, -31.0f),
+                new Vector2(101.8f, -37.2f),
+                new Vector2(115.5f, -44.2f)
+            };
+            for (int i = 0; i < extractMarkers.Length; i++)
+                PlaceGuidePost(group.transform, $"Guide_Extract_{i}", extractMarkers[i].x, extractMarkers[i].y,
+                    0.98f, steel, trim, extractGold);
+        }
+
+        private static void PlaceGuidePost(Transform parent, string name, float x, float z, float height,
+            Material steel, Material trim, Material markerMat)
+        {
+            float gy = GroundHeight(x, z);
+            DecorativeBox(parent, name + "_Base", new Vector3(x, gy + 0.08f, z), Quaternion.identity,
+                new Vector3(0.24f, 0.28f, 0.24f), trim);
+            DecorativeBox(parent, name + "_Post", new Vector3(x, gy + height * 0.5f, z), Quaternion.identity,
+                new Vector3(0.09f, height + 0.16f, 0.09f), steel);
+            DecorativeBox(parent, name + "_Cap", new Vector3(x, gy + height + 0.08f, z), Quaternion.identity,
+                new Vector3(0.14f, 0.16f, 0.14f), markerMat);
         }
 
         private static GameObject DecorativeBox(Transform parent, string name, Vector3 pos, Quaternion rot, Vector3 scale, Material mat)

@@ -22,6 +22,7 @@ namespace MobileTacticalFPS.Mission
         private MissionManager _mission;
         private MissionHudController _hud;
         private PlayerMotor _player;
+        private MobileTacticalFPS.Combat.HealthComponent _playerHealth;
         private CameraModeController _camera;
         private WeaponController _weapons;
         private WeaponSwitcher _weaponSwitcher;
@@ -83,6 +84,7 @@ namespace MobileTacticalFPS.Mission
             _player = FindAnyObjectByType<PlayerMotor>();
             if (_player)
             {
+                _playerHealth = _player.GetComponent<MobileTacticalFPS.Combat.HealthComponent>();
                 _camera = _player.GetComponent<CameraModeController>();
                 _weapons = _player.GetComponent<WeaponController>();
                 _weaponSwitcher = _player.GetComponent<WeaponSwitcher>();
@@ -439,7 +441,10 @@ namespace MobileTacticalFPS.Mission
 
         private void ApplyCombinedInputLock()
         {
-            bool locked = _focusHeld || _briefingHeld;
+            if (_player && !_playerHealth)
+                _playerHealth = _player.GetComponent<MobileTacticalFPS.Combat.HealthComponent>();
+            bool dead = _playerHealth && _playerHealth.IsDead;
+            bool locked = _focusHeld || _briefingHeld || dead;
             if (EmplacementWeapon.ActiveMounted)
             {
                 EmplacementWeapon.ActiveMounted.SetExternalFireLock(locked);

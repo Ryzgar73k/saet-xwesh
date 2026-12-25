@@ -38,6 +38,8 @@ namespace MobileTacticalFPS.Mission
 
         public void Awaken()
         {
+            if (!gameObject.activeSelf)
+                gameObject.SetActive(true);
             _awake = true;
             if (_soldiers == null) _soldiers = GetComponentsInChildren<EnemySoldierAI>(true);
             // The counterattack must advance after a quiet detonation, even when
@@ -57,6 +59,8 @@ namespace MobileTacticalFPS.Mission
         /// neighbouring group. No new soldiers are spawned.</summary>
         public void RaiseAlarm(Vector3 threatPosition)
         {
+            if (!gameObject.activeSelf)
+                gameObject.SetActive(true);
             if (_soldiers == null) _soldiers = GetComponentsInChildren<EnemySoldierAI>(true);
             _awake = true;
             foreach (EnemySoldierAI soldier in _soldiers)

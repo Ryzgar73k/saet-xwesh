@@ -207,17 +207,25 @@ namespace MobileTacticalFPS.Editor
             // 1. Faceted sunset valley terrain (84x84x2 = 42,336 verts < 65,535)
             StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -105f, -65f, 84, 72, 2.5f, GroundHeight);
 
-            // 2. Elevated south overlook pad (zero z-fighting) + low front cover + flanking sandbags
+            // 2. Elevated south overlook pad (zero z-fighting) + tactical crouch cover (center firing lane clear) + flanking sandbags & east ramp landing
             const float padTopY = 2.12f;
             StylizedLevelKit.BuildPropFoundation(root.transform, "Ridge_ConcretePad", 0f, 0.2f, 0f, 13f, 8.5f,
                 (x, z) => 2.0f, roadMat, 0.12f);
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Ridge_RampLandingE", 7.9f, 2.2f, 0f, 2.8f, 4.6f,
+                (x, z) => 2.0f, roadMat, 0.12f);
             StylizedLevelKit.DecorativeBox(root.transform, "PadTrim_N", new Vector3(0f, padTopY + 0.012f, 4.25f), Quaternion.identity, new Vector3(12.6f, 0.024f, 0.22f), amberMat);
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverW", -5.6f, 3.6f, new Vector3(2.0f, 0.68f, 0.56f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverE", 5.6f, 3.6f, new Vector3(2.0f, 0.68f, 0.56f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverW", -5.6f, 3.6f, new Vector3(2.0f, 0.94f, 0.56f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverE", 5.6f, 3.6f, new Vector3(2.0f, 0.94f, 0.56f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Crate", StylizedLevelKit.Box003, -5.6f, 1.4f, 15f, (x, z) => padTopY, true);
             StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_RidgeFlankW", -7.5f, 2.4f, 18f, 2.4f, true, GroundHeight, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_RidgeFlankE", 7.5f, 2.4f, -18f, 2.4f, false, GroundHeight, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_RidgeFlankE", 8.2f, -1.6f, -20f, 2.4f, false, GroundHeight, sandbagMat, woodMat, steelMat);
             StylizedLevelKit.BuildSupplyDepotCluster(root.transform, "Supply_RidgeW", -7.6f, -1.6f, 22f, GroundHeight, woodMat, oliveCrateMat, steelMat, redMat);
+            // Smooth 14.3° NavMesh-friendly ramp down east ridge flank to flat valley floor (center spawn LOS untouched)
+            StylizedLevelKit.BuildWalkableRamp(root.transform, "Ridge_RampE",
+                new Vector3(7.9f, 0.0f, 12.8f),
+                new Vector3(7.9f, padTopY, 4.5f),
+                width: 2.6f, thickness: 0.24f,
+                surfaceMat: roadMat, trimMat: trimMat, addGuardRails: true);
 
             // 3. Clean matte asphalt highway along ConvoySpline
             StylizedLevelKit.BuildRoad(root.transform, theme, roadPts, RoadWidth, (x, z) => 0.02f, addDashes: true);
@@ -243,13 +251,13 @@ namespace MobileTacticalFPS.Editor
                     trimMat, coverMat, steelMat, amberMat, bulbMat);
             }
 
-            // 4. Midground tactical cover clusters & multi-lane V3 cover yard (strictly NavMesh-friendly, wide central & east lanes)
-            StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_NW", -12f, 14.2f, new Vector3(3.6f, 0.92f, 0.72f), 12f, GroundHeight, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_NE", 12.5f, 14.8f, new Vector3(3.6f, 0.92f, 0.72f), -12f, GroundHeight, coverMat, trimMat, steelMat, true);
+            // 4. Midground tactical cover clusters & multi-lane V3 cover yard (spaced clear of soldiers, ramp exit & reinforcement flanks; center spawn LOS open)
+            StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_NW", -14.0f, 13.8f, new Vector3(3.6f, 0.92f, 0.72f), 16f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_NE", 14.8f, 14.4f, new Vector3(3.6f, 0.92f, 0.72f), -16f, GroundHeight, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_MidW", -5.5f, 36.2f, new Vector3(3.8f, 1.25f, 0.76f), -8f, GroundHeight, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_MidE", 6.5f, 36.2f, new Vector3(3.8f, 1.25f, 0.76f), 8f, GroundHeight, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.PlaceGroundedProp(root.transform, "CoverCrate_W", StylizedLevelKit.Box005, -14.2f, 15.2f, 22f, GroundHeight, true);
-            StylizedLevelKit.PlaceGroundedProp(root.transform, "CoverBarrel_E", StylizedLevelKit.Barrel005, 14.8f, 15.5f, -15f, GroundHeight, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "CoverCrate_W", StylizedLevelKit.Box005, -16.8f, 14.8f, 22f, GroundHeight, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "CoverBarrel_E", StylizedLevelKit.Barrel005, 17.6f, 15.2f, -15f, GroundHeight, true);
 
             // Multi-lane shipping containers flanking north/outer edges (keeps ridge -> highway RPG sightline 100% open!)
             StylizedLevelKit.BuildShippingContainer(root.transform, "Container_MidW", -31.0f, 36.8f, 10f, containerSandMat, steelMat, GroundHeight, true);
@@ -264,11 +272,12 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildConcreteTWallSegment(root.transform, "TWall_EastWing", 37.5f, _roadZ + 9.6f, -14f, 4.2f, 2.1f, GroundHeight, coverMat, trimMat, amberMat, true);
             StylizedLevelKit.BuildConcreteTWallSegment(root.transform, "TWall_NorthCenter", -0.2f, 35.2f, 0f, 3.8f, 1.95f, GroundHeight, coverMat, trimMat, amberMat, true);
 
-            // Sandbag emplacements creating crisp multi-lane crouch cover around the valley (11.4m open center lane)
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_ValleySW", -7.2f, 16.2f, 14f, 2.8f, true, GroundHeight, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_ValleySE", 7.2f, 16.2f, -14f, 2.8f, true, GroundHeight, sandbagMat, woodMat, steelMat);
+            // Sandbag emplacements creating crisp multi-lane crouch cover stepping stones (clear of soldiers, ramp exit & center sightline)
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_ValleySW", -7.2f, 13.8f, 10f, 2.6f, true, GroundHeight, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_ValleySE", 10.8f, 15.8f, -18f, 2.6f, true, GroundHeight, sandbagMat, woodMat, steelMat);
             StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_RoadNorthW", -10.5f, _roadZ + 6.2f, 192f, 2.6f, true, GroundHeight, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_RoadNorthE", 9.6f, _roadZ + 6.4f, 168f, 2.6f, false, GroundHeight, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_RoadNorthE", 8.2f, _roadZ + 6.6f, 168f, 2.6f, false, GroundHeight, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_EastFlankMid", 22.8f, 17.6f, -18f, 2.6f, false, GroundHeight, sandbagMat, woodMat, steelMat);
             StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Sandbag_EastApproach", 29.2f, 16.5f, -24f, 2.8f, true, GroundHeight, sandbagMat, woodMat, steelMat);
 
             // 5. Valley garrison buildings, tents, fuel farm, radar, solar relays, canopies, depot & watchtower (addSentry: true keeps 7 targets!)
@@ -431,6 +440,7 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildAmbience(root.transform, theme, 0.16f);
             StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
             StylizedLevelKit.BuildPerimeterBounds(root.transform, -44f, 44f, -12f, 44f, 22f);
+            int staticFlagsCount = StylizedLevelKit.ApplyStaticEnvironmentFlags(root, true);
 
             // 9. Add headlights to both convoy Hummers
             ConvoyVehicle[] vehicles = UnityEngine.Object.FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -626,7 +636,7 @@ namespace MobileTacticalFPS.Editor
             EditorUtility.SetDirty(pres);
             EditorUtility.SetDirty(missionGo);
 
-            Debug.Log($"[Level06Rebuild] Summary: convoy={vehicles.Length}, soldiers={soldiers.Length}, reinforcements={reinfList.Count}, sentry={(sentry ? "on" : "off")}, navMeshBaked=true");
+            Debug.Log($"[Level06Rebuild] Summary: convoy={vehicles.Length}, soldiers={soldiers.Length}, reinforcements={reinfList.Count}, sentry={(sentry ? "on" : "off")}, staticFlags={staticFlagsCount}, navMeshBaked=true");
             EditorSceneManager.MarkSceneDirty(scene);
         }
 

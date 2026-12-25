@@ -29,10 +29,10 @@ namespace MobileTacticalFPS.Editor
     /// </summary>
     public static class Level09Builder
     {
-        private const string ScenePath = "Assets/_Game/Scenes/test-scene.unity";
-        private const string ConfigPath = "Assets/_Game/Data/LevelConfig_09_TestArena.asset";
+        internal const string ScenePath = "Assets/_Game/Scenes/test-scene.unity";
+        internal const string ConfigPath = "Assets/_Game/Data/LevelConfig_09_TestArena.asset";
         private const string PlayerPrefabPath = "Assets/_Game/Prefabs/Player.prefab";
-        private const string EnemyPrefabPath = "Assets/_Game/Prefabs/Enemies/EnemySoldier_LowPoly.prefab";
+        internal const string EnemyPrefabPath = "Assets/_Game/Prefabs/Enemies/EnemySoldier_LowPoly.prefab";
         private const string AudioPrefabPath = "Assets/_Game/Prefabs/AudioManager.prefab";
         private const string AkPrefabPath = "Assets/ThirdParty/Weapons/Prefabs/AK74.prefab";
         private const string RpgPrefabPath = "Assets/ThirdParty/Weapons/Prefabs/RPG7.prefab";
@@ -46,53 +46,17 @@ namespace MobileTacticalFPS.Editor
         private const string MainMenuScenePath = "Assets/_Game/Scenes/MainMenu.unity";
         private const string ReportPath = "Logs/level09_report.txt";
 
-        private const int EnemyCount = 35;
-        private const float EnemyShootRange = 30f;
-        private const float PlayerHealth = 150f;
-        private const int StartingMines = 5;
+        internal const int EnemyCount = 35;
+        internal const float EnemyShootRange = 30f;
+        internal const float PlayerHealth = 150f;
+        internal const int StartingMines = 5;
 
         private static readonly StringBuilder Report = new StringBuilder();
 
         [MenuItem("MobileTacticalFPS/Build Level 09 Test Arena")]
         public static void Build()
         {
-            Report.Clear();
-            EditorSceneManager.SaveOpenScenes();
-
-            Report.AppendLine("### Level 09 build");
-            UrpEnvironmentDemoFixer.FixScene(ScenePath, "Logs/urp_test_scene_fix.txt", false);
-
-            Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
-            RemoveDemoControllers(scene);
-            SetupLighting();
-
-            Vector3 spawn = FindHighSpawnPoint();
-            Report.AppendLine("Player spawn: " + spawn);
-
-            EnsureAudioManager();
-
-            GameObject player = InstantiatePlayer(spawn);
-            ConfigureLoadout(player, StartingMines);
-
-            LevelConfig config = CreateOrUpdateConfig();
-            MissionManager mission = CreateMissionManager(player, config);
-
-            BuildHud(scene, player, mission);
-
-            GameObject enemiesRoot = SpawnAssaultForce(player.transform.position);
-            BuildNavMesh(player.transform.position);
-            ValidateEnemyNavigation(enemiesRoot, player.transform.position);
-
-            EditorSceneManager.MarkSceneDirty(scene);
-            EditorSceneManager.SaveScene(scene);
-            AssetDatabase.SaveAssets();
-
-            RegisterSceneInBuildSettings();
-            UpdateMainMenu();
-            CaptureMenu();
-
-            File.WriteAllText(ReportPath, Report.ToString());
-            Debug.Log("[Level09] Built. Report: " + ReportPath);
+            Level09RebuildBuilder.Rebuild();
         }
 
         // ------------------------------------------------------------------
@@ -191,7 +155,7 @@ namespace MobileTacticalFPS.Editor
             }
         }
 
-        private static void EnsureAudioManager()
+        internal static void EnsureAudioManager()
         {
             if (UnityEngine.Object.FindAnyObjectByType<MobileTacticalFPS.Audio.AudioManager>(FindObjectsInactive.Include))
                 return;
@@ -204,7 +168,7 @@ namespace MobileTacticalFPS.Editor
         // ------------------------------------------------------------------
         // Player & loadout
         // ------------------------------------------------------------------
-        private static GameObject InstantiatePlayer(Vector3 position)
+        internal static GameObject InstantiatePlayer(Vector3 position)
         {
             GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerPrefabPath);
             GameObject player = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
@@ -280,7 +244,7 @@ namespace MobileTacticalFPS.Editor
             }
         }
 
-        private static void ConfigureLoadout(GameObject player, int startingMines)
+        internal static void ConfigureLoadout(GameObject player, int startingMines)
         {
             Transform holder = player.transform.Find("CameraPivot/WeaponHolder");
             if (!holder)
@@ -357,7 +321,7 @@ namespace MobileTacticalFPS.Editor
         // ------------------------------------------------------------------
         // Config & mission
         // ------------------------------------------------------------------
-        private static LevelConfig CreateOrUpdateConfig()
+        internal static LevelConfig CreateOrUpdateConfig()
         {
             LevelConfig config = AssetDatabase.LoadAssetAtPath<LevelConfig>(ConfigPath);
             if (!config)
@@ -387,7 +351,7 @@ namespace MobileTacticalFPS.Editor
             return config;
         }
 
-        private static MissionManager CreateMissionManager(GameObject player, LevelConfig config)
+        internal static MissionManager CreateMissionManager(GameObject player, LevelConfig config)
         {
             GameObject missionGo = new GameObject("MissionManager");
             MissionManager mission = missionGo.AddComponent<MissionManager>();
@@ -404,7 +368,7 @@ namespace MobileTacticalFPS.Editor
         // ------------------------------------------------------------------
         // HUD (reuses the established Phase 4 + visual upgrade builders)
         // ------------------------------------------------------------------
-        private static void BuildHud(Scene scene, GameObject player, MissionManager mission)
+        internal static void BuildHud(Scene scene, GameObject player, MissionManager mission)
         {
             const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Static;
 
@@ -491,7 +455,7 @@ namespace MobileTacticalFPS.Editor
             return points;
         }
 
-        private static void ConfigureSoldier(GameObject soldier, System.Random rng)
+        internal static void ConfigureSoldier(GameObject soldier, System.Random rng)
         {
             EnemySoldierAI ai = soldier.GetComponent<EnemySoldierAI>();
             if (ai)
@@ -612,7 +576,7 @@ namespace MobileTacticalFPS.Editor
         // ------------------------------------------------------------------
         // Build settings & main menu
         // ------------------------------------------------------------------
-        private static void RegisterSceneInBuildSettings()
+        internal static void RegisterSceneInBuildSettings()
         {
             List<EditorBuildSettingsScene> scenes = EditorBuildSettings.scenes.ToList();
             if (scenes.Any(s => s.path == ScenePath))
@@ -628,7 +592,7 @@ namespace MobileTacticalFPS.Editor
             Report.AppendLine("Added to build settings.");
         }
 
-        private static void UpdateMainMenu()
+        internal static void UpdateMainMenu()
         {
             Scene menu = EditorSceneManager.OpenScene(MainMenuScenePath, OpenSceneMode.Single);
             Transform safeArea = FindNamed(menu, "SafeAreaRoot");
@@ -884,7 +848,7 @@ namespace MobileTacticalFPS.Editor
             return bounds;
         }
 
-        private static void WireField(UnityEngine.Object target, string fieldName, object value)
+        internal static void WireField(UnityEngine.Object target, string fieldName, object value)
         {
             if (!target)
                 return;
@@ -908,7 +872,7 @@ namespace MobileTacticalFPS.Editor
             so.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        private static Transform FindNamed(Scene scene, string name)
+        internal static Transform FindNamed(Scene scene, string name)
         {
             foreach (GameObject root in scene.GetRootGameObjects())
             {

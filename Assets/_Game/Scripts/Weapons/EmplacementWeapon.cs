@@ -79,6 +79,7 @@ namespace MobileTacticalFPS.Weapons
         private bool _isOverheated;
         private bool _playerInRange;
         private int _shotsFired;
+        private bool _wasPlayerLockedBeforeMount;
 
         public static EmplacementWeapon ActiveMounted { get; private set; }
 
@@ -175,6 +176,9 @@ namespace MobileTacticalFPS.Weapons
                 }
             }
 
+            if (Time.timeScale <= 0f)
+                return;
+
             ResolvePlayerReferences();
             UpdateCooling(Time.deltaTime);
 
@@ -220,6 +224,7 @@ namespace MobileTacticalFPS.Weapons
             _playerInRange = true;
 
             _playerMotor.SetMovementLocked(true);
+            _wasPlayerLockedBeforeMount = _playerWeaponController && _playerWeaponController.IsExternallyLocked;
             if (_playerWeaponController)
                 _playerWeaponController.SetExternalLock(true);
 
@@ -253,6 +258,26 @@ namespace MobileTacticalFPS.Weapons
                 _cameraController.SetRotation(transform.eulerAngles.y + _yaw, -_pitch * 0.5f);
             }
 
+            bool shouldKeepLocked = false;
+            if (_playerMotor)
+            {
+                HealthComponent playerHealth = _playerMotor.GetComponent<HealthComponent>();
+                if (playerHealth && playerHealth.IsDead)
+                    shouldKeepLocked = true;
+            }
+            if (!shouldKeepLocked)
+            {
+                var mgr = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionManager>();
+                var seq = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionSequenceController>();
+                var pres = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionPresentationController>();
+                if (mgr && mgr.State != MobileTacticalFPS.Mission.MissionState.InProgress)
+                    shouldKeepLocked = true;
+                else if ((seq && seq.IsObserveOrBriefingActive) || (pres && (pres.IsCameraFocusActive || pres.IsBriefingHeld)))
+                    shouldKeepLocked = true;
+                else if (!mgr && !seq && !pres)
+                    shouldKeepLocked = _wasPlayerLockedBeforeMount;
+            }
+
             if (_playerMotor)
             {
                 if (dismountPoint)
@@ -262,11 +287,13 @@ namespace MobileTacticalFPS.Weapons
                     _playerMotor.transform.position = dismountPoint.position;
                     if (cc) cc.enabled = true;
                 }
-                _playerMotor.SetMovementLocked(false);
+                if (!shouldKeepLocked)
+                    _playerMotor.SetMovementLocked(false);
             }
 
-            if (_playerWeaponController)
+            if (_playerWeaponController && !shouldKeepLocked)
                 _playerWeaponController.SetExternalLock(false);
+            _wasPlayerLockedBeforeMount = false;
 
             if (_combinedInput)
                 _combinedInput.SetEmplacementControlsHudState(false);
@@ -389,40 +416,50 @@ namespace MobileTacticalFPS.Weapons
 
             int rayMask = hitMask & ~Physics.IgnoreRaycastLayer;
             Vector3 tracerEnd = aimOrigin + aimDir * maxRange;
-            if (Physics.Raycast(aimOrigin, aimDir, out RaycastHit hit, maxRange, rayMask, QueryTriggerInteraction.Ignore))
+            RaycastHit[] hits = Physics.RaycastAll(aimOrigin, aimDir, maxRange, rayMask, QueryTriggerInteraction.Ignore);
+            if (hits.Length > 0)
             {
-                tracerEnd = hit.point;
-
-                // Ensure player's own collider isn't hit if close to mount.
-                if (_playerMotor && hit.collider.transform.IsChildOf(_playerMotor.transform))
+                Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+                bool foundHit = false;
+                RaycastHit hit = default;
+                for (int i = 0; i < hits.Length; i++)
                 {
-                    if (Physics.Raycast(hit.point + aimDir * 0.08f, aimDir, out RaycastHit retryHit, maxRange, rayMask, QueryTriggerInteraction.Ignore))
+                    if (!hits[i].collider)
+                        continue;
+                    // Ensure player's and turret's own colliders are never hit while firing from the mount.
+                    if (_playerMotor && hits[i].collider.transform.IsChildOf(_playerMotor.transform))
+                        continue;
+                    if (hits[i].collider.transform.IsChildOf(transform))
+                        continue;
+                    hit = hits[i];
+                    foundHit = true;
+                    break;
+                }
+
+                if (foundHit)
+                {
+                    tracerEnd = hit.point;
+                    IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
+                    if (damageable != null)
                     {
-                        hit = retryHit;
-                        tracerEnd = hit.point;
+                        DamageInfo info = new DamageInfo
+                        {
+                            Amount = damagePerShot,
+                            HitPoint = hit.point,
+                            HitNormal = hit.normal,
+                            Direction = aimDir,
+                            Source = gameObject,
+                            Type = DamageType.Bullet
+                        };
+                        damageable.TakeDamage(info);
+                        TargetHitConfirmed?.Invoke(info);
+                        ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, ImpactSurface.Metal);
+                        ProceduralCombatAudio.PlayHitmarker(false, false);
                     }
-                }
-
-                IDamageable damageable = hit.collider ? hit.collider.GetComponentInParent<IDamageable>() : null;
-                if (damageable != null)
-                {
-                    DamageInfo info = new DamageInfo
+                    else
                     {
-                        Amount = damagePerShot,
-                        HitPoint = hit.point,
-                        HitNormal = hit.normal,
-                        Direction = aimDir,
-                        Source = gameObject,
-                        Type = DamageType.Bullet
-                    };
-                    damageable.TakeDamage(info);
-                    TargetHitConfirmed?.Invoke(info);
-                    ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, ImpactSurface.Metal);
-                    ProceduralCombatAudio.PlayHitmarker(false, false);
-                }
-                else
-                {
-                    ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, ImpactSurface.Dirt);
+                        ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, ImpactSurface.Dirt);
+                    }
                 }
             }
 
@@ -482,11 +519,10 @@ namespace MobileTacticalFPS.Weapons
                 _inputSource = _playerMotor.GetComponent<IPlayerInputSource>();
         }
 
-        private static bool TouchHudActive()
+        private bool TouchHudActive()
         {
-            CombinedPlayerInputSource combined = FindAnyObjectByType<CombinedPlayerInputSource>();
-            if (combined != null)
-                return combined.IsTouchHudActive;
+            if (_combinedInput)
+                return _combinedInput.IsTouchHudActive;
             return Application.isMobilePlatform;
         }
 

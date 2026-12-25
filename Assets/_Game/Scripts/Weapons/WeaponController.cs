@@ -102,9 +102,40 @@ namespace MobileTacticalFPS.Weapons
         private Quaternion _meleeRotOffset = Quaternion.identity;
         private bool       _meleeHitExecuted;
 
-        // HUD (lazy, optional).
+        // HUD & scene lookup caches (lazy, optional).
         private PlayerHudController _hud;
         private bool _hudSearched;
+        private MobileTacticalFPS.Mission.ConvoyEncounterController _convoyEncounter;
+        private bool _convoyEncounterSearched;
+
+        // Shared procedural rocket materials (cached across shots to prevent per-shot leaks).
+        private static Material s_rocketBodyMat;
+        private static Material s_rocketNoseMat;
+        private static Material s_rocketFinMat;
+        private static Material s_rocketGlowMat;
+        private static Material s_rocketTrailMat;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticRocketMaterials()
+        {
+            DestroyRocketMaterialSafe(ref s_rocketBodyMat);
+            DestroyRocketMaterialSafe(ref s_rocketNoseMat);
+            DestroyRocketMaterialSafe(ref s_rocketFinMat);
+            DestroyRocketMaterialSafe(ref s_rocketGlowMat);
+            DestroyRocketMaterialSafe(ref s_rocketTrailMat);
+        }
+
+        private static void DestroyRocketMaterialSafe(ref Material mat)
+        {
+            if (!mat)
+            {
+                mat = null;
+                return;
+            }
+            if (Application.isPlaying) Destroy(mat);
+            else DestroyImmediate(mat);
+            mat = null;
+        }
 
         // ── Aim Assist state ──────────────────────────────────────────────────────
         private float _aaNextScanTime;
@@ -255,7 +286,7 @@ namespace MobileTacticalFPS.Weapons
             if (data.archetype == WeaponArchetype.Mine)
                 return false;
 
-            if (IsReloading || Time.time < _nextFireTime || CurrentAmmo <= 0)
+            if (IsReloading || (weaponSwitcher && weaponSwitcher.IsSwitching) || Time.time < _nextFireTime || CurrentAmmo <= 0)
                 return false;
 
             FireOnce(current, data);
@@ -292,6 +323,18 @@ namespace MobileTacticalFPS.Weapons
                 weaponSwitcher.WeaponSwitchStarted -= HandleWeaponSwitchStarted;
                 weaponSwitcher.WeaponChanged       -= HandleWeaponChanged;
             }
+            if (_reloadRoutine != null)
+            {
+                StopCoroutine(_reloadRoutine);
+                _reloadRoutine = null;
+            }
+            if (_tracerRoutine != null)
+            {
+                StopCoroutine(_tracerRoutine);
+                _tracerRoutine = null;
+            }
+            CancelMeleeSwing();
+            if (_tracerLine) _tracerLine.enabled = false;
             if (_muzzleLight) _muzzleLight.enabled = false;
             _muzzleLightTimer = 0f;
         }
@@ -337,7 +380,7 @@ namespace MobileTacticalFPS.Weapons
                 }
             }
 
-            if (IsExternallyLocked)
+            if (IsExternallyLocked || Time.timeScale <= 0f)
                 return;
 
             if (_inputSource == null)
@@ -425,6 +468,10 @@ namespace MobileTacticalFPS.Weapons
                 (data.archetype == WeaponArchetype.Hitscan || data.archetype == WeaponArchetype.RocketLauncher))
             {
                 UpdateAimAssist(data, wantsFire);
+            }
+            else if (cameraController)
+            {
+                cameraController.ClearSoftMagnetism();
             }
 
             UpdateProceduralViewmodel(current, data, Time.deltaTime);
@@ -567,7 +614,8 @@ namespace MobileTacticalFPS.Weapons
 
         private bool HasLineOfSightToCandidate(Vector3 origin, Vector3 direction, float distance, Component candidate)
         {
-            RaycastHit[] hits = Physics.RaycastAll(origin, direction, distance, hitMask, QueryTriggerInteraction.Ignore);
+            int rayMask = hitMask & ~Physics.IgnoreRaycastLayer;
+            RaycastHit[] hits = Physics.RaycastAll(origin, direction, distance, rayMask, QueryTriggerInteraction.Ignore);
             if (hits.Length == 0)
                 return true;
 
@@ -699,12 +747,18 @@ namespace MobileTacticalFPS.Weapons
 
             // Gunfire is audible: nearby stealth guards and convoy vehicles grow suspicious.
             MobileTacticalFPS.Gameplay.EnemySoldierAI.NotifyGunshotSound(muzzlePos);
-            MobileTacticalFPS.Mission.ConvoyEncounterController encounter =
-                FindAnyObjectByType<MobileTacticalFPS.Mission.ConvoyEncounterController>();
-            if (encounter) encounter.NotifyGunshot(muzzlePos);
+            if (!_convoyEncounterSearched)
+            {
+                _convoyEncounterSearched = true;
+                _convoyEncounter = FindAnyObjectByType<MobileTacticalFPS.Mission.ConvoyEncounterController>();
+            }
+            if (_convoyEncounter) _convoyEncounter.NotifyGunshot(muzzlePos);
 
             Ray     ray      = new Ray(cam.transform.position, cam.transform.forward);
             Vector3 endPoint = ray.origin + ray.direction * data.range;
+
+            bool isTps = cameraController && cameraController.CurrentMode == CameraViewMode.ThirdPerson;
+            Vector3 playerEyePos = playerMotor ? playerMotor.transform.position + Vector3.up * 1.55f : transform.position + Vector3.up * 1.55f;
 
             int rayMask = hitMask & ~Physics.IgnoreRaycastLayer;
             RaycastHit[] hits = Physics.RaycastAll(ray, data.range, rayMask, QueryTriggerInteraction.Ignore);
@@ -715,6 +769,9 @@ namespace MobileTacticalFPS.Weapons
             foreach (RaycastHit hit in hits)
             {
                 if (!hit.collider || hit.collider.transform.IsChildOf(transform))
+                    continue;
+                // In TPS the camera orbits behind the player; never stop bullets on geometry behind the player.
+                if (isTps && Vector3.Dot(hit.point - playerEyePos, ray.direction) < 0f)
                     continue;
 
                 endPoint = hit.point;
@@ -744,7 +801,8 @@ namespace MobileTacticalFPS.Weapons
                     if (takesBulletDamage)
                     {
                         ImpactVfxSpawner.SpawnImpact(hit.point, hit.normal, (soldier || towerSentry) ? ImpactSurface.Flesh : ImpactSurface.Metal);
-                        TargetHitConfirmed?.Invoke(dmg);
+                        if (!wasDead)
+                            TargetHitConfirmed?.Invoke(dmg);
                         TryShowKillConfirm(hit.collider.gameObject, wasDead, isHeadshot);
                     }
                     else
@@ -787,7 +845,7 @@ namespace MobileTacticalFPS.Weapons
                 if (prof.enabled && !prof.disableMagnetismForProjectiles)
                 {
                     RaycastHit[] sphereHits = Physics.SphereCastAll(
-                        ray, sphereRadius, maxRange, hitMask, QueryTriggerInteraction.Ignore);
+                        ray, sphereRadius, maxRange, rayMask, QueryTriggerInteraction.Ignore);
                     Array.Sort(sphereHits, (a, b) => a.distance.CompareTo(b.distance));
 
                     foreach (RaycastHit sHit in sphereHits)
@@ -848,24 +906,54 @@ namespace MobileTacticalFPS.Weapons
             Vector3 aimOrigin = cam ? cam.transform.position : muzzlePos;
             Vector3 aimDir    = cam ? cam.transform.forward  : transform.forward;
 
+            bool isTps = cameraController && cameraController.CurrentMode == CameraViewMode.ThirdPerson;
+            Vector3 playerEyePos = playerMotor ? playerMotor.transform.position + Vector3.up * 1.55f : transform.position + Vector3.up * 1.55f;
+
             Vector3 targetPoint = aimOrigin + aimDir * data.range;
             int rayMask = hitMask & ~Physics.IgnoreRaycastLayer;
             RaycastHit[] hits = Physics.RaycastAll(aimOrigin, aimDir, data.range, rayMask, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            float eyeClearDist = data.range;
             foreach (RaycastHit hit in hits)
             {
                 if (!hit.collider || hit.collider.transform.IsChildOf(transform))
                     continue;
+                if (isTps && Vector3.Dot(hit.point - playerEyePos, aimDir) < 0f)
+                    continue;
                 targetPoint = hit.point;
+                eyeClearDist = hit.distance;
                 break;
             }
 
             Vector3 spawnPos  = cam && cameraController && cameraController.CurrentMode == CameraViewMode.FirstPerson
                 ? muzzlePos
-                : aimOrigin + aimDir * 0.9f;
+                : playerEyePos + aimDir * 0.65f;
             Vector3 launchDir = (targetPoint - spawnPos).sqrMagnitude > 1f
                 ? (targetPoint - spawnPos).normalized
                 : aimDir;
+
+            // If the lowered muzzle clips a nearby parapet lip while the player's eye ray is clear,
+            // shift the spawn up toward the eye sightline so rockets don't detonate in the player's face.
+            if (eyeClearDist > 2.8f)
+            {
+                RaycastHit[] muzzleChecks = Physics.SphereCastAll(spawnPos, 0.18f, launchDir, 2.5f, rayMask, QueryTriggerInteraction.Ignore);
+                bool muzzleClipped = false;
+                for (int i = 0; i < muzzleChecks.Length; i++)
+                {
+                    Collider mc = muzzleChecks[i].collider;
+                    if (!mc || mc.transform.IsChildOf(transform)) continue;
+                    if (mc.GetComponentInParent<IDamageable>() != null) continue;
+                    muzzleClipped = true;
+                    break;
+                }
+                if (muzzleClipped)
+                {
+                    spawnPos = (isTps ? playerEyePos : aimOrigin) + aimDir * 0.55f;
+                    launchDir = (targetPoint - spawnPos).sqrMagnitude > 1f
+                        ? (targetPoint - spawnPos).normalized
+                        : aimDir;
+                }
+            }
 
             GameObject rocketGo = CreateRocketVisualObject(spawnPos, Quaternion.LookRotation(launchDir, Vector3.up));
             RocketProjectile proj = rocketGo.AddComponent<RocketProjectile>();
@@ -983,8 +1071,9 @@ namespace MobileTacticalFPS.Weapons
             float   range     = data.range > 0.1f ? data.range : 2.75f;
             float   dmgAmount = data.damage > 0.5f ? data.damage : 48f;
 
+            int meleeMask = hitMask & ~Physics.IgnoreRaycastLayer;
             RaycastHit[] hits = Physics.SphereCastAll(
-                origin, radius, direction, range, hitMask, QueryTriggerInteraction.Ignore);
+                origin, radius, direction, range, meleeMask, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 
             AudioManager audio = AudioManager.Instance;
@@ -1030,7 +1119,8 @@ namespace MobileTacticalFPS.Weapons
                     bool wasDead = IsHealthDead(hit.collider.gameObject);
                     dmg.VictimWasDead = wasDead;
                     damageable.TakeDamage(dmg);
-                    TargetHitConfirmed?.Invoke(dmg);
+                    if (!wasDead)
+                        TargetHitConfirmed?.Invoke(dmg);
                     if (!wasDead && IsHealthDead(hit.collider.gameObject))
                     {
                         cameraController?.AddTrauma(0.32f);
@@ -1110,10 +1200,14 @@ namespace MobileTacticalFPS.Weapons
             GameObject root = new GameObject("RPG_RocketProjectile");
             root.transform.SetPositionAndRotation(pos, rot);
 
-            Material bodyMat = CreateRuntimeMaterial(new Color(0.34f, 0.36f, 0.23f), 0.22f);
-            Material noseMat = CreateRuntimeMaterial(new Color(0.58f, 0.17f, 0.10f), 0.42f);
-            Material finMat  = CreateRuntimeMaterial(new Color(0.19f, 0.21f, 0.15f), 0.15f);
-            Material glowMat = CreateGlowMaterial(new Color(1f, 0.58f, 0.16f));
+            if (!s_rocketBodyMat) s_rocketBodyMat = CreateRuntimeMaterial(new Color(0.34f, 0.36f, 0.23f), 0.22f);
+            if (!s_rocketNoseMat) s_rocketNoseMat = CreateRuntimeMaterial(new Color(0.58f, 0.17f, 0.10f), 0.42f);
+            if (!s_rocketFinMat)  s_rocketFinMat  = CreateRuntimeMaterial(new Color(0.19f, 0.21f, 0.15f), 0.15f);
+            if (!s_rocketGlowMat) s_rocketGlowMat = CreateGlowMaterial(new Color(1f, 0.58f, 0.16f));
+            Material bodyMat = s_rocketBodyMat;
+            Material noseMat = s_rocketNoseMat;
+            Material finMat  = s_rocketFinMat;
+            Material glowMat = s_rocketGlowMat;
 
             GameObject body = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             body.name = "RocketBody";
@@ -1163,9 +1257,14 @@ namespace MobileTacticalFPS.Weapons
             trail.alignment         = LineAlignment.View;
             trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             trail.receiveShadows    = false;
-            Shader trailShader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
-            if (trailShader)
-                trail.material = new Material(trailShader);
+            if (!s_rocketTrailMat)
+            {
+                Shader trailShader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                if (trailShader)
+                    s_rocketTrailMat = new Material(trailShader);
+            }
+            if (s_rocketTrailMat)
+                trail.sharedMaterial = s_rocketTrailMat;
             Gradient gradient = new Gradient();
             gradient.SetKeys(
                 new[]
@@ -1233,6 +1332,9 @@ namespace MobileTacticalFPS.Weapons
 
         private void HandleRocketHitConfirmed(DamageInfo dmg)
         {
+            if (!this)
+                return;
+
             TargetHitConfirmed?.Invoke(dmg);
 
             // Kill confirm for rocket splash: check the victim that was actually hit, and only
@@ -1404,8 +1506,10 @@ namespace MobileTacticalFPS.Weapons
             ProceduralCombatAudio.PlayReloadClick(0);
             float half = duration * 0.5f;
             yield return new WaitForSeconds(half);
+            if (!item || !item.Data) { _reloadRoutine = null; yield break; }
             ProceduralCombatAudio.PlayReloadClick(1);
             yield return new WaitForSeconds(duration - half);
+            if (!item || !item.Data) { _reloadRoutine = null; yield break; }
             ProceduralCombatAudio.PlayReloadClick(2);
 
             WeaponData data   = item.Data;
@@ -1584,7 +1688,8 @@ namespace MobileTacticalFPS.Weapons
             _tracerLine.SetPosition(1, end);
             _tracerLine.enabled = true;
             yield return new WaitForSeconds(tracerDuration);
-            _tracerLine.enabled = false;
+            if (_tracerLine)
+                _tracerLine.enabled = false;
             _tracerRoutine      = null;
         }
 

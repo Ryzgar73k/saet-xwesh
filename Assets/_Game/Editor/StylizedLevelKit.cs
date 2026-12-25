@@ -7,6 +7,7 @@ using MobileTacticalFPS.Gameplay;
 using MobileTacticalFPS.VFX;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
@@ -1621,7 +1622,7 @@ namespace MobileTacticalFPS.Editor
             if (!found) return;
             BoxCollider bc = root.AddComponent<BoxCollider>();
             bc.center = local.center;
-            bc.size = local.size + new Vector3(0.08f, 0.08f, 0.08f);
+            bc.size = local.size;
         }
 
         public static bool HasMaterialIssues(GameObject root)
@@ -2419,6 +2420,556 @@ namespace MobileTacticalFPS.Editor
             }
             FitBoxCollider(root);
             return root;
+        }
+
+        // ── V4 Tactical Traversal, Overhead Cover, Doorway, Stepped Parapet & Static Occlusion Kit ──
+
+        /// <summary>
+        /// Builds a smooth sloped walkable ramp whose top surface passes cleanly through
+        /// <paramref name="bottomCenter"/> and <paramref name="topCenter"/>. Includes a continuous
+        /// NavMesh-friendly BoxCollider, side trim stringers, and optional non-blocking side guard rails.
+        /// </summary>
+        public static GameObject BuildWalkableRamp(Transform parent, string name,
+            Vector3 bottomCenter, Vector3 topCenter, float width, float thickness,
+            Material surfaceMat, Material trimMat, bool addGuardRails = true)
+        {
+            string safeName = string.IsNullOrEmpty(name) ? "WalkableRamp" : name;
+            float w = Mathf.Max(0.8f, width);
+            float t = Mathf.Max(0.12f, thickness);
+            Material trim = trimMat ? trimMat : surfaceMat;
+
+            Vector3 span = topCenter - bottomCenter;
+            Vector2 horiz = new Vector2(span.x, span.z);
+            float horizLen = horiz.magnitude;
+            float yaw;
+            if (horizLen < 0.05f)
+            {
+                horizLen = 1f;
+                yaw = 0f;
+            }
+            else
+            {
+                yaw = Mathf.Atan2(span.x, span.z) * Mathf.Rad2Deg;
+            }
+
+            float rise = span.y;
+            float slopeLen = Mathf.Sqrt(horizLen * horizLen + rise * rise);
+            float pitchDeg = -Mathf.Atan2(rise, horizLen) * Mathf.Rad2Deg;
+
+            GameObject root = new GameObject(safeName);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(bottomCenter, Quaternion.Euler(0f, yaw, 0f));
+
+            Quaternion localSlopeRot = Quaternion.Euler(pitchDeg, 0f, 0f);
+            Vector3 localSlopeDir = new Vector3(0f, rise, horizLen).normalized;
+            Vector3 localNormal = localSlopeRot * Vector3.up;
+
+            // Extend bottom lip slightly below bottomCenter so CharacterController & NavMesh step on seamlessly.
+            const float bottomExtend = 0.14f;
+            float fullLen = slopeLen + bottomExtend;
+            Vector3 localStart = -localSlopeDir * bottomExtend;
+            Vector3 localEnd = new Vector3(0f, rise, horizLen);
+            Vector3 localMid = (localStart + localEnd) * 0.5f;
+            Vector3 slabCenter = localMid - localNormal * (t * 0.5f);
+
+            // Walkable sloped surface with clean continuous BoxCollider.
+            AddKitBox(root.transform, "RampSurface", slabCenter, new Vector3(w, t, fullLen),
+                surfaceMat, true, localSlopeRot);
+
+            // Side architectural stringer trims (collider-free so walkable width is never pinched).
+            float trimOffsetX = w * 0.5f + 0.05f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string tag = side < 0 ? "L" : "R";
+                Vector3 trimPos = slabCenter + new Vector3(side * trimOffsetX, 0.01f, 0f);
+                AddKitBox(root.transform, $"Trim_{tag}", trimPos, new Vector3(0.10f, t + 0.06f, fullLen),
+                    trim, false, localSlopeRot);
+            }
+
+            // Grounded support posts beneath the high end when ramp has vertical rise.
+            float highY = Mathf.Max(0f, rise);
+            float lowY = Mathf.Min(0f, rise);
+            float supportH = (highY - t * 0.5f) - (lowY - 0.55f);
+            if (supportH > 0.25f)
+            {
+                float highZ = rise >= 0f ? Mathf.Max(0.15f, horizLen - 0.18f) : 0.18f;
+                float supportCenterY = (lowY - 0.55f) + supportH * 0.5f;
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    string tag = side < 0 ? "L" : "R";
+                    AddKitBox(root.transform, $"SupportPost_{tag}",
+                        new Vector3(side * (w * 0.5f - 0.14f), supportCenterY, highZ),
+                        new Vector3(0.22f, supportH, 0.22f), trim, false);
+                }
+            }
+
+            // Optional side guard rails strictly outside walkable width (entrance/exit completely unobstructed).
+            if (addGuardRails)
+            {
+                const float railH = 0.92f;
+                const float midRailH = 0.48f;
+                float railX = w * 0.5f + 0.07f;
+                int postCount = Mathf.Max(2, Mathf.RoundToInt(slopeLen / 2.2f) + 1);
+                Vector3 railMid = localEnd * 0.5f;
+
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    string tag = side < 0 ? "L" : "R";
+                    float rx = side * railX;
+
+                    // Sloped top and middle handrails along the ramp edges.
+                    AddKitBox(root.transform, $"GuardRailTop_{tag}",
+                        railMid + new Vector3(rx, railH, 0f),
+                        new Vector3(0.08f, 0.08f, slopeLen), trim, false, localSlopeRot);
+                    AddKitBox(root.transform, $"GuardRailMid_{tag}",
+                        railMid + new Vector3(rx, midRailH, 0f),
+                        new Vector3(0.06f, 0.06f, slopeLen), trim, false, localSlopeRot);
+
+                    // Upright vertical stanchions from ramp edge to top rail.
+                    for (int i = 0; i < postCount; i++)
+                    {
+                        float u = postCount == 1 ? 0.5f : i / (float)(postCount - 1);
+                        Vector3 edgePt = Vector3.Lerp(Vector3.zero, localEnd, u);
+                        AddKitBox(root.transform, $"GuardPost_{tag}_{i}",
+                            edgePt + new Vector3(rx, railH * 0.5f - 0.02f, 0f),
+                            new Vector3(0.08f, railH + 0.04f, 0.08f), trim, false);
+                    }
+                }
+            }
+
+            return root;
+        }
+
+        /// <summary>
+        /// Builds an overhead ballistic canopy/bunker bay shielding against aerial fire while keeping
+        /// forward (+Z in local space) sightlines clear. Includes grounded pillars, sloped armored roof
+        /// with collider, solid back wall, and low flanking knee-walls.
+        /// </summary>
+        public static GameObject BuildOverheadCoverBay(Transform parent, string name,
+            float x, float z, float yaw, float width, float depth, float height,
+            Func<float, float, float> groundHeight,
+            Material roofMat, Material steelMat, Material coverMat, bool openFront = true)
+        {
+            string safeName = string.IsNullOrEmpty(name) ? "OverheadCoverBay" : name;
+            float w = Mathf.Max(3.2f, width);
+            float d = Mathf.Max(2.6f, depth);
+            float h = Mathf.Max(2.6f, height);
+
+            Material mCover = coverMat ? coverMat : roofMat;
+            Material mSteel = steelMat ? steelMat : mCover;
+            Material mRoof = roofMat ? roofMat : mSteel;
+
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            float gy = groundHeight != null ? groundHeight(x, z) : 0f;
+            float minCornerY = gy;
+            if (groundHeight != null)
+            {
+                float hx = w * 0.5f;
+                float hz = d * 0.5f;
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sz = -1; sz <= 1; sz += 2)
+                    {
+                        Vector3 corner = rot * new Vector3(sx * hx, 0f, sz * hz);
+                        minCornerY = Mathf.Min(minCornerY, groundHeight(x + corner.x, z + corner.z));
+                    }
+            }
+            float sink = Mathf.Max(0.75f, (gy - minCornerY) + 0.60f);
+
+            GameObject root = new GameObject(safeName);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(new Vector3(x, gy, z), rot);
+
+            // 4 corner steel structural pillars with grounded footings.
+            float pillarX = w * 0.5f - 0.16f;
+            float pillarZ = d * 0.5f - 0.16f;
+            float roofTiltDeg = -6f; // Front (+Z) pitched slightly higher for clear upward sightlines.
+            float roofSlopeTan = Mathf.Tan(Mathf.Abs(roofTiltDeg) * Mathf.Deg2Rad);
+
+            for (int sx = -1; sx <= 1; sx += 2)
+            {
+                for (int sz = -1; sz <= 1; sz += 2)
+                {
+                    string tag = $"{(sz > 0 ? "F" : "B")}{(sx < 0 ? "L" : "R")}";
+                    float topY = h + (sz > 0 ? pillarZ * roofSlopeTan : -pillarZ * roofSlopeTan);
+                    float colH = topY + sink;
+                    AddKitBox(root.transform, $"Pillar_{tag}",
+                        new Vector3(sx * pillarX, (-sink + topY) * 0.5f, sz * pillarZ),
+                        new Vector3(0.26f, colH, 0.26f), mSteel, true);
+                    AddKitBox(root.transform, $"Foot_{tag}",
+                        new Vector3(sx * pillarX, -sink * 0.5f + 0.12f, sz * pillarZ),
+                        new Vector3(0.46f, sink + 0.28f, 0.46f), mCover, false);
+                }
+            }
+
+            // Sloped ballistic roof slab (solid collider blocks aerial fire) + beveled armor crown & beams.
+            float roofW = w + 0.65f;
+            float roofD = d + 0.70f;
+            Quaternion roofRot = Quaternion.Euler(roofTiltDeg, 0f, 0f);
+            Vector3 roofNormal = roofRot * Vector3.up;
+            Vector3 roofCenter = new Vector3(0f, h + 0.14f, 0f);
+
+            AddKitBox(root.transform, "RoofSlab", roofCenter, new Vector3(roofW, 0.26f, roofD),
+                mRoof, true, roofRot);
+            AddKitBox(root.transform, "RoofBevelCap", roofCenter + roofNormal * 0.19f,
+                new Vector3(roofW - 0.50f, 0.14f, roofD - 0.50f), mSteel, false, roofRot);
+
+            // Roof edge steel fascia beams and underside structural ribs.
+            AddKitBox(root.transform, "RoofFascia_F",
+                roofCenter + roofRot * new Vector3(0f, 0f, roofD * 0.5f - 0.04f),
+                new Vector3(roofW + 0.06f, 0.30f, 0.12f), mSteel, false, roofRot);
+            AddKitBox(root.transform, "RoofFascia_B",
+                roofCenter + roofRot * new Vector3(0f, 0f, -roofD * 0.5f + 0.04f),
+                new Vector3(roofW + 0.06f, 0.30f, 0.12f), mSteel, false, roofRot);
+            for (int i = -1; i <= 1; i++)
+            {
+                AddKitBox(root.transform, $"RoofRib_{i + 1}",
+                    roofCenter + roofRot * new Vector3(i * (w * 0.32f), -0.18f, 0f),
+                    new Vector3(0.16f, 0.16f, roofD - 0.24f), mSteel, false, roofRot);
+            }
+
+            // Solid rear protective wall (-Z) shielding rear flank while staying under roof edge.
+            float backTopY = Mathf.Max(1.9f, (h - pillarZ * roofSlopeTan) - 0.22f);
+            float backH = backTopY + sink;
+            float backW = Mathf.Max(1.2f, w - 0.42f);
+            AddKitBox(root.transform, "BackWall",
+                new Vector3(0f, (-sink + backTopY) * 0.5f, -pillarZ),
+                new Vector3(backW, backH, 0.32f), mCover, true);
+            AddKitBox(root.transform, "BackWallCap",
+                new Vector3(0f, backTopY - 0.04f, -pillarZ),
+                new Vector3(backW + 0.08f, 0.10f, 0.40f), mSteel, false);
+
+            // Low flanking knee-walls on left & right sides (crouch-height cover, leaving front side entries open).
+            const float kneeH = 1.05f;
+            float kneeLen = Mathf.Max(1.1f, d * 0.62f);
+            float kneeCenterZ = -pillarZ + 0.16f + kneeLen * 0.5f;
+            float kneeFullH = kneeH + sink;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string tag = side < 0 ? "L" : "R";
+                float kx = side * pillarX;
+                AddKitBox(root.transform, $"KneeWall_{tag}",
+                    new Vector3(kx, (-sink + kneeH) * 0.5f, kneeCenterZ),
+                    new Vector3(0.32f, kneeFullH, kneeLen), mCover, true);
+                AddKitBox(root.transform, $"KneeCap_{tag}",
+                    new Vector3(kx, kneeH - 0.04f, kneeCenterZ),
+                    new Vector3(0.40f, 0.10f, kneeLen + 0.06f), mSteel, false);
+            }
+
+            // Optional central front waist-high parapet when openFront == false (leaves flanking corner entry gaps).
+            if (!openFront)
+            {
+                float frontW = Mathf.Max(1.4f, w * 0.58f);
+                AddKitBox(root.transform, "FrontParapet",
+                    new Vector3(0f, (-sink + kneeH) * 0.5f, pillarZ),
+                    new Vector3(frontW, kneeFullH, 0.32f), mCover, true);
+                AddKitBox(root.transform, "FrontParapetCap",
+                    new Vector3(0f, kneeH - 0.04f, pillarZ),
+                    new Vector3(frontW + 0.08f, 0.10f, 0.40f), mSteel, false);
+            }
+
+            return root;
+        }
+
+        /// <summary>
+        /// Builds a solid wall with an exact unobstructed central doorway opening
+        /// (<paramref name="doorWidth"/> x <paramref name="doorHeight"/>) for NavMesh traversal,
+        /// framed with decorative jambs and a hazard header strip.
+        /// <paramref name="center"/> is the floor-level midpoint of the doorway.
+        /// </summary>
+        public static GameObject BuildWallWithDoorway(Transform parent, string name,
+            Vector3 center, float yaw, float totalLength, float height, float thickness,
+            float doorWidth, float doorHeight,
+            Material wallMat, Material jambMat, Material hazardMat)
+        {
+            string safeName = string.IsNullOrEmpty(name) ? "WallWithDoorway" : name;
+            float len = Mathf.Max(2.0f, totalLength);
+            float h = Mathf.Max(2.2f, height);
+            float thick = Mathf.Max(0.20f, thickness);
+            float dw = Mathf.Clamp(doorWidth, 0.8f, Mathf.Max(0.8f, len - 0.6f));
+            float dh = Mathf.Clamp(doorHeight, 1.8f, Mathf.Max(1.8f, h - 0.25f));
+
+            Material mJamb = jambMat ? jambMat : wallMat;
+            Material mHazard = hazardMat ? hazardMat : mJamb;
+
+            GameObject root = new GameObject(safeName);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(center, Quaternion.Euler(0f, yaw, 0f));
+
+            float halfDoorW = dw * 0.5f;
+            float sideLen = (len - dw) * 0.5f;
+            float lintelH = h - dh;
+
+            // Left & right solid wall segments — inner edges sit cleanly at +-halfDoorW.
+            if (sideLen > 0.02f)
+            {
+                float sideCenterX = halfDoorW + sideLen * 0.5f;
+                AddKitBox(root.transform, "Wall_Left",
+                    new Vector3(-sideCenterX, h * 0.5f, 0f),
+                    new Vector3(sideLen, h, thick), wallMat, true);
+                AddKitBox(root.transform, "Wall_Right",
+                    new Vector3(sideCenterX, h * 0.5f, 0f),
+                    new Vector3(sideLen, h, thick), wallMat, true);
+
+                // Subtle ground skirts under side segments only (never crossing the doorway floor).
+                AddKitBox(root.transform, "BaseSkirt_Left",
+                    new Vector3(-sideCenterX, 0.02f, 0f),
+                    new Vector3(sideLen, 0.36f, thick + 0.08f), mJamb, false);
+                AddKitBox(root.transform, "BaseSkirt_Right",
+                    new Vector3(sideCenterX, 0.02f, 0f),
+                    new Vector3(sideLen, 0.36f, thick + 0.08f), mJamb, false);
+            }
+
+            // Solid upper lintel above exact doorHeight.
+            if (lintelH > 0.02f)
+            {
+                AddKitBox(root.transform, "Wall_Lintel",
+                    new Vector3(0f, dh + lintelH * 0.5f, 0f),
+                    new Vector3(dw, lintelH, thick), wallMat, true);
+            }
+
+            // Top coping trim across full wall length.
+            AddKitBox(root.transform, "Wall_TopCap",
+                new Vector3(0f, h + 0.06f, 0f),
+                new Vector3(len + 0.08f, 0.12f, thick + 0.10f), mJamb, false);
+
+            // Decorative doorway jambs (collider-free, recessed into wall edges so clear width is preserved).
+            const float jambW = 0.12f;
+            float jambD = thick + 0.10f;
+            AddKitBox(root.transform, "DoorJamb_L",
+                new Vector3(-(halfDoorW + jambW * 0.42f), dh * 0.5f, 0f),
+                new Vector3(jambW, dh, jambD), mJamb, false);
+            AddKitBox(root.transform, "DoorJamb_R",
+                new Vector3(halfDoorW + jambW * 0.42f, dh * 0.5f, 0f),
+                new Vector3(jambW, dh, jambD), mJamb, false);
+            AddKitBox(root.transform, "DoorJamb_Header",
+                new Vector3(0f, dh + 0.07f, 0f),
+                new Vector3(dw + jambW * 2f, 0.14f, jambD + 0.02f), mJamb, false);
+
+            // Hazard header strips on both wall faces above the doorway.
+            float stripH = Mathf.Clamp(lintelH * 0.45f, 0.10f, 0.22f);
+            float stripY = dh + Mathf.Min(0.14f + stripH * 0.5f, Mathf.Max(0.08f, lintelH * 0.55f));
+            float stripZ = thick * 0.5f + 0.03f;
+            AddKitBox(root.transform, "HazardHeader_F",
+                new Vector3(0f, stripY, stripZ),
+                new Vector3(dw + 0.22f, stripH, 0.05f), mHazard, false);
+            AddKitBox(root.transform, "HazardHeader_B",
+                new Vector3(0f, stripY, -stripZ),
+                new Vector3(dw + 0.22f, stripH, 0.05f), mHazard, false);
+
+            return root;
+        }
+
+        /// <summary>
+        /// Builds a stepped tactical cover parapet with a central low firing lip (<paramref name="lowHeight"/>)
+        /// flanked by taller wings (<paramref name="wingHeight"/>) that break line-of-sight when tucked behind them.
+        /// </summary>
+        public static GameObject BuildTacticalStepParapet(Transform parent, string name,
+            float cx, float cz, float yaw, float width, float lowHeight, float wingHeight,
+            Func<float, float, float> groundHeight,
+            Material coverMat, Material trimMat, Material steelMat)
+        {
+            string safeName = string.IsNullOrEmpty(name) ? "TacticalStepParapet" : name;
+            float w = Mathf.Max(3.0f, width);
+            float lowH = Mathf.Clamp(lowHeight, 0.70f, 1.50f);
+            float wingH = Mathf.Max(lowH + 0.35f, wingHeight);
+            const float thick = 0.56f;
+
+            Material mTrim = trimMat ? trimMat : coverMat;
+            Material mSteel = steelMat ? steelMat : mTrim;
+
+            Quaternion rot = Quaternion.Euler(0f, yaw, 0f);
+            float gy = groundHeight != null ? groundHeight(cx, cz) : 0f;
+            float minCornerY = gy;
+            if (groundHeight != null)
+            {
+                float hx = w * 0.5f;
+                float hz = thick * 0.5f;
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sz = -1; sz <= 1; sz += 2)
+                    {
+                        Vector3 corner = rot * new Vector3(sx * hx, 0f, sz * hz);
+                        minCornerY = Mathf.Min(minCornerY, groundHeight(cx + corner.x, cz + corner.z));
+                    }
+            }
+            float sink = Mathf.Max(0.75f, (gy - minCornerY) + 0.55f);
+
+            GameObject root = new GameObject(safeName);
+            root.transform.SetParent(parent, false);
+            root.transform.SetPositionAndRotation(new Vector3(cx, gy, cz), rot);
+
+            float centerW = Mathf.Clamp(w * 0.46f, 1.4f, w - 1.5f);
+            float wingW = (w - centerW) * 0.5f;
+
+            // Central low firing lip (exact top height = lowH, flush cap).
+            float centerFullH = lowH + sink;
+            AddKitBox(root.transform, "CenterLip",
+                new Vector3(0f, (-sink + lowH) * 0.5f, 0f),
+                new Vector3(centerW, centerFullH, thick), coverMat, true);
+            AddKitBox(root.transform, "CenterCap",
+                new Vector3(0f, lowH - 0.05f, 0f),
+                new Vector3(centerW + 0.04f, 0.10f, thick + 0.10f), mTrim, false);
+            AddKitBox(root.transform, "CenterSteelLip",
+                new Vector3(0f, lowH - 0.12f, thick * 0.5f + 0.02f),
+                new Vector3(centerW - 0.08f, 0.08f, 0.05f), mSteel, false);
+
+            // Taller flanking LOS-breaking wings (exact top height = wingH).
+            float wingFullH = wingH + sink;
+            float wingCenterX = centerW * 0.5f + wingW * 0.5f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string tag = side < 0 ? "L" : "R";
+                float wx = side * wingCenterX;
+
+                AddKitBox(root.transform, $"Wing_{tag}",
+                    new Vector3(wx, (-sink + wingH) * 0.5f, 0f),
+                    new Vector3(wingW, wingFullH, thick), coverMat, true);
+                AddKitBox(root.transform, $"WingCap_{tag}",
+                    new Vector3(wx, wingH - 0.06f, 0f),
+                    new Vector3(wingW + 0.10f, 0.12f, thick + 0.14f), mTrim, false);
+
+                // Reinforced steel corner guard on outer edge + inner step pilaster.
+                AddKitBox(root.transform, $"OuterSteel_{tag}",
+                    new Vector3(side * (w * 0.5f + 0.01f), wingH * 0.5f - 0.05f, 0f),
+                    new Vector3(0.08f, wingH - 0.10f, thick + 0.08f), mSteel, false);
+                AddKitBox(root.transform, $"InnerPilaster_{tag}",
+                    new Vector3(side * (centerW * 0.5f + 0.08f), wingH * 0.5f - 0.05f, 0f),
+                    new Vector3(0.18f, wingH - 0.10f, thick + 0.12f), mTrim, false);
+            }
+
+            // Grounded foundation skirt spanning full parapet width.
+            AddKitBox(root.transform, "BaseSkirt",
+                new Vector3(0f, 0.04f, 0f),
+                new Vector3(w + 0.16f, 0.34f, thick + 0.18f), mTrim, false);
+
+            return root;
+        }
+
+        /// <summary>
+        /// Safely applies StaticEditorFlags (BatchingStatic | OccludeeStatic, plus OccluderStatic when
+        /// <paramref name="occluder"/> is true and the renderer is opaque) to all eligible MeshRenderers
+        /// under <paramref name="root"/>, skipping any object that has or sits under dynamic/FX/gameplay components.
+        /// Returns the number of GameObjects whose static flags were updated.
+        /// </summary>
+        public static int ApplyStaticEnvironmentFlags(GameObject root, bool occluder = true)
+        {
+            if (!root) return 0;
+
+            int updated = 0;
+            MeshRenderer[] renderers = root.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer mr = renderers[i];
+                if (!mr) continue;
+
+                GameObject go = mr.gameObject;
+                if (HasExcludedStaticAncestor(go.transform))
+                    continue;
+
+                bool canOcclude = occluder && !ShouldSkipOccluderStatic(mr);
+                StaticEditorFlags existing = GameObjectUtility.GetStaticEditorFlags(go);
+                StaticEditorFlags target = existing
+                    | StaticEditorFlags.BatchingStatic
+                    | StaticEditorFlags.OccludeeStatic;
+
+                if (canOcclude)
+                    target |= StaticEditorFlags.OccluderStatic;
+                else
+                    target &= ~StaticEditorFlags.OccluderStatic;
+
+                if (target != existing)
+                {
+                    GameObjectUtility.SetStaticEditorFlags(go, target);
+                    EditorUtility.SetDirty(go);
+                    updated++;
+                }
+            }
+
+            return updated;
+        }
+
+        private static bool HasExcludedStaticAncestor(Transform t)
+        {
+            for (Transform cur = t; cur != null; cur = cur.parent)
+            {
+                if (cur.GetComponent<Light>() != null ||
+                    cur.GetComponent<ParticleSystem>() != null ||
+                    cur.GetComponent<AirTarget>() != null ||
+                    cur.GetComponent<ConvoyVehicle>() != null ||
+                    cur.GetComponent<EnemySoldierAI>() != null ||
+                    cur.GetComponent<WatchtowerSentry>() != null ||
+                    cur.GetComponent<TowerSearchlight>() != null ||
+                    cur.GetComponent<NavMeshAgent>() != null ||
+                    cur.GetComponent<Rigidbody>() != null ||
+                    cur.GetComponent<Animator>() != null ||
+                    cur.GetComponent<BlinkingBeaconVisual>() != null ||
+                    cur.GetComponent<SlowCloudDrift>() != null ||
+                    cur.GetComponent<PreDawnDustMotes>() != null)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static bool ShouldSkipOccluderStatic(MeshRenderer mr)
+        {
+            if (!mr) return true;
+
+            string goName = mr.gameObject.name;
+            if (!string.IsNullOrEmpty(goName) &&
+                (goName.IndexOf("Beam", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 goName.IndexOf("Lens", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 goName.IndexOf("Decal", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 goName.IndexOf("Glow", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 goName.IndexOf("Bulb", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 goName.IndexOf("Beacon", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 goName.IndexOf("Scorch", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                 goName.IndexOf("Cloud", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                return true;
+            }
+
+            Material[] mats = mr.sharedMaterials;
+            if (mats == null || mats.Length == 0)
+                return true;
+
+            for (int i = 0; i < mats.Length; i++)
+            {
+                Material mat = mats[i];
+                if (!mat || !mat.shader)
+                    return true;
+
+                if (mat.renderQueue >= (int)RenderQueue.Transparent)
+                    return true;
+
+                if (mat.HasProperty("_Surface") && mat.GetFloat("_Surface") > 0.5f)
+                    return true;
+
+                if (mat.IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT"))
+                    return true;
+
+                string renderType = mat.GetTag("RenderType", false, string.Empty);
+                if (renderType.Equals("Transparent", StringComparison.OrdinalIgnoreCase) ||
+                    renderType.Equals("TransparentCutout", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                string shaderName = mat.shader.name;
+                if (!string.IsNullOrEmpty(shaderName) &&
+                    (shaderName.IndexOf("Unlit", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     shaderName.IndexOf("Beam", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     shaderName.IndexOf("Decal", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     shaderName.IndexOf("Transparent", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     shaderName.IndexOf("Cloud", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     shaderName.IndexOf("Particle", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     shaderName.IndexOf("Sprites", StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

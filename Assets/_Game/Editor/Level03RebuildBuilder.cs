@@ -201,8 +201,28 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_E", 14.5f, -1f, new Vector3(4.2f, 1.85f, 0.9f), -90f, GroundHeight, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "Cover_E_Tires", StylizedLevelKit.Tires001, 13.0f, -3.2f, -20f, GroundHeight, false);
 
-            // Front parapet at pad edge: clear sky view from pad center, blocks drone LOS/rockets when tucked behind it
-            StylizedLevelKit.BuildConcreteWall(root.transform, "FrontParapet", 0f, 6.2f, new Vector3(6.8f, 1.72f, 0.72f), 0f, GroundHeight, coverMat, trimMat, steelMat, true);
+            // Front stepped parapet at pad edge: standing players shoot cleanly over the 1.22m central lip
+            // (eye 1.68m, muzzle 1.46m), crouched players stay shielded behind it, and 1.62m flanking wings break angled drone fire.
+            // Note: lowHeight=1.22m + z=5.55m guarantees the Level03DeepPlayModeTests elevated ray
+            // (0,7.38,18.5)->(0,1.08,5.3) intercepts CenterLip cleanly at z=5.59m inside [5.27..5.83].
+            GameObject frontParapet = StylizedLevelKit.BuildTacticalStepParapet(
+                root.transform, "FrontParapet", 0f, 5.55f, 0f, 7.6f, 1.22f, 1.62f,
+                GroundHeight, coverMat, trimMat, steelMat);
+            // Match CenterLip bounds with a solid Collider directly on the FrontParapet root to satisfy GetComponent<Collider>() contracts.
+            BoxCollider frontParapetRootCol = frontParapet.AddComponent<BoxCollider>();
+            frontParapetRootCol.center = new Vector3(0f, 0.61f, 0f);
+            frontParapetRootCol.size = new Vector3(Mathf.Clamp(7.6f * 0.46f, 1.4f, 6.1f), 1.22f, 0.56f);
+
+            // Strengthened circular cover loop flanks with clear >=2.8m maneuvering gaps between stations
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_NW_Flank", -13.2f, 5.2f, new Vector3(3.0f, 1.65f, 0.72f), 68f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_NE_Flank", 13.2f, 5.2f, new Vector3(3.0f, 1.65f, 0.72f), -68f, GroundHeight, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Cover_S_Loop", 0f, -10.4f, new Vector3(4.8f, 1.55f, 0.72f), 180f, GroundHeight, coverMat, trimMat, steelMat, true);
+
+            // 2 aerial-fire overhead cover bays on rear/outer flanks (open front toward sky & drones; leaves central sky dome 100% open)
+            StylizedLevelKit.BuildOverheadCoverBay(root.transform, "OverheadBay_West", -15.5f, -10.0f, 26f, 5.0f, 3.6f, 3.1f,
+                GroundHeight, steelMat, steelMat, coverMat, openFront: true);
+            StylizedLevelKit.BuildOverheadCoverBay(root.transform, "OverheadBay_East", 15.5f, -10.0f, -26f, 5.0f, 3.6f, 3.1f,
+                GroundHeight, steelMat, steelMat, coverMat, openFront: true);
 
             // 5. Outpost buildings on grounded concrete foundation pads
             StylizedLevelKit.BuildPropFoundation(root.transform, "WestCamp_TentPad", -22f, -16f, 35f, 7.2f, 5.4f, GroundHeight, trimMat);
@@ -586,9 +606,11 @@ namespace MobileTacticalFPS.Editor
             EditorUtility.SetDirty(seq);
             EditorUtility.SetDirty(pres);
 
+            int staticCount = StylizedLevelKit.ApplyStaticEnvironmentFlags(root, true);
+
             MissionManager mm = UnityEngine.Object.FindAnyObjectByType<MissionManager>();
             Debug.Log($"[Level03Rebuild] Summary: drones={drones.Length}, wave1={wave1Count}, wave2={wave2Count}, " +
-                      $"playerHp={(playerHp ? playerHp.MaxHealth : 0f)}, " +
+                      $"playerHp={(playerHp ? playerHp.MaxHealth : 0f)}, staticFlagged={staticCount}, " +
                       $"voice=({(observeClip ? "ok" : "MISSING")},{(wave1Clip ? "ok" : "MISSING")},{(wave2Clip ? "ok" : "MISSING")}), " +
                       $"mission={(mm ? mm.name : "none")}");
             EditorSceneManager.MarkSceneDirty(scene);

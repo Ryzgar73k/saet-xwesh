@@ -20,6 +20,12 @@ namespace MobileTacticalFPS.Audio
 
         public static event Action Changed;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            Changed = null;
+        }
+
         public static float SfxVolume
         {
             get => Mathf.Clamp01(PlayerPrefs.GetFloat(SfxKey, DefaultSfx));

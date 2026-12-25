@@ -78,13 +78,21 @@ namespace MobileTacticalFPS.Gameplay
             Vector3 direction = desired.normalized;
             float step = desired.magnitude * Time.deltaTime;
 
-            if (Physics.SphereCast(transform.position, 0.18f, direction, out RaycastHit hit, step + 0.2f,
-                    ~0, QueryTriggerInteraction.Ignore))
+            RaycastHit[] sphereHits = Physics.SphereCastAll(transform.position, 0.18f, direction, step + 0.2f,
+                    ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
+            if (sphereHits.Length > 0)
             {
-                if (!_owner || !hit.collider.transform.IsChildOf(_owner.transform))
+                System.Array.Sort(sphereHits, (a, b) => a.distance.CompareTo(b.distance));
+                for (int i = 0; i < sphereHits.Length; i++)
                 {
-                    Explode(hit.point);
-                    return;
+                    Collider hitCol = sphereHits[i].collider;
+                    if (!hitCol)
+                        continue;
+                    if (!_owner || !hitCol.transform.IsChildOf(_owner.transform))
+                    {
+                        Explode(sphereHits[i].point);
+                        return;
+                    }
                 }
             }
 
@@ -135,7 +143,7 @@ namespace MobileTacticalFPS.Gameplay
 
                 // Check for cover between explosion and player
                 float damageMultiplier = 1f;
-                if (hasPlayerTarget && _owner)
+                if (hasPlayerTarget)
                 {
                     // Raycast from explosion to player position
                     Vector3 explosionPos = point + Vector3.up * 0.25f;
@@ -145,7 +153,7 @@ namespace MobileTacticalFPS.Gameplay
                     {
                         // Check if the hit is a solid obstacle (not player or owner)
                         Transform hitTransform = coverHit.collider.transform;
-                        if (!hitTransform.IsChildOf(motor.transform) && !hitTransform.IsChildOf(_owner.transform))
+                        if (!hitTransform.IsChildOf(motor.transform) && (!_owner || !hitTransform.IsChildOf(_owner.transform)))
                         {
                             // Solid obstacle between blast and player - reduce damage
                             damageMultiplier = 0.2f;

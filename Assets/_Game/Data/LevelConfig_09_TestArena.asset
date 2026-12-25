@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: LevelConfig_09_TestArena
   m_EditorClassIdentifier: MobileTacticalFPS.Runtime::MobileTacticalFPS.Mission.LevelConfig
   levelId: level_09
-  displayTitle: "B\xD6L\xDCM 9: ORMAN SIRTI"
+  displayTitle: "B\xD6L\xDCM 9: TEPE SAVUNMASI"
   sceneName: test-scene
   nextSceneName: 
   cameraPolicy: 2
@@ -23,6 +23,6 @@ MonoBehaviour:
   - {fileID: 11400000, guid: a363cf5c80a221b4b8eab849b56eed2a, type: 2}
   - {fileID: 11400000, guid: 0020e1209b39420479aa5c49c25878b6, type: 2}
   startingMines: 5
-  objectiveSummary: "Ba\u015Flang\u0131\xE7 siperinden ara mevziye ilerle; d\xFC\u015Fman timlerini etkisiz hale getir."
+  objectiveSummary: "35 d\xFC\u015Fman askerini etkisiz hale getir."
   targetCountOverride: 35
   failDelaySeconds: 3

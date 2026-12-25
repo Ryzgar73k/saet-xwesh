@@ -71,7 +71,10 @@ namespace MobileTacticalFPS.Audio
         {
             if (clip)
             {
-                Object.Destroy(clip);
+                if (Application.isPlaying)
+                    Object.Destroy(clip);
+                else
+                    Object.DestroyImmediate(clip);
                 clip = null;
             }
         }

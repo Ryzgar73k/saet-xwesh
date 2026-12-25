@@ -150,6 +150,7 @@ namespace MobileTacticalFPS.Gameplay
         private Vector3 _pendingAllyAlarmPos;
         private bool _hasPendingAllyAlarm;
         private MissionSequenceController _sequence;
+        private MissionManager _missionManager;
         private bool _wasSeeingPlayer;
         private float _baseAgentSpeed = -1f;
         private int _suppressiveShotsRemaining;
@@ -187,6 +188,7 @@ namespace MobileTacticalFPS.Gameplay
             _currentHealth = maxHealth;
             _agent = GetComponent<NavMeshAgent>();
             _sequence = FindAnyObjectByType<MissionSequenceController>();
+            _missionManager = FindAnyObjectByType<MissionManager>();
             if (!visualRoot) visualRoot = transform.Find("VisualRoot") ?? transform;
             if (!eyePoint) eyePoint = transform.Find("VisualRoot/HeadPivot") ?? transform;
             if (!muzzlePoint) muzzlePoint = transform.Find("VisualRoot/RightArmPivot/WeaponMuzzle") ?? transform;
@@ -198,7 +200,8 @@ namespace MobileTacticalFPS.Gameplay
         {
             ResolvePlayer();
             if (_agent) _baseAgentSpeed = _agent.speed;
-            if (patrolWaypoints != null && patrolWaypoints.Length > 0 && _agent && _agent.enabled && _agent.isOnNavMesh)
+            _nextCoverMoveTime = Time.time + UnityEngine.Random.Range(0f, coverMoveInterval);
+            if (patrolWaypoints != null && patrolWaypoints.Length > 0 && patrolWaypoints[0] && _agent && _agent.enabled && _agent.isOnNavMesh)
             {
                 _agent.SetDestination(patrolWaypoints[0].position);
             }
@@ -219,6 +222,8 @@ namespace MobileTacticalFPS.Gameplay
         {
             if (_muzzleLight) _muzzleLight.enabled = false;
             _muzzleLightTimer = 0f;
+            if (_tracerLine) _tracerLine.enabled = false;
+            _tracerRoutine = null;
             if (_alertIcon) _alertIcon.gameObject.SetActive(false);
         }
 
@@ -264,6 +269,17 @@ namespace MobileTacticalFPS.Gameplay
             TickPendingAllyAlarm();
 
             ResolvePlayer();
+            if (!_missionManager) _missionManager = FindAnyObjectByType<MissionManager>();
+            if (_missionManager && _missionManager.State != MissionState.InProgress)
+            {
+                _burstShotsRemaining = 0;
+                _suppressiveShotsRemaining = 0;
+                _hasLineOfSight = false;
+                if (_agent && _agent.enabled && _agent.isOnNavMesh)
+                    _agent.isStopped = true;
+                UpdateProceduralLimbs(Time.deltaTime, aiming: false);
+                return;
+            }
             if (_sequence && _sequence.IsObserveOrBriefingActive)
             {
                 UpdateProceduralLimbs(Time.deltaTime, aiming: false);
@@ -325,7 +341,7 @@ namespace MobileTacticalFPS.Gameplay
         {
             patrolWaypoints = waypoints;
             _patrolIndex = 0;
-            if (CurrentState == EnemySoldierState.PatrolGuard && _agent && _agent.enabled && _agent.isOnNavMesh && waypoints != null && waypoints.Length > 0)
+            if (CurrentState == EnemySoldierState.PatrolGuard && _agent && _agent.enabled && _agent.isOnNavMesh && waypoints != null && waypoints.Length > 0 && waypoints[0])
             {
                 _agent.SetDestination(waypoints[0].position);
             }
@@ -486,7 +502,7 @@ namespace MobileTacticalFPS.Gameplay
                 return;
             }
 
-            if (previousHealth > 0f)
+            if (_currentHealth > 0f && previousHealth > 0f)
             {
                 Vector3 threat = info.Source ? info.Source.transform.position : transform.position;
                 bool wasUnalerted = !_alerted;
@@ -698,7 +714,7 @@ namespace MobileTacticalFPS.Gameplay
 
         private bool HasClearRayToPlayer(Vector3 origin, Vector3 dir, float distance)
         {
-            RaycastHit[] hits = Physics.RaycastAll(origin, dir, distance, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            RaycastHit[] hits = Physics.RaycastAll(origin, dir, distance, sightAndShotMask & ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 
             foreach (RaycastHit hit in hits)
@@ -796,7 +812,7 @@ namespace MobileTacticalFPS.Gameplay
 
             float maxDist = Mathf.Min(dist + 12f, detectionRange + 15f);
             Vector3 tracerEnd = origin + shotDir * maxDist;
-            RaycastHit[] hits = Physics.RaycastAll(origin, shotDir, maxDist, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            RaycastHit[] hits = Physics.RaycastAll(origin, shotDir, maxDist, sightAndShotMask & ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             foreach (RaycastHit hit in hits)
             {
@@ -1042,7 +1058,7 @@ namespace MobileTacticalFPS.Gameplay
             Vector3 baseDir = toTarget / distToTarget;
 
             // Ensure muzzle actually clears waist-high cover instead of shooting endlessly into it.
-            RaycastHit[] muzzleHits = Physics.RaycastAll(origin, baseDir, distToTarget, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            RaycastHit[] muzzleHits = Physics.RaycastAll(origin, baseDir, distToTarget, sightAndShotMask & ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             Array.Sort(muzzleHits, (a, b) => a.distance.CompareTo(b.distance));
             foreach (RaycastHit mh in muzzleHits)
             {
@@ -1076,7 +1092,7 @@ namespace MobileTacticalFPS.Gameplay
             float maxDist = detectionRange + 15f;
             Vector3 tracerEnd = origin + shotDir * maxDist;
 
-            RaycastHit[] hits = Physics.RaycastAll(origin, shotDir, maxDist, sightAndShotMask, QueryTriggerInteraction.Ignore);
+            RaycastHit[] hits = Physics.RaycastAll(origin, shotDir, maxDist, sightAndShotMask & ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
 
             foreach (RaycastHit hit in hits)
@@ -1286,7 +1302,10 @@ namespace MobileTacticalFPS.Gameplay
                     // Stealth guards within hearing radius grow suspicious, then raise the alarm.
                     guard._stealthDetection = Mathf.Min(1f, guard._stealthDetection + 0.45f);
                     if (guard._stealthDetection >= 1f)
+                    {
+                        OnPlayerSpotted?.Invoke(guard, position);
                         guard.TriggerLocalizedAlarm(position);
+                    }
                 }
                 else if (!guard._alerted)
                 {

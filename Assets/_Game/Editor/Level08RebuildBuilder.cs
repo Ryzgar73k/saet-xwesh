@@ -212,9 +212,26 @@ namespace MobileTacticalFPS.Editor
             GameObject hangar = new GameObject("Stylized_MilitaryHangar");
             hangar.transform.SetParent(root.transform, false);
 
-            // Side, back & front split walls (exact 10m x 5.2m clear doorway opening!)
-            SolidBox(hangar.transform, "HangarWall_Left", new Vector3(-12f, 3.75f, 25f), new Vector3(0.8f, 7.5f, 26.8f), hangarWallMat);
-            SolidBox(hangar.transform, "HangarWall_Right", new Vector3(12f, 3.75f, 25f), new Vector3(0.8f, 7.5f, 26.8f), hangarWallMat);
+            // Side, back & front split walls (exact 10m x 5.2m front doorway + 3.4m x 3.2m West/East breach doorways!)
+            // Side walls centered at z=24 with totalLength=24.8 span z:11.6..36.4, plus 2.0m rear seal z:36.4..38.4.
+            StylizedLevelKit.BuildWallWithDoorway(hangar.transform, "HangarWall_Left",
+                new Vector3(-12f, 0f, 24f), 90f, 24.8f, 7.5f, 0.8f, 3.4f, 3.2f,
+                hangarWallMat, steelMat, amberMat);
+            SolidBox(hangar.transform, "HangarWall_Left_BackExt", new Vector3(-12f, 3.75f, 37.4f), new Vector3(0.8f, 7.5f, 2.0f), hangarWallMat);
+            StylizedLevelKit.DecorativeBox(hangar.transform, "HangarWall_Left_BackCap", new Vector3(-12f, 7.56f, 37.4f), Quaternion.identity, new Vector3(0.90f, 0.12f, 2.08f), steelMat);
+
+            StylizedLevelKit.BuildWallWithDoorway(hangar.transform, "HangarWall_Right",
+                new Vector3(12f, 0f, 24f), -90f, 24.8f, 7.5f, 0.8f, 3.4f, 3.2f,
+                hangarWallMat, steelMat, amberMat);
+            SolidBox(hangar.transform, "HangarWall_Right_BackExt", new Vector3(12f, 3.75f, 37.4f), new Vector3(0.8f, 7.5f, 2.0f), hangarWallMat);
+            StylizedLevelKit.DecorativeBox(hangar.transform, "HangarWall_Right_BackCap", new Vector3(12f, 7.56f, 37.4f), Quaternion.identity, new Vector3(0.90f, 0.12f, 2.08f), steelMat);
+
+            // Subtle floor threshold & cool exterior framing markers for the flanking West/East breach doorways
+            StylizedLevelKit.DecorativeBox(hangar.transform, "BreachLane_W", new Vector3(-12.0f, 0.025f, 24f), Quaternion.identity, new Vector3(6.2f, 0.02f, 0.20f), amberMat);
+            StylizedLevelKit.DecorativeBox(hangar.transform, "BreachLane_E", new Vector3(12.0f, 0.025f, 24f), Quaternion.identity, new Vector3(6.2f, 0.02f, 0.20f), amberMat);
+            StylizedLevelKit.DecorativeBox(hangar.transform, "BreachFlood_W", new Vector3(-12.52f, 3.75f, 24f), Quaternion.identity, new Vector3(0.16f, 0.14f, 2.4f), coolBulbMat);
+            StylizedLevelKit.DecorativeBox(hangar.transform, "BreachFlood_E", new Vector3(12.52f, 3.75f, 24f), Quaternion.identity, new Vector3(0.16f, 0.14f, 2.4f), coolBulbMat);
+
             SolidBox(hangar.transform, "HangarWall_Back", new Vector3(0f, 3.75f, 38f), new Vector3(24.8f, 7.5f, 0.8f), hangarWallMat);
             SolidBox(hangar.transform, "HangarFront_Left", new Vector3(-8.5f, 3.75f, 12f), new Vector3(7.0f, 7.5f, 0.8f), hangarWallMat);
             SolidBox(hangar.transform, "HangarFront_Right", new Vector3(8.5f, 3.75f, 12f), new Vector3(7.0f, 7.5f, 0.8f), hangarWallMat);
@@ -224,13 +241,19 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.DecorativeBox(hangar.transform, "RoofVent_A", new Vector3(-5.8f, 8.38f, 21.5f), Quaternion.identity, new Vector3(2.8f, 0.72f, 2.2f), trimMat);
             StylizedLevelKit.DecorativeBox(hangar.transform, "RoofVent_B", new Vector3(5.8f, 8.38f, 29.0f), Quaternion.identity, new Vector3(3.2f, 0.72f, 2.4f), trimMat);
 
-            // Architectural pilasters, roof beams & hazard doorway lintel
+            // Architectural pilasters (skipping breach doorway zone z:21.2..26.8), roof beams & hazard doorway lintel
             for (float z = 14f; z <= 36f; z += 5.5f)
             {
-                StylizedLevelKit.DecorativeBox(hangar.transform, $"Pilaster_L_{z}", new Vector3(-12.5f, 3.75f, z), Quaternion.identity, new Vector3(0.55f, 7.5f, 0.7f), trimMat);
-                StylizedLevelKit.DecorativeBox(hangar.transform, $"Pilaster_R_{z}", new Vector3(12.5f, 3.75f, z), Quaternion.identity, new Vector3(0.55f, 7.5f, 0.7f), trimMat);
+                if (Mathf.Abs(z - 24f) > 2.8f)
+                {
+                    StylizedLevelKit.DecorativeBox(hangar.transform, $"Pilaster_L_{z}", new Vector3(-12.5f, 3.75f, z), Quaternion.identity, new Vector3(0.55f, 7.5f, 0.7f), trimMat);
+                    StylizedLevelKit.DecorativeBox(hangar.transform, $"Pilaster_R_{z}", new Vector3(12.5f, 3.75f, z), Quaternion.identity, new Vector3(0.55f, 7.5f, 0.7f), trimMat);
+                }
                 StylizedLevelKit.DecorativeBox(hangar.transform, $"RoofBeam_{z}", new Vector3(0f, 7.15f, z), Quaternion.identity, new Vector3(23.6f, 0.45f, 0.45f), steelMat);
             }
+
+            // Elevated interior industrial catwalk / observation gantry (high at y=5.15m+, collider-free, unobstructed sightlines!)
+            BuildInteriorCatwalk(hangar.transform, steelMat, trimMat, amberMat);
             // Doorway steel jambs & bold amber-red hazard lintel
             StylizedLevelKit.DecorativeBox(hangar.transform, "DoorJamb_L", new Vector3(-5.05f, 2.6f, 11.9f), Quaternion.identity, new Vector3(0.32f, 5.2f, 1.0f), steelMat);
             StylizedLevelKit.DecorativeBox(hangar.transform, "DoorJamb_R", new Vector3(5.05f, 2.6f, 11.9f), Quaternion.identity, new Vector3(0.32f, 5.2f, 1.0f), steelMat);
@@ -255,20 +278,23 @@ namespace MobileTacticalFPS.Editor
             // Subtle cool exterior doorway flood light
             StylizedLevelKit.DecorativeBox(hangar.transform, "DoorFlood_Bar", new Vector3(0f, 6.9f, 11.42f), Quaternion.identity, new Vector3(4.2f, 0.18f, 0.22f), coolBulbMat);
 
-            // Interior cover crates & breach sandbags tucked along side walls (completely clear of (0,0,-11)->(0,0,32) lane & HangarCaptureZone!)
-            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntCrate_SW", StylizedLevelKit.Box003, -9.2f, 16.5f, 8f, apronY, true);
-            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntCrate_SE", StylizedLevelKit.Box005, 9.2f, 17.0f, -12f, apronY, true);
-            StylizedLevelKit.BuildSandbagEmplacement(hangar.transform, "IntSandbag_W", -9.2f, 21.5f, 85f, 2.8f, true, apronY, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.BuildSandbagEmplacement(hangar.transform, "IntSandbag_E", 9.2f, 22.0f, -85f, 2.8f, true, apronY, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntBarrel_W", StylizedLevelKit.Barrel005, -9.4f, 26.2f, 20f, apronY, true);
-            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntBarrel_E", StylizedLevelKit.Barrel005, 9.4f, 27.5f, -18f, apronY, true);
-            StylizedLevelKit.BuildSupplyDepotCluster(hangar.transform, "IntSupply_NW", -9.0f, 34.5f, 14f, apronY, woodMat, hummerMat, steelMat, redMat);
+            // Interior cover crates, breach sandbags & flank CQB stepped parapets
+            // (completely clear of (0,0,-11)->(0,0,32) lane, HangarCaptureZone center & z:22.3..25.7 side breaches!)
+            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntCrate_SW", StylizedLevelKit.Box003, -9.2f, 16.0f, 8f, apronY, true);
+            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntCrate_SE", StylizedLevelKit.Box005, 9.2f, 16.2f, -12f, apronY, true);
+            StylizedLevelKit.BuildSandbagEmplacement(hangar.transform, "IntSandbag_W", -9.2f, 19.2f, 85f, 2.4f, true, apronY, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(hangar.transform, "IntSandbag_E", 9.2f, 19.2f, -85f, 2.4f, true, apronY, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntBarrel_W", StylizedLevelKit.Barrel005, -10.2f, 32.0f, 20f, apronY, true);
+            StylizedLevelKit.PlaceGroundedProp(hangar.transform, "IntBarrel_E", StylizedLevelKit.Barrel005, 10.2f, 32.0f, -18f, apronY, true);
+            StylizedLevelKit.BuildTacticalStepParapet(hangar.transform, "IntFlankCover_NW", -9.1f, 28.2f, 18f, 2.8f, 1.00f, 1.35f, apronY, coverMat, trimMat, steelMat);
+            StylizedLevelKit.BuildTacticalStepParapet(hangar.transform, "IntFlankCover_NE", 9.1f, 28.2f, -18f, 2.8f, 1.00f, 1.35f, apronY, coverMat, trimMat, steelMat);
+            StylizedLevelKit.BuildSupplyDepotCluster(hangar.transform, "IntSupply_NW", -9.0f, 34.8f, 14f, apronY, woodMat, hummerMat, steelMat, redMat);
             // Low stylized parked vehicle prop tucked deep in NE back corner (clear of guard_08 & central lane!)
             BuildStylizedParkedVehicle(hangar.transform, new Vector3(8.8f, 0f, 35.8f), -90f, hummerMat, steelMat, amberMat);
 
             // 4. Courtyard left & right stealth cover lanes + V3 breach sandbags (clear of Player (-4.2,-13.2), center lane & ReinforcementEntrance_A/B!)
-            StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_EntryW", -6.5f, -8.0f, new Vector3(3.8f, 1.35f, 0.72f), 14f, apronY, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_EntryE", 6.5f, -7.2f, new Vector3(3.8f, 1.35f, 0.72f), -14f, apronY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_EntryW", -8.0f, -7.8f, new Vector3(3.6f, 1.10f, 0.72f), 14f, apronY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_EntryE", 6.5f, -7.2f, new Vector3(3.8f, 1.15f, 0.72f), -14f, apronY, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_MidW", -10.8f, 0.5f, new Vector3(4.0f, 1.35f, 0.76f), 6f, apronY, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.BuildConcreteWall(root.transform, "CourtCover_MidE", 10.8f, 1.0f, new Vector3(4.0f, 1.35f, 0.76f), -6f, apronY, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.PlaceGroundedProp(root.transform, "CourtCrate_W", StylizedLevelKit.Box003, -14.2f, -3.5f, 22f, apronY, true);
@@ -303,15 +329,16 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildConcreteTWallSegment(perimeter.transform, "TWall_North_C", 0.0f, 42.0f, 180f, 17.0f, 3.6f, GroundHeight, coverMat, trimMat, amberMat, true);
             StylizedLevelKit.BuildConcreteTWallSegment(perimeter.transform, "TWall_North_E", 15.5f, 42.0f, 180f, 14.0f, 3.4f, GroundHeight, coverMat, trimMat, amberMat, true);
 
-            // V3 CQB shipping container alleys, motor bay canopies & supply depot clusters (wide NavMesh alleys on both flanks!)
+            // V3 CQB shipping container alleys, motor bay canopies & supply depot clusters
+            // (shifted clear of z:21..27 so West (-12,0,24) and East (+12,0,24) side breach corridors are wide open!)
             GameObject logistics = new GameObject("V3_Airbase_Logistics");
             logistics.transform.SetParent(root.transform, false);
             StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_West_S", -18.2f, 4.2f, 90f, containerSlateMat, steelMat, apronY, true);
             StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_East_S", 18.2f, 4.2f, -90f, containerOliveMat, steelMat, apronY, true);
-            StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_West_N", -17.8f, 22.0f, 90f, containerOliveMat, steelMat, apronY, true);
-            StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_West_NN", -17.8f, 32.5f, 85f, containerRustMat, steelMat, apronY, true);
-            StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_East_N", 17.8f, 22.5f, -90f, containerSlateMat, steelMat, apronY, true);
-            StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_East_NN", 17.8f, 32.5f, -85f, containerRustMat, steelMat, apronY, true);
+            StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_West_N", -19.0f, 30.2f, 90f, containerOliveMat, steelMat, apronY, true);
+            StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_West_NN", -19.0f, 37.2f, 90f, containerRustMat, steelMat, apronY, true);
+            StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_East_N", 19.0f, 30.2f, -90f, containerSlateMat, steelMat, apronY, true);
+            StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_East_NN", 19.0f, 37.2f, -90f, containerRustMat, steelMat, apronY, true);
             StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_North_W", -20.0f, 46.5f, 12f, containerSlateMat, steelMat, GroundHeight, true);
             StylizedLevelKit.BuildShippingContainer(logistics.transform, "Container_North_E", 20.0f, 46.5f, -12f, containerOliveMat, steelMat, GroundHeight, true);
 
@@ -320,8 +347,8 @@ namespace MobileTacticalFPS.Editor
 
             StylizedLevelKit.BuildSupplyDepotCluster(logistics.transform, "SupplyDepot_SW", -16.2f, -13.5f, 22f, apronY, woodMat, hummerMat, steelMat, redMat);
             StylizedLevelKit.BuildSupplyDepotCluster(logistics.transform, "SupplyDepot_SE", 16.5f, -13.2f, -28f, apronY, woodMat, hummerMat, steelMat, redMat);
-            StylizedLevelKit.BuildSupplyDepotCluster(logistics.transform, "SupplyDepot_AlleyW", -14.6f, 27.5f, 10f, apronY, woodMat, hummerMat, steelMat, redMat);
-            StylizedLevelKit.BuildSupplyDepotCluster(logistics.transform, "SupplyDepot_AlleyE", 14.6f, 27.5f, -15f, apronY, woodMat, hummerMat, steelMat, redMat);
+            StylizedLevelKit.BuildSupplyDepotCluster(logistics.transform, "SupplyDepot_AlleyW", -15.2f, 30.8f, 10f, apronY, woodMat, hummerMat, steelMat, redMat);
+            StylizedLevelKit.BuildSupplyDepotCluster(logistics.transform, "SupplyDepot_AlleyE", 15.2f, 30.8f, -15f, apronY, woodMat, hummerMat, steelMat, redMat);
             StylizedLevelKit.BuildSupplyDepotCluster(logistics.transform, "SupplyDepot_NorthBack", 0.0f, 46.8f, 0f, GroundHeight, woodMat, hummerMat, steelMat, redMat);
 
             // V3 Flanking barracks/armory wings, night fuel farms, radar & solar relay beacons (all outside perimeter bounds, facing apron!)
@@ -513,7 +540,15 @@ namespace MobileTacticalFPS.Editor
 
             NavMeshPath testPath = new NavMeshPath();
             bool ok = NavMesh.CalculatePath(new Vector3(0f, 0f, -11f), new Vector3(0f, 0f, 32f), NavMesh.AllAreas, testPath);
-            Debug.Log($"[Level08Rebuild] NavMesh path (0,0,-11)->(0,0,32): found={ok} status={testPath.status}");
+            Debug.Log($"[Level08Rebuild] NavMesh path center (0,0,-11)->(0,0,32): found={ok} status={testPath.status}");
+
+            NavMeshPath westPath = new NavMeshPath();
+            bool westOk = NavMesh.CalculatePath(new Vector3(-16f, 0f, 24f), new Vector3(0f, 0f, 24f), NavMesh.AllAreas, westPath);
+            Debug.Log($"[Level08Rebuild] NavMesh path West breach (-16,0,24)->(0,0,24): found={westOk} status={westPath.status}");
+
+            NavMeshPath eastPath = new NavMeshPath();
+            bool eastOk = NavMesh.CalculatePath(new Vector3(16f, 0f, 24f), new Vector3(0f, 0f, 24f), NavMesh.AllAreas, eastPath);
+            Debug.Log($"[Level08Rebuild] NavMesh path East breach (16,0,24)->(0,0,24): found={eastOk} status={eastPath.status}");
 
             GameObject entA = GameObject.Find("ReinforcementEntrance_A");
             GameObject entB = GameObject.Find("ReinforcementEntrance_B");
@@ -522,6 +557,10 @@ namespace MobileTacticalFPS.Editor
 
             // 11. Wire MissionSequenceController + MissionPresentationController + HangarCaptureZone radio clips
             WireMissionFlow(scene, player);
+
+            // 12. Apply safe static batching / occlusion flags across environment hierarchy
+            int staticUpdated = StylizedLevelKit.ApplyStaticEnvironmentFlags(root, true);
+            Debug.Log($"[Level08Rebuild] ApplyStaticEnvironmentFlags updated={staticUpdated}");
 
             EditorSceneManager.MarkSceneDirty(scene);
         }
@@ -623,6 +662,49 @@ namespace MobileTacticalFPS.Editor
             EditorUtility.SetDirty(seq);
             EditorUtility.SetDirty(pres);
             Debug.Log("[Level08Rebuild] MissionFlow_L08 wired with 4 phases (Observe + 3 ExternalStage) and raid radio clips.");
+        }
+
+        private static void BuildInteriorCatwalk(Transform hangar, Material steelMat, Material trimMat, Material amberMat)
+        {
+            const float deckY = 5.15f;
+            const float railTopY = 6.18f;
+            const float railMidY = 5.68f;
+
+            GameObject gantry = new GameObject("Interior_CatwalkGantry");
+            gantry.transform.SetParent(hangar, false);
+
+            // Rear main observation deck across back wall (z:35.2..37.4, well above head height & sightlines)
+            StylizedLevelKit.DecorativeBox(gantry.transform, "RearDeck", new Vector3(0f, deckY, 36.3f), Quaternion.identity, new Vector3(22.8f, 0.22f, 2.2f), trimMat);
+            StylizedLevelKit.DecorativeBox(gantry.transform, "RearBeam_F", new Vector3(0f, deckY - 0.18f, 35.28f), Quaternion.identity, new Vector3(23.0f, 0.24f, 0.20f), steelMat);
+            StylizedLevelKit.DecorativeBox(gantry.transform, "RearSafetyEdge", new Vector3(0f, deckY + 0.08f, 35.19f), Quaternion.identity, new Vector3(22.8f, 0.08f, 0.06f), amberMat);
+            StylizedLevelKit.DecorativeBox(gantry.transform, "RearRail_Top", new Vector3(0f, railTopY, 35.25f), Quaternion.identity, new Vector3(22.8f, 0.08f, 0.08f), steelMat);
+            StylizedLevelKit.DecorativeBox(gantry.transform, "RearRail_Mid", new Vector3(0f, railMidY, 35.25f), Quaternion.identity, new Vector3(22.8f, 0.06f, 0.06f), steelMat);
+
+            for (float x = -11.0f; x <= 11.01f; x += 3.666f)
+            {
+                StylizedLevelKit.DecorativeBox(gantry.transform, $"RearPost_{x:F1}", new Vector3(x, (deckY + railTopY) * 0.5f, 35.25f), Quaternion.identity, new Vector3(0.08f, railTopY - deckY, 0.08f), steelMat);
+                StylizedLevelKit.DecorativeBox(gantry.transform, $"RearBrace_{x:F1}", new Vector3(x, deckY - 0.65f, 36.65f), Quaternion.Euler(-38f, 0f, 0f), new Vector3(0.16f, 0.18f, 2.3f), steelMat);
+            }
+
+            // Flanking rear side gallery stubs (z:27.4..35.2 — completely clear of side breach doorways z:22.3..25.7!)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                string tag = side < 0 ? "W" : "E";
+                float deckX = side * 10.65f;
+                float innerX = side * 9.80f;
+                StylizedLevelKit.DecorativeBox(gantry.transform, $"SideDeck_{tag}", new Vector3(deckX, deckY, 31.3f), Quaternion.identity, new Vector3(1.75f, 0.20f, 7.8f), trimMat);
+                StylizedLevelKit.DecorativeBox(gantry.transform, $"SideBeam_{tag}", new Vector3(innerX, deckY - 0.18f, 31.3f), Quaternion.identity, new Vector3(0.18f, 0.22f, 7.8f), steelMat);
+                StylizedLevelKit.DecorativeBox(gantry.transform, $"SideEdge_{tag}", new Vector3(innerX - side * 0.06f, deckY + 0.08f, 31.3f), Quaternion.identity, new Vector3(0.06f, 0.08f, 7.8f), amberMat);
+                StylizedLevelKit.DecorativeBox(gantry.transform, $"SideRailTop_{tag}", new Vector3(innerX, railTopY, 31.3f), Quaternion.identity, new Vector3(0.08f, 0.08f, 7.8f), steelMat);
+                StylizedLevelKit.DecorativeBox(gantry.transform, $"SideRailMid_{tag}", new Vector3(innerX, railMidY, 31.3f), Quaternion.identity, new Vector3(0.06f, 0.06f, 7.8f), steelMat);
+                StylizedLevelKit.DecorativeBox(gantry.transform, $"SideEndRailTop_{tag}", new Vector3(deckX, railTopY, 27.45f), Quaternion.identity, new Vector3(1.75f, 0.08f, 0.08f), steelMat);
+
+                for (float z = 27.6f; z <= 35.1f; z += 3.7f)
+                {
+                    StylizedLevelKit.DecorativeBox(gantry.transform, $"SidePost_{tag}_{z:F1}", new Vector3(innerX, (deckY + railTopY) * 0.5f, z), Quaternion.identity, new Vector3(0.08f, railTopY - deckY, 0.08f), steelMat);
+                    StylizedLevelKit.DecorativeBox(gantry.transform, $"SideBrace_{tag}_{z:F1}", new Vector3(side * 10.95f, deckY - 0.55f, z), Quaternion.Euler(0f, 0f, side * 38f), new Vector3(1.85f, 0.16f, 0.16f), steelMat);
+                }
+            }
         }
 
         private static GameObject SolidBox(Transform parent, string name, Vector3 pos, Vector3 scale, Material mat)

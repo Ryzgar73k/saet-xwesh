@@ -46,6 +46,7 @@ namespace MobileTacticalFPS.UI
         [SerializeField] private bool pauseTimeWhenOpen = true;
 
         private bool _pausedByThisController;
+        private int _openedFrame = -1;
 
         private void Awake()
         {
@@ -87,12 +88,21 @@ namespace MobileTacticalFPS.UI
 
             LookSensitivitySettings.Changed += OnSensitivityChanged;
             LookSensitivitySettings.AimAssistChanged += OnAimAssistChanged;
+            if (sensitivitySlider && !Mathf.Approximately(sensitivitySlider.value, LookSensitivitySettings.Value))
+                sensitivitySlider.SetValueWithoutNotify(LookSensitivitySettings.Value);
             RefreshLabel(LookSensitivitySettings.Value);
             RefreshAimAssistLabel(LookSensitivitySettings.AimAssistEnabled);
 
-            if (panelRoot)
-                panelRoot.SetActive(startOpen);
-            IsOpen = panelRoot && panelRoot.activeSelf;
+            if (startOpen && panelRoot)
+            {
+                Open();
+            }
+            else
+            {
+                if (panelRoot)
+                    panelRoot.SetActive(false);
+                IsOpen = false;
+            }
             SyncDimmer();
         }
 
@@ -114,7 +124,7 @@ namespace MobileTacticalFPS.UI
             // and never opens one from gameplay. DesktopInputSource yields ESC while
             // a panel is open so the two never fight over the same key press.
             bool escDown = Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame;
-            if (escDown && panelRoot && panelRoot.activeSelf)
+            if (escDown && panelRoot && panelRoot.activeSelf && Time.frameCount > _openedFrame)
                 Close();
 
             SyncDimmer();
@@ -165,6 +175,9 @@ namespace MobileTacticalFPS.UI
 
             panelRoot.SetActive(true);
             IsOpen = true;
+            _openedFrame = Time.frameCount;
+            if (sensitivitySlider && !Mathf.Approximately(sensitivitySlider.value, LookSensitivitySettings.Value))
+                sensitivitySlider.SetValueWithoutNotify(LookSensitivitySettings.Value);
             RefreshLabel(LookSensitivitySettings.Value);
             RefreshAimAssistLabel(LookSensitivitySettings.AimAssistEnabled);
 
@@ -211,6 +224,8 @@ namespace MobileTacticalFPS.UI
                 LookSensitivitySettings.SetValue(value, persist: false);
                 _sensitivityDirty = true;
             }
+            if (sensitivitySlider && !Mathf.Approximately(sensitivitySlider.value, LookSensitivitySettings.Value))
+                sensitivitySlider.SetValueWithoutNotify(LookSensitivitySettings.Value);
             RefreshLabel(LookSensitivitySettings.Value);
         }
 
@@ -255,21 +270,29 @@ namespace MobileTacticalFPS.UI
 
         private void OnRestartMissionClicked()
         {
-            RestoreTimeScale();
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
+            _pausedByThisController = false;
             Close();
             MissionManager mgr = FindAnyObjectByType<MissionManager>();
-            mgr?.RestartLevel();
+            if (mgr)
+                mgr.RestartLevel();
         }
 
         private void OnMainMenuNavClicked()
         {
-            RestoreTimeScale();
+            Time.timeScale = 1f;
+            AudioListener.pause = false;
+            _pausedByThisController = false;
             if (panelRoot)
                 panelRoot.SetActive(false);
             IsOpen = false;
             SetGameplayCursorLocked(false);
             MissionManager mgr = FindAnyObjectByType<MissionManager>();
-            mgr?.LoadMainMenu();
+            if (mgr)
+                mgr.LoadMainMenu();
+            else if (Application.CanStreamedLevelBeLoaded("MainMenu"))
+                UnityEngine.SceneManagement.SceneManager.LoadScene("MainMenu");
         }
 
         private void RefreshAudioLabels()

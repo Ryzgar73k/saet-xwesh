@@ -57,7 +57,7 @@ namespace MobileTacticalFPS.Combat
 
         public void TakeDamage(DamageInfo damage)
         {
-            if (IsDead || damage.Amount <= 0f)
+            if (IsDead || !(damage.Amount > 0f))
                 return;
 
             _currentHealth = Mathf.Max(0f, _currentHealth - damage.Amount);

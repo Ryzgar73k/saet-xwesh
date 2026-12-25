@@ -10,7 +10,7 @@ namespace MobileTacticalFPS.Input
     /// the camera/turret through the exact same sensitivity pipeline.
     /// </summary>
     [DisallowMultipleComponent]
-    public class TouchLookArea : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler
+    public class TouchLookArea : MonoBehaviour, IPointerDownHandler, IDragHandler, IPointerUpHandler, ICancelHandler
     {
         [Header("Sensitivity")]
         [Tooltip("Degrees of rotation per screen pixel. 0.30 gives ~108 degrees for a third of a 1080px-wide screen.")]
@@ -25,6 +25,28 @@ namespace MobileTacticalFPS.Input
         public float TouchSensitivity => touchSensitivity;
 
         private void OnDisable()
+        {
+            ResetPointer();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+                ResetPointer();
+        }
+
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus)
+                ResetPointer();
+        }
+
+        public void OnCancel(BaseEventData eventData)
+        {
+            ResetPointer();
+        }
+
+        private void ResetPointer()
         {
             _activePointerId = int.MinValue;
             _accumulatedDelta = Vector2.zero;

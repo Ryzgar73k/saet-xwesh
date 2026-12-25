@@ -52,6 +52,9 @@ namespace MobileTacticalFPS.UI
         private bool _wasMounted;
         private MissionSequenceController _sequence;
         private EmplacementWeapon[] _emplacements;
+        private float _nextEmplacementRefreshAt;
+        private MobileTacticalFPS.Input.CombinedPlayerInputSource _combinedInput;
+        private bool _combinedInputLookupDone;
         private string _lastObjectiveLabel;
         private Coroutine _objectivePulseRoutine;
         private Color _objectiveBaseColor = Color.white;
@@ -133,12 +136,14 @@ namespace MobileTacticalFPS.UI
         private void Start()
         {
             _emplacements = FindObjectsByType<EmplacementWeapon>(FindObjectsInactive.Exclude);
+            _nextEmplacementRefreshAt = Time.unscaledTime + 1f;
+            ResolveCombinedInput();
 
             if (missionManager)
             {
                 if (missionTitleText && missionManager.Config)
                 {
-                    missionTitleText.text = missionManager.Config.displayTitle.ToUpperInvariant();
+                    missionTitleText.text = (missionManager.Config.displayTitle ?? string.Empty).ToUpperInvariant();
                     // Long level titles shrink to fit on one line instead of wrapping and
                     // squeezing the objective summary underneath in the top mission strip.
                     if (missionTitleText.text.Length > 22)
@@ -318,6 +323,12 @@ namespace MobileTacticalFPS.UI
 
             if (interactionPromptText)
             {
+                if ((_emplacements == null || _emplacements.Length == 0) && Time.unscaledTime >= _nextEmplacementRefreshAt)
+                {
+                    _emplacements = FindObjectsByType<EmplacementWeapon>(FindObjectsInactive.Exclude);
+                    _nextEmplacementRefreshAt = Time.unscaledTime + 1f;
+                }
+
                 EmplacementWeapon nearby = null;
                 if (_emplacements != null)
                 {
@@ -340,12 +351,19 @@ namespace MobileTacticalFPS.UI
 
         // ── Mission event handlers ────────────────────────────────────────────
 
-        private static bool TouchHudActive()
+        private void ResolveCombinedInput()
         {
-            MobileTacticalFPS.Input.CombinedPlayerInputSource combined =
-                FindAnyObjectByType<MobileTacticalFPS.Input.CombinedPlayerInputSource>();
-            if (combined != null)
-                return combined.IsTouchHudActive;
+            if (_combinedInput || _combinedInputLookupDone)
+                return;
+            _combinedInputLookupDone = true;
+            _combinedInput = FindAnyObjectByType<MobileTacticalFPS.Input.CombinedPlayerInputSource>();
+        }
+
+        private bool TouchHudActive()
+        {
+            ResolveCombinedInput();
+            if (_combinedInput)
+                return _combinedInput.IsTouchHudActive;
             return Application.isMobilePlatform;
         }
 
@@ -481,12 +499,12 @@ namespace MobileTacticalFPS.UI
                 }
             }
 
-            if (isolated && hudFadeGroups != null)
+            if (hudFadeGroups != null)
             {
                 for (int i = 0; i < hudFadeGroups.Length; i++)
                 {
                     if (hudFadeGroups[i] != null)
-                        hudFadeGroups[i].alpha = 0f;
+                        hudFadeGroups[i].alpha = visible ? 1f : 0f;
                 }
             }
 
@@ -544,19 +562,25 @@ namespace MobileTacticalFPS.UI
         private void OnRestartClicked()
         {
             Time.timeScale = 1f;
-            missionManager?.RestartLevel();
+            AudioListener.pause = false;
+            if (missionManager)
+                missionManager.RestartLevel();
         }
 
         private void OnNextLevelClicked()
         {
             Time.timeScale = 1f;
-            missionManager?.LoadNextLevel();
+            AudioListener.pause = false;
+            if (missionManager)
+                missionManager.LoadNextLevel();
         }
 
         private void OnMainMenuClicked()
         {
             Time.timeScale = 1f;
-            missionManager?.LoadMainMenu();
+            AudioListener.pause = false;
+            if (missionManager)
+                missionManager.LoadMainMenu();
         }
     }
 }

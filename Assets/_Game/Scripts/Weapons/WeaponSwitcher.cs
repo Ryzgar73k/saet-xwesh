@@ -66,9 +66,19 @@ namespace FpsGame.Weapons
             return _weaponController && _weaponController.IsExternallyLocked;
         }
 
+        private void OnDisable()
+        {
+            if (_switchRoutine != null)
+            {
+                StopCoroutine(_switchRoutine);
+                _switchRoutine = null;
+            }
+            _pendingIndex = -1;
+        }
+
         private void Update()
         {
-            if (!enableInputSourceSwitching || weapons.Count == 0)
+            if (!enableInputSourceSwitching || weapons.Count == 0 || Time.timeScale <= 0f)
                 return;
 
             // While mounted on the Bixi emplacement (or after death / mission end) the
@@ -237,13 +247,21 @@ namespace FpsGame.Weapons
             if (idx < 0)
                 return false;
 
+            bool removedCurrent = idx == _currentIndex;
+            bool cancelSwitch = _switchRoutine != null && (removedCurrent || (_pendingIndex >= 0 && idx <= _pendingIndex));
+            if (cancelSwitch)
+            {
+                StopCoroutine(_switchRoutine);
+                _switchRoutine = null;
+                _pendingIndex = -1;
+            }
+
             WeaponItem removed = weapons[idx];
             removed.NotifyUnequipped();
             weapons.RemoveAt(idx);
 
-            if (idx == _currentIndex)
+            if (removedCurrent)
             {
-                if (_switchRoutine != null) { StopCoroutine(_switchRoutine); _switchRoutine = null; }
                 _currentIndex = -1;
                 if (weapons.Count > 0)
                     EquipImmediate(Mathf.Clamp(idx, 0, weapons.Count - 1));
@@ -253,11 +271,19 @@ namespace FpsGame.Weapons
                 _currentIndex--;
             }
 
+            if (cancelSwitch && !removedCurrent && _currentIndex >= 0 && _currentIndex < weapons.Count && weapons[_currentIndex])
+            {
+                weapons[_currentIndex].ApplyEquippedPose();
+                weapons[_currentIndex].NotifyEquipped();
+                WeaponChanged?.Invoke(null, weapons[_currentIndex]);
+            }
+
             return true;
         }
 
         private void EquipImmediate(int targetIndex)
         {
+            _pendingIndex = -1;
             WeaponItem oldWeapon = CurrentWeapon;
             WeaponItem newWeapon = weapons[targetIndex];
 
@@ -326,6 +352,7 @@ namespace FpsGame.Weapons
 
             newWeapon.ApplyEquippedPose();
             _switchRoutine = null;
+            _pendingIndex = -1;
 
             WeaponChanged?.Invoke(oldWeapon, newWeapon);
         }

@@ -62,11 +62,11 @@
 
             fixed4 frag(v2f i) : SV_Target
             {
-                float3 dir = normalize(i.dir);
+                float3 dir = i.dir * rsqrt(max(dot(i.dir, i.dir), 1e-8));
                 float h = saturate(dir.y);
 
                 // Clean stylized graphic gradient: golden-peach horizon -> dusty coral mid -> twilight indigo zenith.
-                float tSmooth = pow(h, 0.44);
+                float tSmooth = pow(max(h, 1e-4), 0.44);
                 float tBand = lerp(tSmooth, floor(tSmooth * 14.0) / 14.0, 0.18);
                 float3 midColor = lerp(_HorizonColor.rgb, _CloudColor.rgb, 0.42);
                 float3 sky = lerp(_HorizonColor.rgb, midColor, smoothstep(0.0, 0.34, tBand));
@@ -77,13 +77,13 @@
                 sky = lerp(sky, _GroundColor.rgb, smoothstep(0.0, 0.28, below));
 
                 // Warm horizon band focused along the sun azimuth behind the faceted ridges.
-                float3 sunDir = normalize(_SunDirection.xyz);
+                float3 sunDir = _SunDirection.xyz * rsqrt(max(dot(_SunDirection.xyz, _SunDirection.xyz), 1e-8));
                 float2 dirXZ = dir.xz;
                 float2 sunXZ = sunDir.xz;
                 float horizDot = max(0.0, dot(
                     dirXZ / max(length(dirXZ), 1e-4),
                     sunXZ / max(length(sunXZ), 1e-4)));
-                float azimGlow = pow(1.0 - h, 4.8) * (0.30 + 0.70 * pow(horizDot, 2.8));
+                float azimGlow = pow(max(1.0 - h, 1e-4), 4.8) * (0.30 + 0.70 * pow(max(horizDot, 1e-4), 2.8));
                 sky += lerp(_HorizonColor.rgb, _SunColor.rgb, 0.65) * azimGlow * 0.46 * _Exposure;
 
                 // Crisp geometric stylized sun disc + 2 subtle concentric solar halo rings.
@@ -92,7 +92,7 @@
                 float disc = smoothstep(1.0 - sunR, 1.0 - sunR * 0.72, s);
                 float haloInner = smoothstep(1.0 - sunR * 5.2, 1.0 - sunR * 4.5, s) * 0.14;
                 float haloOuter = smoothstep(1.0 - sunR * 12.5, 1.0 - sunR * 11.2, s) * 0.065;
-                float softGlow = pow(s, 30.0) * _SunGlow * 0.65 + pow(s, 6.5) * 0.14;
+                float softGlow = pow(max(s, 1e-4), 30.0) * _SunGlow * 0.65 + pow(max(s, 1e-4), 6.5) * 0.14;
                 sky += _SunColor.rgb * (disc * 1.35 + haloInner + haloOuter + softGlow) * _Exposure;
 
                 return fixed4(sky, 1.0);

@@ -176,11 +176,15 @@ namespace MobileTacticalFPS.Mission
                 return;
             }
             foreach (IMissionTarget target in _targets)
-                if (target != null && !target.IsDefeated && target.HasEscaped)
+            {
+                if (target == null) continue;
+                if (target is UnityEngine.Object uo && !uo) continue;
+                if (!target.IsDefeated && target.HasEscaped)
                 {
                     SetState(MissionState.Failed, target.TargetDisplayName + " kaçış noktasına ulaştı!");
                     return;
                 }
+            }
             if (!string.IsNullOrEmpty(_pendingSequenceFailure))
             {
                 SetState(MissionState.Failed, _pendingSequenceFailure);
@@ -197,8 +201,8 @@ namespace MobileTacticalFPS.Mission
                 string summary = encounter
                     ? $"Görev tamamlandı · Süre {mm:00}:{ss:00} · {(cleanStealth ? "Temiz Gizlilik (+25 Altın)" : "Alarm Verildi")} · Kafadan Vuruş: {_headshotCount} · +{gold} Altın"
                     : $"Görev tamamlandı · Süre {mm:00}:{ss:00} · Kafadan Vuruş: {_headshotCount} · +{gold} Altın";
-                SetState(MissionState.Completed, summary);
                 PlayerProgress.AddGold(gold);
+                SetState(MissionState.Completed, summary);
             }
         }
 
@@ -323,8 +327,8 @@ namespace MobileTacticalFPS.Mission
                 string reason = useStagedHangarMission
                     ? "Hangar ele geçirildi ve karşı saldırı püskürtüldü."
                     : "T\u00fcm hedefler etkisiz hale getirildi.";
-                SetState(MissionState.Completed, reason);
                 PlayerProgress.AddGold(75);
+                SetState(MissionState.Completed, reason);
             }
         }
 
@@ -374,7 +378,11 @@ namespace MobileTacticalFPS.Mission
             bool anyRemaining = false;
             foreach (IMissionTarget target in _targets)
             {
-                if (target == null || target.IsDefeated || target.HasEscaped)
+                if (target == null)
+                    continue;
+                if (target is UnityEngine.Object uo && !uo)
+                    continue;
+                if (target.IsDefeated || target.HasEscaped)
                     continue;
 
                 anyRemaining = true;

@@ -79,10 +79,10 @@ namespace MobileTacticalFPS.Editor
 
         public static float GroundHeight(float x, float z)
         {
-            // Flat elevated south command plateau for Player (y=4.0m)
-            float ridgeX = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(10f, 22f, Mathf.Abs(x)));
-            float ridgeZ = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(5f, 14f, z))
-                         * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-20f, -11f, z));
+            // Flat elevated south command plateau for Player (y=4.0m, expanded x:-14.5..14.5, z:-7.0..5.5)
+            float ridgeX = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(16f, 28f, Mathf.Abs(x)));
+            float ridgeZ = Mathf.SmoothStep(1f, 0f, Mathf.InverseLerp(6.2f, 15.5f, z))
+                         * Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-21f, -11.5f, z));
             float plateau = 4.0f * ridgeX * ridgeZ;
 
             // Keep wide open canyon basin directly under helicopter loop (x:-54..110, z:14..88)
@@ -120,8 +120,8 @@ namespace MobileTacticalFPS.Editor
                     Mathf.Min(
                         StylizedLevelKit.PadClearFactor(x, z, 54f, 72f, 9f, 15f),
                         StylizedLevelKit.PadClearFactor(x, z, 80f, 68f, 6f, 11f))));
-            // Also ensure exact flat y=4.0 well past the entire player slab & corners
-            if (Mathf.Abs(x) <= 12.0f && z >= -9.5f && z <= 7.5f)
+            // Also ensure exact flat y=4.0 well past the expanded 29x12.5m player slab & corners
+            if (Mathf.Abs(x) <= 16.5f && z >= -10.0f && z <= 7.8f)
                 return 4.0f;
 
             return Mathf.Max(0f, (h + strata) * Mathf.Lerp(0.05f, 1f, padLock));
@@ -197,30 +197,46 @@ namespace MobileTacticalFPS.Editor
             // Covers x: -102..150, z: -78..148 -> frames entire helicopter loop (x:-51..108, z:13.5..88.5)
             StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -102f, -78f, 84, 84, 3.0f, GroundHeight);
 
-            // 2. Elevated south command ridge slab & low cover parapets (open sky overhead, zero z-fighting!)
+            // 2. Expanded elevated south command ridge slab (x:-14.5..14.5, z:-7.0..5.5) & 3 fighting positions
             const float padTopY = 4.18f;
-            StylizedLevelKit.BuildPropFoundation(root.transform, "Ridge_ConcretePad", 0f, -0.5f, 0f, 16f, 11.5f,
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Ridge_ConcretePad", 0f, -0.75f, 0f, 29f, 12.5f,
                 (x, z) => 4.0f, roadMat, 0.18f);
-            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_N", new Vector3(0f, padTopY + 0.015f, 5.1f), Quaternion.identity, new Vector3(15.6f, 0.03f, 0.25f), amberMat);
-            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_W", new Vector3(-7.7f, padTopY + 0.015f, -0.5f), Quaternion.identity, new Vector3(0.25f, 0.03f, 11.2f), amberMat);
-            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_E", new Vector3(7.7f, padTopY + 0.015f, -0.5f), Quaternion.identity, new Vector3(0.25f, 0.03f, 11.2f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_N", new Vector3(0f, padTopY + 0.015f, 5.28f), Quaternion.identity, new Vector3(28.6f, 0.03f, 0.25f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_S", new Vector3(0f, padTopY + 0.015f, -6.78f), Quaternion.identity, new Vector3(28.6f, 0.03f, 0.25f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_W", new Vector3(-14.28f, padTopY + 0.015f, -0.75f), Quaternion.identity, new Vector3(0.25f, 0.03f, 12.2f), amberMat);
+            StylizedLevelKit.DecorativeBox(root.transform, "RidgeTrim_E", new Vector3(14.28f, padTopY + 0.015f, -0.75f), Quaternion.identity, new Vector3(0.25f, 0.03f, 12.2f), amberMat);
 
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_FrontParapet", 0f, 4.7f, new Vector3(7.4f, 1.05f, 0.72f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverW", -6.2f, 2.2f, new Vector3(3.6f, 1.28f, 0.78f), 32f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverE", 6.2f, 2.2f, new Vector3(3.6f, 1.28f, 0.78f), -32f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_AmmoCrate", StylizedLevelKit.Box003, -4.6f, 0.5f, 15f, (x, z) => padTopY, true);
-            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Barrel", StylizedLevelKit.Barrel005, 4.8f, 0.4f, -20f, (x, z) => padTopY, true);
+            // Position 1 (Center): stepped command parapet — clean standing fire over 0.95m lip, 1.28m wings shield without clipping angled RPG shots
+            StylizedLevelKit.BuildTacticalStepParapet(root.transform, "Ridge_FrontParapet", 0f, 4.7f, 0f, 8.0f, 0.95f, 1.28f,
+                (x, z) => padTopY, coverMat, trimMat, steelMat);
 
-            // V3 RPG sandbag nests flanking front parapet (crouch height, open upward firing lines) + rear supply & corner flood masts
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_RpgNest_W", -5.6f, 4.1f, 18f, 2.6f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_RpgNest_E", 5.6f, 4.1f, -18f, 2.6f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.BuildSupplyDepotCluster(root.transform, "Ridge_RearSupply", -6.1f, -3.5f, 18f, (x, z) => padTopY, woodMat, oliveMat, steelMat, redMat);
-            StylizedLevelKit.BuildTacticalSpotlightMast(root.transform, "Ridge_FloodMast_W", -7.2f, -5.2f, -35f, 5.4f, (x, z) => padTopY, trimMat, steelMat, bulbMat, addPointLight: false);
-            StylizedLevelKit.BuildTacticalSpotlightMast(root.transform, "Ridge_FloodMast_E", 7.2f, -5.2f, 35f, 5.4f, (x, z) => padTopY, trimMat, steelMat, bulbMat, addPointLight: false);
+            // Position 2 (West RPG cover lane)
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverW", -8.4f, 2.8f, new Vector3(3.8f, 1.32f, 0.78f), 24f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverW_Flank", -12.6f, 1.6f, new Vector3(2.8f, 1.35f, 0.72f), 65f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_RpgNest_W", -10.8f, 4.2f, 14f, 2.9f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_AmmoCrate", StylizedLevelKit.Box003, -7.2f, 0.4f, 15f, (x, z) => padTopY, true);
 
-            // Warning signboards framing the drop-off
-            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_W", -10.5f, 5.8f, 15f, GroundHeight, steelMat, amberMat, redMat);
-            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_E", 10.5f, 5.8f, -15f, GroundHeight, steelMat, amberMat, redMat);
+            // Position 3 (East flanking sandbag nest)
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverE", 8.4f, 2.8f, new Vector3(3.8f, 1.32f, 0.78f), -24f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_CoverE_Flank", 12.6f, 1.6f, new Vector3(2.8f, 1.35f, 0.72f), -65f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_RpgNest_E", 10.8f, 4.2f, -14f, 2.9f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Barrel", StylizedLevelKit.Barrel005, 7.2f, 0.4f, -20f, (x, z) => padTopY, true);
+
+            // 2 rear-flank overhead cover bays shielding against helicopter strafing runs (open front sightline north toward canyon/loop)
+            StylizedLevelKit.BuildOverheadCoverBay(root.transform, "Ridge_OverheadBay_W", -10.6f, -4.4f, 10f, 5.4f, 3.8f, 3.0f,
+                (x, z) => padTopY, steelMat, steelMat, coverMat, openFront: true);
+            StylizedLevelKit.BuildOverheadCoverBay(root.transform, "Ridge_OverheadBay_E", 10.6f, -4.4f, -10f, 5.4f, 3.8f, 3.0f,
+                (x, z) => padTopY, steelMat, steelMat, coverMat, openFront: true);
+
+            // Rear supply depots & expanded corner flood masts
+            StylizedLevelKit.BuildSupplyDepotCluster(root.transform, "Ridge_RearSupply_W", -5.8f, -4.6f, 16f, (x, z) => padTopY, woodMat, oliveMat, steelMat, redMat);
+            StylizedLevelKit.BuildSupplyDepotCluster(root.transform, "Ridge_RearSupply_E", 5.8f, -4.6f, -16f, (x, z) => padTopY, woodMat, oliveMat, steelMat, redMat);
+            StylizedLevelKit.BuildTacticalSpotlightMast(root.transform, "Ridge_FloodMast_W", -13.6f, -6.1f, -35f, 5.4f, (x, z) => padTopY, trimMat, steelMat, bulbMat, addPointLight: false);
+            StylizedLevelKit.BuildTacticalSpotlightMast(root.transform, "Ridge_FloodMast_E", 13.6f, -6.1f, 35f, 5.4f, (x, z) => padTopY, trimMat, steelMat, bulbMat, addPointLight: false);
+
+            // Warning signboards framing the expanded ridge drop-off
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_W", -16.5f, 6.0f, 15f, GroundHeight, steelMat, amberMat, redMat);
+            StylizedLevelKit.BuildDangerSignboard(root.transform, "DangerSign_E", 16.5f, 6.0f, -15f, GroundHeight, steelMat, amberMat, redMat);
 
             // 3. Curved Chaikin canyon floor trail kept cleanly inside the flat valley floor beside tent pads
             StylizedLevelKit.BuildChaikinStrip(root.transform, theme, "Canyon_FloorTrail", new[] {
@@ -344,7 +360,7 @@ namespace MobileTacticalFPS.Editor
                 GroundHeight, trimMat, steelMat, amberMat, beaconMat);
             StylizedLevelKit.BuildSolarRelayTower(v3Root.transform, "SolarRelay_West", -46f, 40f, 135f,
                 GroundHeight, trimMat, steelMat, solarMat, amberMat, beaconMat);
-            StylizedLevelKit.BuildSolarRelayTower(v3Root.transform, "SolarRelay_RidgeEast", 18f, 8f, -28f,
+            StylizedLevelKit.BuildSolarRelayTower(v3Root.transform, "SolarRelay_RidgeEast", 22f, 8f, -28f,
                 GroundHeight, trimMat, steelMat, solarMat, amberMat, beaconMat);
 
             // Shipping container + concrete T-wall hard cover lanes against helicopter strafing runs
@@ -478,8 +494,8 @@ namespace MobileTacticalFPS.Editor
             // 6. Subtle camp lanterns pushed out to ridge back corners so spawn sightline stays wide open
             GameObject lanterns = new GameObject("Camp_Lanterns");
             lanterns.transform.SetParent(root.transform, false);
-            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeW", -7.4f, -4.6f, 2.2f, 10f, 2.4f, new Color(1f, 0.80f, 0.48f), (x, z) => padTopY, steelMat, bulbMat);
-            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeE", 7.4f, -4.6f, 2.2f, 10f, 2.4f, new Color(1f, 0.80f, 0.48f), (x, z) => padTopY, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeW", -13.2f, -5.6f, 2.2f, 10f, 2.4f, new Color(1f, 0.80f, 0.48f), (x, z) => padTopY, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeE", 13.2f, -5.6f, 2.2f, 10f, 2.4f, new Color(1f, 0.80f, 0.48f), (x, z) => padTopY, steelMat, bulbMat);
             StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_Radio", 20.5f, 28f, 2.3f, 11f, 2.6f, new Color(1f, 0.82f, 0.50f), GroundHeight, steelMat, bulbMat);
 
             // 7. 3-layer horizon ridges, high 3D clouds (clear above heli loop), ambience & lighting
@@ -488,7 +504,7 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildStylizedSkyClouds(root.transform, theme, horizonCenter, 14, 155f, 96f, 1.02f);
             StylizedLevelKit.BuildAmbience(root.transform, theme, 0.16f);
             StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
-            StylizedLevelKit.BuildPerimeterBounds(root.transform, -7.8f, 7.8f, -6.0f, 5.0f, 18f);
+            StylizedLevelKit.BuildPerimeterBounds(root.transform, -14.2f, 14.2f, -6.8f, 5.2f, 18f);
 
             // 8. Snap Player cleanly onto the ridge pad facing north across the canyon and balance maxHealth
             PlayerMotor player = UnityEngine.Object.FindAnyObjectByType<PlayerMotor>();
@@ -572,8 +588,10 @@ namespace MobileTacticalFPS.Editor
             EditorUtility.SetDirty(seq);
             EditorUtility.SetDirty(pres);
 
+            int staticCount = StylizedLevelKit.ApplyStaticEnvironmentFlags(root, true);
+
             MissionManager mm = UnityEngine.Object.FindAnyObjectByType<MissionManager>();
-            Debug.Log($"[Level04Rebuild] Summary: heli={(heli ? $"{heli.name} hp={heli.MaxHealth} pos={heli.transform.position}" : "none")}, sentry={(sentry ? $"{sentry.name} hp={sentry.MaxHealth} sl={(sentry.Searchlight ? "ok" : "missing")}" : "none")}, playerHp={(playerHp ? playerHp.MaxHealth.ToString("0") : "none")}, phases={phases.Length}, mission={(mm ? mm.name : "none")}");
+            Debug.Log($"[Level04Rebuild] Summary: heli={(heli ? $"{heli.name} hp={heli.MaxHealth} pos={heli.transform.position}" : "none")}, sentry={(sentry ? $"{sentry.name} hp={sentry.MaxHealth} sl={(sentry.Searchlight ? "ok" : "missing")}" : "none")}, playerHp={(playerHp ? playerHp.MaxHealth.ToString("0") : "none")}, staticFlagged={staticCount}, phases={phases.Length}, mission={(mm ? mm.name : "none")}");
             EditorSceneManager.MarkSceneDirty(scene);
         }
     }

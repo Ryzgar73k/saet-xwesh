@@ -39,11 +39,18 @@ namespace MobileTacticalFPS.VFX
             s_impactIndex = 0;
             s_scorchIndex = 0;
             s_root = null;
-            if (s_particleMat) { Object.Destroy(s_particleMat); s_particleMat = null; }
-            if (s_scorchMat) { Object.Destroy(s_scorchMat); s_scorchMat = null; }
-            if (s_shockwaveTex) { Object.Destroy(s_shockwaveTex); s_shockwaveTex = null; }
-            s_craterMesh = null;
-            s_ringMesh = null;
+            if (s_particleMat) { DestroySafe(s_particleMat); s_particleMat = null; }
+            if (s_scorchMat) { DestroySafe(s_scorchMat); s_scorchMat = null; }
+            if (s_shockwaveTex) { DestroySafe(s_shockwaveTex); s_shockwaveTex = null; }
+            if (s_craterMesh) { DestroySafe(s_craterMesh); s_craterMesh = null; }
+            if (s_ringMesh) { DestroySafe(s_ringMesh); s_ringMesh = null; }
+        }
+
+        private static void DestroySafe(Object obj)
+        {
+            if (!obj) return;
+            if (Application.isPlaying) Object.Destroy(obj);
+            else Object.DestroyImmediate(obj);
         }
 
         private static void EnsureRoot()
@@ -106,7 +113,8 @@ namespace MobileTacticalFPS.VFX
 
         private static bool TrySampleGround(Vector3 position, out Vector3 groundPos, out Vector3 groundNormal)
         {
-            RaycastHit[] hits = Physics.RaycastAll(position + Vector3.up * 4f, Vector3.down, 14f, ~0, QueryTriggerInteraction.Ignore);
+            int groundMask = ~Physics.IgnoreRaycastLayer;
+            RaycastHit[] hits = Physics.RaycastAll(position + Vector3.up * 4f, Vector3.down, 14f, groundMask, QueryTriggerInteraction.Ignore);
             System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             for (int i = 0; i < hits.Length; i++)
             {
@@ -398,10 +406,11 @@ namespace MobileTacticalFPS.VFX
             }
 
             // Cleanup if scene changed and destroyed pooled objects
-            int idx = s_impactIndex++ % s_impactPool.Count;
+            int idx = (s_impactIndex++ & int.MaxValue) % s_impactPool.Count;
             if (!s_impactPool[idx])
             {
                 s_impactPool.Clear();
+                s_impactIndex = 0;
                 return GetOrCreateImpactSystem();
             }
             return s_impactPool[idx];
@@ -425,10 +434,11 @@ namespace MobileTacticalFPS.VFX
                 return crater;
             }
 
-            int idx = s_scorchIndex++ % s_scorchPool.Count;
+            int idx = (s_scorchIndex++ & int.MaxValue) % s_scorchPool.Count;
             if (!s_scorchPool[idx])
             {
                 s_scorchPool.Clear();
+                s_scorchIndex = 0;
                 return GetOrCreateScorchCrater();
             }
             return s_scorchPool[idx];

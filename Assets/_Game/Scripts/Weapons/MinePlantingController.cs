@@ -216,6 +216,9 @@ namespace MobileTacticalFPS.Weapons
 
         private void Update()
         {
+            if (Time.timeScale <= 0f)
+                return;
+
             if (_inputSource == null)
                 ResolveInputSource();
 
@@ -475,9 +478,11 @@ namespace MobileTacticalFPS.Weapons
             int count = 0;
             foreach (GameObject mine in snapshot)
             {
-                Vector3 centre = mine ? mine.transform.position : transform.position;
-                if (mine)
-                    Destroy(mine);
+                if (!mine)
+                    continue;
+
+                Vector3 centre = mine.transform.position;
+                Destroy(mine);
 
                 ExplodeAt(centre, false);
                 avgCentre += centre;
@@ -543,8 +548,9 @@ namespace MobileTacticalFPS.Weapons
                 float distance = ray.magnitude;
                 if (distance < 0.01f) continue;
                 bool blocked = false;
+                int losMask = ~Physics.IgnoreRaycastLayer;
                 foreach (RaycastHit hit in Physics.RaycastAll(cam.transform.position,
-                    ray / distance, Mathf.Max(0f, distance - 0.45f), ~0,
+                    ray / distance, Mathf.Max(0f, distance - 0.45f), losMask,
                     QueryTriggerInteraction.Ignore))
                 {
                     if (hit.collider && !hit.collider.transform.IsChildOf(transform) &&
@@ -1084,18 +1090,30 @@ namespace MobileTacticalFPS.Weapons
 
         private static void StripPreviewCloneComponents(GameObject root)
         {
-            Component[] components = root.GetComponentsInChildren<Component>(true);
-            for (int i = 0; i < components.Length; i++)
+            // Reverse order + retry passes so [RequireComponent] dependents are removed before their dependencies.
+            for (int pass = 0; pass < 4; pass++)
             {
-                Component component = components[i];
-                if (!component)
-                    continue;
+                Component[] components = root.GetComponentsInChildren<Component>(true);
+                int removed = 0;
+                int remaining = 0;
+                for (int i = components.Length - 1; i >= 0; i--)
+                {
+                    Component component = components[i];
+                    if (!component)
+                        continue;
 
-                // Keep only the visual hierarchy: Transform + MeshFilter / MeshRenderer.
-                if (component is Transform || component is MeshFilter || component is MeshRenderer)
-                    continue;
+                    // Keep only the visual hierarchy: Transform + MeshFilter / MeshRenderer.
+                    if (component is Transform || component is MeshFilter || component is MeshRenderer)
+                        continue;
 
-                DestroyImmediate(component);
+                    remaining++;
+                    DestroyImmediate(component);
+                    if (!component)
+                        removed++;
+                }
+
+                if (remaining == 0 || removed == 0)
+                    break;
             }
         }
 

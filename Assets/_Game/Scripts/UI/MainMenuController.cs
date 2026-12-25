@@ -37,6 +37,7 @@ namespace MobileTacticalFPS.UI
 
         private Coroutine _transition;
         private bool _bound;
+        private bool _isLoading;
 
         private void Awake()
         {
@@ -136,8 +137,15 @@ namespace MobileTacticalFPS.UI
 
         public void LoadLevel(string sceneName)
         {
-            if (string.IsNullOrEmpty(sceneName) || !Application.CanStreamedLevelBeLoaded(sceneName))
+            if (_isLoading || string.IsNullOrEmpty(sceneName) || !Application.CanStreamedLevelBeLoaded(sceneName))
                 return;
+
+            _isLoading = true;
+            if (_transition != null)
+            {
+                StopCoroutine(_transition);
+                _transition = null;
+            }
 
             Time.timeScale = 1f;
             AudioListener.pause = false;

@@ -135,9 +135,15 @@ namespace MobileTacticalFPS.Input
             {
                 desktopInput.SuppressMouseCapture = active;
                 if (active)
+                {
                     desktopInput.SetCursorLocked(false);
-                else if (!Application.isMobilePlatform)
-                    desktopInput.SetCursorLocked(true);
+                }
+                else if (!Application.isMobilePlatform && !MobileTacticalFPS.UI.SettingsPanelController.AnyModalOpen)
+                {
+                    var mission = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionManager>();
+                    if (!mission || mission.State == MobileTacticalFPS.Mission.MissionState.InProgress)
+                        desktopInput.SetCursorLocked(true);
+                }
             }
         }
     }

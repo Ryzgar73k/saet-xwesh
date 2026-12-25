@@ -89,6 +89,8 @@ namespace MobileTacticalFPS.Dev
         private int _reloadsSeen;
         private int _switchesSeen;
         private string _lastWeaponId = "";
+        private int _lastKnownRocketAmmo;
+        private bool _hasRocketAmmoSnapshot;
         private bool _firePress;
         private bool _prevFire;
         private float _plantedOrbit;
@@ -103,7 +105,17 @@ namespace MobileTacticalFPS.Dev
             _lastPos = transform.position;
         }
 
+        private void OnDisable()
+        {
+            ResetAutomationState();
+        }
+
         private void OnDestroy()
+        {
+            ResetAutomationState();
+        }
+
+        private static void ResetAutomationState()
         {
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
             DesktopInputSource.AutomationBypassFocus = false;
@@ -304,9 +316,13 @@ namespace MobileTacticalFPS.Dev
             WeaponData data = current ? current.Data : null;
             if (!data) return;
 
-            bool hasRocket = HasWeapon("rpg7") && (_switcher.CurrentWeapon && _switcher.CurrentWeapon.WeaponId == "rpg7"
-                ? _weapon.CurrentAmmo + _weapon.CurrentReserveAmmo > 0
-                : true);
+            if (current && current.WeaponId == "rpg7")
+            {
+                _lastKnownRocketAmmo = Mathf.Max(0, _weapon.CurrentAmmo + _weapon.CurrentReserveAmmo);
+                _hasRocketAmmoSnapshot = true;
+            }
+
+            bool hasRocket = HasWeapon("rpg7") && RocketAmmoTotal() > 0;
 
             // Refresh target list; keep the best visible hostile.
             Tracked best = default;
@@ -705,6 +721,7 @@ namespace MobileTacticalFPS.Dev
         {
             if (!c) return true;
             if (c is IMissionTarget mt && mt.IsDefeated) return true;
+            if (c is WatchtowerSentry ws && ws.IsDead) return true;
             HealthComponent hc = c.GetComponent<HealthComponent>();
             if (hc && hc.IsDead) return true;
             return false;
@@ -832,10 +849,20 @@ namespace MobileTacticalFPS.Dev
 
         private int RocketAmmoTotal()
         {
+            if (_switcher.CurrentWeapon && _switcher.CurrentWeapon.WeaponId == "rpg7")
+            {
+                _lastKnownRocketAmmo = Mathf.Max(0, _weapon.CurrentAmmo + _weapon.CurrentReserveAmmo);
+                _hasRocketAmmoSnapshot = true;
+                return _lastKnownRocketAmmo;
+            }
+            if (_hasRocketAmmoSnapshot)
+                return _lastKnownRocketAmmo;
+
             int total = 0;
             IReadOnlyList<WeaponItem> list = _switcher.Weapons;
             for (int i = 0; i < list.Count; i++)
-                if (list[i] && list[i].WeaponId == "rpg7" && list[i].Data) total += Mathf.Max(1, list[i].Data.startingReserveAmmo) + 0;
+                if (list[i] && list[i].WeaponId == "rpg7" && list[i].Data)
+                    total += Mathf.Max(0, list[i].Data.magazineSize + list[i].Data.startingReserveAmmo);
             return total;
         }
 

@@ -33,6 +33,10 @@ namespace MobileTacticalFPS.Gameplay
         [SerializeField, Min(10f)] private float slotMaxRange = 55f;
 
         private readonly Dictionary<EnemySoldierAI, float> _slotHoldSince = new Dictionary<EnemySoldierAI, float>();
+        private readonly Dictionary<EnemySoldierAI, float> _slotCooldownUntil = new Dictionary<EnemySoldierAI, float>();
+        private const float SlotReleaseCooldownSeconds = 1.5f;
+        private Coroutine _coordinatorRoutine;
+        private bool _started;
 
         public static EnemyAssaultDirector ActiveInstance { get; private set; }
 
@@ -49,6 +53,8 @@ namespace MobileTacticalFPS.Gameplay
         private void OnEnable()
         {
             ActiveInstance = this;
+            if (_started && _coordinatorRoutine == null)
+                _coordinatorRoutine = StartCoroutine(TacticalCoordinatorRoutine());
         }
 
         private void OnDisable()
@@ -56,6 +62,8 @@ namespace MobileTacticalFPS.Gameplay
             if (ActiveInstance == this)
                 ActiveInstance = null;
 
+            StopAllCoroutines();
+            _coordinatorRoutine = null;
             _pendingAlerts.Clear();
         }
 
@@ -76,7 +84,8 @@ namespace MobileTacticalFPS.Gameplay
             RefreshEnemyCache();
 
             // Start tactical coordinator loop
-            StartCoroutine(TacticalCoordinatorRoutine());
+            _started = true;
+            _coordinatorRoutine = StartCoroutine(TacticalCoordinatorRoutine());
         }
 
         private void Update()
@@ -144,7 +153,10 @@ namespace MobileTacticalFPS.Gameplay
             if (!_missionManager)
                 _missionManager = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionManager>();
             if (_missionManager && _missionManager.State != MobileTacticalFPS.Mission.MissionState.InProgress)
+            {
+                ClearAllAttackSlots();
                 return;
+            }
 
             // Filter to alive soldiers
             _aliveEnemiesBuffer.Clear();
@@ -177,8 +189,13 @@ namespace MobileTacticalFPS.Gameplay
                     return aAlerted ? -1 : 1;
 
                 // Fair rotation: a soldier that has held a slot longer than maxSlotHoldSeconds
-                // drops behind equally-qualified waiting soldiers, so the same few men cannot
-                // monopolise the attack slots for the whole fight.
+                // or is on release cooldown drops behind equally-qualified waiting soldiers,
+                // so the same few men cannot monopolise or ping-pong the attack slots.
+                bool aCooling = IsOnSlotCooldown(a);
+                bool bCooling = IsOnSlotCooldown(b);
+                if (aCooling != bCooling)
+                    return aCooling ? 1 : -1;
+
                 bool aStale = HasHeldSlotTooLong(a);
                 bool bStale = HasHeldSlotTooLong(b);
                 if (aStale != bStale)
@@ -197,18 +214,23 @@ namespace MobileTacticalFPS.Gameplay
                 if (grant)
                 {
                     e.HasAttackSlot = true;
+                    _slotCooldownUntil.Remove(e);
                     if (!_slotHoldSince.ContainsKey(e))
                         _slotHoldSince[e] = Time.time;
                 }
                 else
                 {
                     if (e.HasAttackSlot)
+                    {
+                        if (HasHeldSlotTooLong(e))
+                            _slotCooldownUntil[e] = Time.time + SlotReleaseCooldownSeconds;
                         _slotHoldSince.Remove(e);
+                    }
                     e.HasAttackSlot = false;
                 }
             }
 
-            // Prune dead / destroyed entries from the hold table.
+            // Prune dead / destroyed / expired entries from the hold and cooldown tables.
             if (_slotHoldSince.Count > 0)
             {
                 _slotHoldOnceBuffer.Clear();
@@ -216,6 +238,14 @@ namespace MobileTacticalFPS.Gameplay
                     if (kv.Key == null || kv.Key.IsDefeated) _slotHoldOnceBuffer.Add(kv.Key);
                 for (int i = 0; i < _slotHoldOnceBuffer.Count; i++)
                     _slotHoldSince.Remove(_slotHoldOnceBuffer[i]);
+            }
+            if (_slotCooldownUntil.Count > 0)
+            {
+                _slotHoldOnceBuffer.Clear();
+                foreach (var kv in _slotCooldownUntil)
+                    if (kv.Key == null || kv.Key.IsDefeated || Time.time >= kv.Value) _slotHoldOnceBuffer.Add(kv.Key);
+                for (int i = 0; i < _slotHoldOnceBuffer.Count; i++)
+                    _slotCooldownUntil.Remove(_slotHoldOnceBuffer[i]);
             }
 
             // Handle non-stealth mode (Levels 6, 7, 9)
@@ -244,6 +274,25 @@ namespace MobileTacticalFPS.Gameplay
         private bool HasHeldSlotTooLong(EnemySoldierAI e)
         {
             return e != null && _slotHoldSince.TryGetValue(e, out float since) && Time.time - since >= maxSlotHoldSeconds;
+        }
+
+        private bool IsOnSlotCooldown(EnemySoldierAI e)
+        {
+            return e != null && _slotCooldownUntil.TryGetValue(e, out float until) && Time.time < until;
+        }
+
+        private void ClearAllAttackSlots()
+        {
+            if (_cachedEnemies != null)
+            {
+                for (int i = 0; i < _cachedEnemies.Length; i++)
+                {
+                    if (_cachedEnemies[i])
+                        _cachedEnemies[i].HasAttackSlot = false;
+                }
+            }
+            _slotHoldSince.Clear();
+            _slotCooldownUntil.Clear();
         }
 
         private void GrantTacticalAlerts(List<EnemySoldierAI> aliveEnemies, Vector3 playerPos)
@@ -289,6 +338,10 @@ namespace MobileTacticalFPS.Gameplay
             try
             {
                 yield return new WaitForSeconds(delay);
+                if (!_missionManager)
+                    _missionManager = FindAnyObjectByType<MobileTacticalFPS.Mission.MissionManager>();
+                if (_missionManager && _missionManager.State != MobileTacticalFPS.Mission.MissionState.InProgress)
+                    yield break;
                 if (enemy && !enemy.IsDefeated && target)
                     enemy.TriggerAlert(target.position);
             }

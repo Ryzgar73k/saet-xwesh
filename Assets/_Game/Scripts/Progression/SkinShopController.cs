@@ -117,17 +117,7 @@ namespace MobileTacticalFPS.Progression
         private void BuyOrEquip(SkinWeapon weapon, int index)
         {
             SkinDefinition skin = WeaponSkinCatalog.Get(weapon, index);
-            if (PlayerProgress.IsOwned(weapon, index))
-            {
-                PlayerProgress.Select(weapon, index);
-                return;
-            }
-
-            if (PlayerProgress.TrySpend(skin.price))
-            {
-                PlayerProgress.MarkOwned(weapon, index);
-                PlayerProgress.Select(weapon, index);
-            }
+            PlayerProgress.TryBuyAndSelect(weapon, index, skin.price);
         }
     }
 }

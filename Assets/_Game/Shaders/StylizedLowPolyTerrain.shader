@@ -117,7 +117,7 @@ Shader "MobileTacticalFPS/StylizedLowPolyTerrain"
                 col.rgb = max(col.rgb, albedo * _ShadowTint.rgb * 0.45h);
                 // Subtle warm grazing rim catches upward canyon terraces & ridge crests.
                 half ndotv = saturate(dot(normalWS, inputData.viewDirectionWS));
-                half rim = pow(1.0h - ndotv, 3.0h) * saturate(normalWS.y * 0.75h + 0.25h) * _RimStrength;
+                half rim = pow(max(1.0h - ndotv, 1e-4h), 3.0h) * saturate(normalWS.y * 0.75h + 0.25h) * _RimStrength;
                 col.rgb += _RimColor.rgb * rim;
                 col.rgb = MixFog(col.rgb, inputData.fogCoord);
                 return half4(col.rgb, 1.0h);

@@ -190,21 +190,31 @@ namespace MobileTacticalFPS.Editor
             Material beaconRedMat = StylizedLevelKit.UnlitMat(theme, "AviationBeaconRed", new Color(4.0f, 0.45f, 0.32f, 1f));
             Material floodGlowMat = StylizedLevelKit.UnlitMat(theme, "FloodGlow", new Color(3.6f, 2.55f, 1.35f, 1f));
 
-            // 1. Faceted twilight canyon terrain (84x76x2 = 44,688 verts < 65,535)
-            StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -110f, -68f, 84, 76, 2.6f, GroundHeight);
+            // 1. Faceted twilight canyon terrain (96x76x6 = 43,776 verts < 65,535; covers x=-110..+139.6 past GroundConvoySpline east end x=130)
+            StylizedLevelKit.BuildFacetedTerrain(root.transform, theme, -110f, -68f, 96, 76, 2.6f, GroundHeight);
 
-            // 2. Elevated command ridge concrete pad (zero z-fighting) + low front parapet & flanking sandbags
+            // 2. Elevated command ridge concrete pad (zero z-fighting, widened for rear aerial-fire shelters & west ramp) + tactical 1.10m front parapets
             const float padTopY = 4.14f;
-            StylizedLevelKit.BuildPropFoundation(root.transform, "Ridge_ConcretePad", 0f, 1.6f, 0f, 15f, 8.5f,
+            StylizedLevelKit.BuildPropFoundation(root.transform, "Ridge_ConcretePad", 0f, 1.0f, 0f, 19.4f, 10.0f,
                 (x, z) => 4.0f, roadMat, 0.14f);
-            StylizedLevelKit.DecorativeBox(root.transform, "PadTrim_N", new Vector3(0f, padTopY + 0.012f, 5.6f), Quaternion.identity, new Vector3(14.6f, 0.024f, 0.24f), amberMat);
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_ParapetW", -5.8f, 4.9f, new Vector3(2.4f, 0.72f, 0.58f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_ParapetE", 5.8f, 4.9f, new Vector3(2.4f, 0.72f, 0.58f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_SandbagW", -3.2f, 4.75f, 0f, 2.4f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_SandbagE", 3.2f, 4.75f, 0f, 2.4f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
-            StylizedLevelKit.BuildSupplyDepotCluster(root.transform, "Ridge_SupplyDepot", -5.4f, -0.2f, 18f, (x, z) => padTopY, woodMat, oliveMat, steelMat, redMat);
-            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_AmmoCrate", StylizedLevelKit.Box003, -5.8f, 2.5f, 15f, (x, z) => padTopY, true);
-            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Barrel", StylizedLevelKit.Barrel005, 5.8f, 2.4f, -15f, (x, z) => padTopY, true);
+            StylizedLevelKit.DecorativeBox(root.transform, "PadTrim_N", new Vector3(1.2f, padTopY + 0.012f, 5.65f), Quaternion.identity, new Vector3(16.2f, 0.024f, 0.24f), amberMat);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_ParapetW", -7.2f, 4.9f, new Vector3(2.4f, 0.95f, 0.58f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildConcreteWall(root.transform, "Ridge_ParapetE", 7.2f, 4.9f, new Vector3(2.4f, 0.95f, 0.58f), 0f, (x, z) => padTopY, coverMat, trimMat, steelMat, true);
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_SandbagW", -4.8f, 4.75f, 0f, 2.2f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Ridge_SandbagE", 4.8f, 4.75f, 0f, 2.2f, true, (x, z) => padTopY, sandbagMat, woodMat, steelMat);
+            StylizedLevelKit.BuildOverheadCoverBay(root.transform, "OverheadShelter_RidgeW", -5.6f, -2.2f, 0f, 4.2f, 3.2f, 3.0f,
+                (x, z) => padTopY, coverMat, steelMat, trimMat, openFront: true);
+            StylizedLevelKit.BuildOverheadCoverBay(root.transform, "OverheadShelter_RidgeE", 5.6f, -2.2f, 0f, 4.2f, 3.2f, 3.0f,
+                (x, z) => padTopY, coverMat, steelMat, trimMat, openFront: true);
+            StylizedLevelKit.BuildSupplyDepotCluster(root.transform, "Ridge_SupplyDepot", 8.2f, 2.8f, -90f, (x, z) => padTopY, woodMat, oliveMat, steelMat, redMat);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_AmmoCrate", StylizedLevelKit.Box003, -5.4f, 3.5f, 15f, (x, z) => padTopY, true);
+            StylizedLevelKit.PlaceGroundedProp(root.transform, "Ridge_Barrel", StylizedLevelKit.Barrel005, 5.4f, 3.6f, -15f, (x, z) => padTopY, true);
+            // Smooth 17.0° NavMesh-friendly ramp down west ridge flank to valley floor (keeps center sightlines 100% open)
+            StylizedLevelKit.BuildWalkableRamp(root.transform, "Ridge_RampW",
+                new Vector3(-8.4f, 0.0f, 19.5f),
+                new Vector3(-8.4f, padTopY, 6.0f),
+                width: 2.6f, thickness: 0.26f,
+                surfaceMat: roadMat, trimMat: trimMat, addGuardRails: true);
 
             // 3. Clean matte asphalt highway along GroundConvoySpline
             StylizedLevelKit.BuildRoad(root.transform, theme, roadPts, 4.8f, (x, z) => 0.02f, addDashes: true);
@@ -232,8 +242,8 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_NW", -22f, 39.2f, new Vector3(3.6f, 1.18f, 0.72f), -8f, GroundHeight, coverMat, trimMat, steelMat, true);
             StylizedLevelKit.BuildConcreteWall(root.transform, "ValleyCover_NE", 16f, 39.2f, new Vector3(3.6f, 1.18f, 0.72f), 8f, GroundHeight, coverMat, trimMat, steelMat, true);
 
-            // Layered V3 sandbag emplacements preserving wide infantry & reinforcement lanes
-            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Valley_Sandbag_SW", -12.0f, 19.6f, 12f, 3.0f, true, GroundHeight, sandbagMat, woodMat, steelMat);
+            // Layered V3 sandbag emplacements preserving wide infantry, west ramp exit & reinforcement lanes
+            StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Valley_Sandbag_SW", -13.8f, 19.8f, 12f, 2.8f, true, GroundHeight, sandbagMat, woodMat, steelMat);
             StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Valley_Sandbag_SC", 13.8f, 20.2f, -12f, 3.0f, true, GroundHeight, sandbagMat, woodMat, steelMat);
             StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Valley_Sandbag_NW", -10.5f, 39.0f, 174f, 3.2f, true, GroundHeight, sandbagMat, woodMat, steelMat);
             StylizedLevelKit.BuildSandbagEmplacement(root.transform, "Valley_Sandbag_NE", 8.5f, 39.0f, 186f, 3.2f, true, GroundHeight, sandbagMat, woodMat, steelMat);
@@ -421,8 +431,8 @@ namespace MobileTacticalFPS.Editor
             // 7. Warm twilight camp lanterns (vivid contrast against indigo twilight!)
             GameObject lanterns = new GameObject("Camp_Lanterns");
             lanterns.transform.SetParent(root.transform, false);
-            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeW", -6.8f, -1.8f, 2.3f, 14f, 4.0f, new Color(1f, 0.68f, 0.30f), (x, z) => padTopY, steelMat, bulbMat);
-            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeE", 6.8f, -1.8f, 2.3f, 14f, 4.0f, new Color(1f, 0.68f, 0.30f), (x, z) => padTopY, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeW", -3.2f, 1.0f, 2.3f, 14f, 4.0f, new Color(1f, 0.68f, 0.30f), (x, z) => padTopY, steelMat, bulbMat);
+            StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_RidgeE", 3.2f, 1.0f, 2.3f, 14f, 4.0f, new Color(1f, 0.68f, 0.30f), (x, z) => padTopY, steelMat, bulbMat);
             StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_Radio", 5.5f, 42.5f, 2.4f, 16f, 5.2f, new Color(1f, 0.72f, 0.36f), GroundHeight, steelMat, bulbMat);
             StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_TentW", -24.5f, 42f, 2.4f, 16f, 5.0f, new Color(1f, 0.70f, 0.34f), GroundHeight, steelMat, bulbMat);
             StylizedLevelKit.AddCampLantern(lanterns.transform, theme, "Lantern_TentE", 26.5f, 42f, 2.4f, 16f, 5.0f, new Color(1f, 0.70f, 0.34f), GroundHeight, steelMat, bulbMat);
@@ -434,6 +444,7 @@ namespace MobileTacticalFPS.Editor
             StylizedLevelKit.BuildAmbience(root.transform, theme, 0.16f);
             StylizedLevelKit.ConfigureLightingAndSkybox(root.transform, theme);
             StylizedLevelKit.BuildPerimeterBounds(root.transform, -48f, 48f, -10f, 48f, 22f);
+            int staticFlagsCount = StylizedLevelKit.ApplyStaticEnvironmentFlags(root, true);
 
             // 9. Headlights on all 3 convoy vehicles
             ConvoyVehicle[] vehicles = UnityEngine.Object.FindObjectsByType<ConvoyVehicle>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -654,7 +665,7 @@ namespace MobileTacticalFPS.Editor
             EditorUtility.SetDirty(ambush);
             EditorUtility.SetDirty(missionGo);
 
-            Debug.Log($"[Level07Rebuild] Summary: convoy={vehicles.Length}, heli={(heli ? 1 : 0)}, soldiers={soldiers.Length}, reinforcements={reinforcementObjects.Count}, sentries={configuredSentries}, playerMaxHp={playerMaxHp:F0}, phases={phases.Length}, navMeshBaked=true");
+            Debug.Log($"[Level07Rebuild] Summary: convoy={vehicles.Length}, heli={(heli ? 1 : 0)}, soldiers={soldiers.Length}, reinforcements={reinforcementObjects.Count}, sentries={configuredSentries}, playerMaxHp={playerMaxHp:F0}, phases={phases.Length}, staticFlags={staticFlagsCount}, navMeshBaked=true");
             EditorSceneManager.MarkSceneDirty(scene);
         }
 

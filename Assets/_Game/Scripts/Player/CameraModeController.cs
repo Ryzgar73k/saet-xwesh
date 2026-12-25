@@ -100,6 +100,8 @@ namespace MobileTacticalFPS.Player
         private float  _magnetismMaxAngle;
         private float  _magnetismMaxAngularSpeed = 12f;
         private float  _magnetismSmoothTime = 0.16f;
+        private float  _magnetismRefreshTimer;
+        private const  float MagnetismRelaxTime = 0.15f;
         private float  _magnetismYawOffset;
         private float  _magnetismPitchOffset;
         private float  _magnetismYawVelocity;
@@ -115,7 +117,9 @@ namespace MobileTacticalFPS.Player
         private float _traumaClock;
         private int   _hitStopId;
         private bool  _hitStopActive;
+        private float _preHitStopTimeScale = 1f;
         private Coroutine _hitStopRoutine;
+        private readonly RaycastHit[] _tpsHits = new RaycastHit[16];
 
         // ── movement & fire feel ───────────────────────────────────────────────────
         private float _currentStrafeTilt;
@@ -235,8 +239,9 @@ namespace MobileTacticalFPS.Player
             {
                 _hitStopActive = false;
                 _hitStopId++;
-                if (Time.timeScale > 0.01f && Time.timeScale < 0.99f)
-                    Time.timeScale = 1f;
+                if (Time.timeScale > 0.01f && !MobileTacticalFPS.UI.SettingsPanelController.IsOpen)
+                    Time.timeScale = _preHitStopTimeScale > 0.01f ? _preHitStopTimeScale : 1f;
+                _preHitStopTimeScale = 1f;
             }
             if (_hitStopRoutine != null)
             {
@@ -375,8 +380,10 @@ namespace MobileTacticalFPS.Player
         /// <summary>Triggers a real-time hit-stop; overlapping calls let only the newest restore Time.timeScale.</summary>
         public void TriggerHitStop(float duration = 0.055f, float slowScale = 0.22f)
         {
-            if (duration <= 0f || Time.timeScale <= 0.05f || !isActiveAndEnabled)
+            if (duration <= 0f || Time.timeScale <= 0f || MobileTacticalFPS.UI.SettingsPanelController.IsOpen || !isActiveAndEnabled)
                 return;
+            if (!_hitStopActive)
+                _preHitStopTimeScale = Time.timeScale;
             if (_hitStopRoutine != null)
                 StopCoroutine(_hitStopRoutine);
             _hitStopRoutine = StartCoroutine(HitStopRoutine(duration, Mathf.Clamp(slowScale, 0.05f, 0.95f)));
@@ -392,8 +399,9 @@ namespace MobileTacticalFPS.Player
             {
                 _hitStopActive = false;
                 _hitStopRoutine = null;
-                if (Time.timeScale > 0.01f)
-                    Time.timeScale = 1f;
+                if (Time.timeScale > 0f && !MobileTacticalFPS.UI.SettingsPanelController.IsOpen)
+                    Time.timeScale = _preHitStopTimeScale > 0.01f ? _preHitStopTimeScale : 1f;
+                _preHitStopTimeScale = 1f;
             }
         }
 
@@ -451,6 +459,7 @@ namespace MobileTacticalFPS.Player
             _magnetismMaxAngle    = Mathf.Max(0f, maxAngleDegrees);
             _magnetismMaxAngularSpeed = Mathf.Max(0.01f, maxAngularSpeed);
             _magnetismSmoothTime  = Mathf.Max(0.01f, smoothTime);
+            _magnetismRefreshTimer = MagnetismRelaxTime;
             _hasMagnetismTarget   = true;
         }
 
@@ -465,6 +474,7 @@ namespace MobileTacticalFPS.Player
                 _pitch = Mathf.Clamp(_pitch + _magnetismPitchOffset, minPitch, maxPitch);
             }
             _hasMagnetismTarget      = false;
+            _magnetismRefreshTimer   = 0f;
             _magnetismYawOffset      = 0f;
             _magnetismPitchOffset    = 0f;
             _magnetismYawVelocity    = 0f;
@@ -475,6 +485,13 @@ namespace MobileTacticalFPS.Player
         {
             if (!_hasMagnetismTarget)
                 return;
+
+            _magnetismRefreshTimer -= deltaTime;
+            if (_magnetismRefreshTimer <= 0f)
+            {
+                ClearSoftMagnetism();
+                return;
+            }
 
             float yawDelta   = Mathf.DeltaAngle(_yaw,   _magnetismTargetYaw);
             float pitchDelta = Mathf.DeltaAngle(_pitch, _magnetismTargetPitch);
@@ -613,6 +630,9 @@ namespace MobileTacticalFPS.Player
             _targetRecoil  = Vector2.Lerp(_targetRecoil,  Vector2.zero, 1f - Mathf.Exp(-recoilReturnSpeed  * deltaTime));
             _currentRecoil = Vector2.Lerp(_currentRecoil, _targetRecoil, 1f - Mathf.Exp(-recoilSnappiness * deltaTime));
 
+            if (Time.timeScale <= 0f || MobileTacticalFPS.UI.SettingsPanelController.IsOpen)
+                return;
+
             float realDt = Time.unscaledDeltaTime;
             if (_trauma > 0f)
             {
@@ -693,23 +713,25 @@ namespace MobileTacticalFPS.Player
             Vector3 worldDir     = cameraPivot.TransformDirection(desiredLocal.normalized);
 
             float hitDist = maxDist;
-            RaycastHit[] hits = Physics.SphereCastAll(
+            int hitCount = Physics.SphereCastNonAlloc(
                 pivotWorld,
                 tpsSphereCastRadius,
                 worldDir,
+                _tpsHits,
                 maxDist,
                 tpsCollisionMask,
                 QueryTriggerInteraction.Ignore);
 
-            foreach (RaycastHit hit in hits)
+            for (int i = 0; i < hitCount; i++)
             {
+                RaycastHit hit = _tpsHits[i];
                 if (!hit.collider || hit.collider.transform.IsChildOf(transform))
                     continue;
                 hitDist = Mathf.Min(hitDist, Mathf.Max(tpsMinDistance, hit.distance - 0.1f));
             }
 
             _currentTpsDistance = Mathf.Lerp(_currentTpsDistance, hitDist, 1f - Mathf.Exp(-tpsCollisionSmooth * deltaTime));
-            activeCamera.transform.position = pivotWorld + worldDir * _currentTpsDistance + shakeOffset;
+            activeCamera.transform.position = pivotWorld + worldDir * _currentTpsDistance + cameraPivot.rotation * shakeOffset;
             activeCamera.transform.rotation = cameraPivot.rotation * shakeRot;
         }
 

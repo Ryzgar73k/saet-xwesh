@@ -45,10 +45,26 @@ namespace MobileTacticalFPS.Combat
 
         private void OnDisable()
         {
+            if (_flashRoutine != null)
+            {
+                StopCoroutine(_flashRoutine);
+                _flashRoutine = null;
+            }
             if (!_health)
                 return;
             _health.OnDamaged -= HandleDamaged;
             _health.OnDied -= HandleDied;
+            if (!_health.IsDead)
+                SetMaterialColor(baseColor);
+        }
+
+        private void OnDestroy()
+        {
+            if (_runtimeMaterial)
+            {
+                Destroy(_runtimeMaterial);
+                _runtimeMaterial = null;
+            }
         }
 
         private void HandleDamaged(DamageInfo info, float remaining)

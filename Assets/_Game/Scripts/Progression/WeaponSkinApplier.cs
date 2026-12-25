@@ -38,6 +38,7 @@ namespace MobileTacticalFPS.Progression
         private void OnEnable()
         {
             PlayerProgress.Changed += HandleProgressChanged;
+            HandleProgressChanged();
         }
 
         private void OnDisable()
@@ -102,7 +103,7 @@ namespace MobileTacticalFPS.Progression
                 return;
 
             SkinWeapon type;
-            string id = weapon.WeaponId.ToLowerInvariant();
+            string id = (weapon.WeaponId ?? string.Empty).ToLowerInvariant();
             if (id.Contains("ak"))
                 type = SkinWeapon.AK74;
             else if (id.Contains("rpg"))
@@ -131,7 +132,9 @@ namespace MobileTacticalFPS.Progression
 
                     Material inst = new Material(source);
                     inst.name = source.name + "_Skin";
-                    Color baseColor = inst.HasProperty("_BaseColor") ? inst.GetColor("_BaseColor") : inst.color;
+                    Color baseColor = inst.HasProperty("_BaseColor")
+                        ? inst.GetColor("_BaseColor")
+                        : (inst.HasProperty("_Color") ? inst.GetColor("_Color") : Color.white);
                     Color tinted = Color.Lerp(baseColor, skin.bodyColor, 0.45f);
                     if (inst.HasProperty("_BaseColor")) inst.SetColor("_BaseColor", tinted);
                     if (inst.HasProperty("_Color")) inst.SetColor("_Color", tinted);

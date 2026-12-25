@@ -45,6 +45,7 @@ namespace MobileTacticalFPS.Mission
         private Material _tracerMat;
         private float _nextFireAt;
         private int _nextShooterIdx;
+        private bool _departureReleased;
 
         public bool IsConvoyAlerted { get; private set; }
         public int PanicTriggeredCount { get; private set; }
@@ -57,7 +58,10 @@ namespace MobileTacticalFPS.Mission
             AlarmReinforcementController reinforcements = null,
             bool returnFire = true, float returnDamage = 4.5f, float returnInterval = 2.1f)
         {
+            Subscribe(false);
             vehicles = convoyVehicles;
+            if (isActiveAndEnabled)
+                Subscribe(true);
             panicSpeedMultiplier = Mathf.Clamp(panicMultiplier, 1.1f, 3.5f);
             if (panicClip) panicRadioClip = panicClip;
             if (!string.IsNullOrEmpty(announcement)) panicAnnouncement = announcement;
@@ -151,12 +155,15 @@ namespace MobileTacticalFPS.Mission
                 _nextFireAt = Time.time + 1.15f;
                 ProceduralCombatAudio.PlayAlarmStinger();
                 if (!_presentation) _presentation = FindAnyObjectByType<MissionPresentationController>();
-                if (panicRadioClip)
-                    _presentation?.PlayAlert(panicRadioClip, panicAnnouncement, 4.5f, panicThreatBanner);
-                else
+                if (_presentation)
                 {
-                    _presentation?.Announce(panicAnnouncement, 4.5f);
-                    _presentation?.ShowThreat(0.9f, panicThreatBanner, 4.0f);
+                    if (panicRadioClip)
+                        _presentation.PlayAlert(panicRadioClip, panicAnnouncement, 4.5f, panicThreatBanner);
+                    else
+                    {
+                        _presentation.Announce(panicAnnouncement, 4.5f);
+                        _presentation.ShowThreat(0.9f, panicThreatBanner, 4.0f);
+                    }
                 }
 
                 if (reinforcementController && !HasAlarmedReinforcements)
@@ -168,7 +175,8 @@ namespace MobileTacticalFPS.Mission
             }
             else if (destroyed && HasAnyAliveVehicle())
             {
-                _presentation?.ShowThreat(1f, "SAĞ KALAN ARAÇ KAÇIYOR · DURDUR!", 3.2f);
+                if (_presentation)
+                    _presentation.ShowThreat(1f, "SAĞ KALAN ARAÇ KAÇIYOR · DURDUR!", 3.2f);
             }
         }
 
@@ -190,11 +198,12 @@ namespace MobileTacticalFPS.Mission
             // Hold convoy at starting positions during opening briefing / observe lock.
             if (_sequence && _sequence.IsObserveOrBriefingActive) return;
 
-            if (vehicles != null)
+            if (!_departureReleased && vehicles != null)
             {
                 foreach (ConvoyVehicle v in vehicles)
                     if (v && !v.IsDefeated && !v.HasEscaped)
                         v.ReleaseDeparture(0f);
+                _departureReleased = true;
             }
 
             if (!enableReturnFire || !IsConvoyAlerted || Time.time < _nextFireAt) return;
@@ -265,16 +274,19 @@ namespace MobileTacticalFPS.Mission
                 end = h.point;
                 if (h.collider.transform.IsChildOf(_player.transform))
                 {
-                    _playerHealth?.TakeDamage(new DamageInfo
+                    if (_playerHealth)
                     {
-                        Amount = shotDamage,
-                        Type = DamageType.Bullet,
-                        Source = shooter.gameObject,
-                        Victim = _player.gameObject,
-                        HitPoint = h.point,
-                        HitNormal = h.normal,
-                        Direction = dir
-                    });
+                        _playerHealth.TakeDamage(new DamageInfo
+                        {
+                            Amount = shotDamage,
+                            Type = DamageType.Bullet,
+                            Source = shooter.gameObject,
+                            Victim = _player.gameObject,
+                            HitPoint = h.point,
+                            HitNormal = h.normal,
+                            Direction = dir
+                        });
+                    }
                 }
                 else
                 {
@@ -285,7 +297,8 @@ namespace MobileTacticalFPS.Mission
 
             SpawnTracer(origin, end);
             ReturnFireShotsFired++;
-            _presentation?.ShowThreat(0.85f, "KONVOY KARŞI ATEŞ AÇIYOR · SİPER AL", 1.1f);
+            if (_presentation)
+                _presentation.ShowThreat(0.85f, "KONVOY KARŞI ATEŞ AÇIYOR · SİPER AL", 1.1f);
             if (AudioManager.Instance && AudioManager.Instance.HmgShotClip)
                 AudioManager.Instance.PlayAt(AudioManager.Instance.HmgShotClip, origin, 0.42f, 0.08f, 0.8f);
         }

@@ -19,6 +19,7 @@ namespace MobileTacticalFPS.Gameplay
     public sealed class WatchtowerSentry : MonoBehaviour, IDamageable
     {
         [SerializeField] private TowerSearchlight towerSearchlight;
+        [SerializeField] private Transform towerRoot;
         [SerializeField, Min(1f)] private float maxHealth = 60f;
         [SerializeField, Min(5f)] private float fireRange = 58f;
         [SerializeField, Min(1f)] private float damagePerShot = 7f;
@@ -54,6 +55,8 @@ namespace MobileTacticalFPS.Gameplay
         private MissionManager _mission;
         private MissionPresentationController _presentation;
         private PlayerHudController _hud;
+        private Transform _cachedTowerRoot;
+        private Transform _cachedTowerParent;
 
         public bool IsDead => _isDead;
         public float CurrentHealth => _currentHealth;
@@ -103,10 +106,45 @@ namespace MobileTacticalFPS.Gameplay
             _hud = FindAnyObjectByType<PlayerHudController>();
         }
 
+        private void OnDisable()
+        {
+            if (_muzzleLight) _muzzleLight.enabled = false;
+            _muzzleTimer = 0f;
+            if (_tracerLine) _tracerLine.enabled = false;
+        }
+
         private void OnDestroy()
         {
             if (_tracerMat) Destroy(_tracerMat);
             if (_muzzleLight) Destroy(_muzzleLight.gameObject);
+        }
+
+        private Transform ResolveTowerRoot()
+        {
+            if (towerRoot) return towerRoot;
+            Transform parent = transform.parent;
+            if (!parent) return transform;
+            if (_cachedTowerRoot && _cachedTowerParent == parent)
+                return _cachedTowerRoot;
+            _cachedTowerParent = parent;
+            string pn = parent.name;
+            bool looksLikeContainer =
+                string.Equals(pn, "Towers", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(pn, "Level", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(pn, "Environment", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(pn, "World", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(pn, "Props", StringComparison.OrdinalIgnoreCase);
+            if (looksLikeContainer ||
+                parent.GetComponentsInChildren<WatchtowerSentry>(true).Length > 1 ||
+                parent.GetComponentsInChildren<TowerSearchlight>(true).Length > 1)
+            {
+                _cachedTowerRoot = transform;
+            }
+            else
+            {
+                _cachedTowerRoot = parent;
+            }
+            return _cachedTowerRoot;
         }
 
         private void Update()
@@ -182,7 +220,7 @@ namespace MobileTacticalFPS.Gameplay
                 _hasTargetLock = false;
                 _lockElapsed = 0f;
                 _burstRemaining = 0;
-                if (!_encounter && towerSearchlight && !towerSearchlight.IsDisabled)
+                if (!_encounter && towerSearchlight && !towerSearchlight.IsDisabled && towerSearchlight.CurrentAlertLevel > 0f)
                     towerSearchlight.SetAlertLevel(0f, false);
                 transform.localPosition = Vector3.Lerp(transform.localPosition, _baseLocalPos, Time.deltaTime * 4f);
                 TrackSpotlightIdle(Time.deltaTime);
@@ -217,7 +255,8 @@ namespace MobileTacticalFPS.Gameplay
                 _lockElapsed = 0f;
                 if (towerSearchlight && !towerSearchlight.IsDisabled)
                     towerSearchlight.SetAlertLevel(1f, true);
-                _presentation?.ShowThreat(1f, "KULE NÖBETÇİSİ ATEŞ AÇIYOR · SİPERE GİR", 1.2f);
+                if (!_presentation) _presentation = FindAnyObjectByType<MissionPresentationController>();
+                if (_presentation) _presentation.ShowThreat(1f, "KULE NÖBETÇİSİ ATEŞ AÇIYOR · SİPERE GİR", 1.2f);
             }
 
             _lockElapsed += Time.deltaTime;
@@ -262,15 +301,15 @@ namespace MobileTacticalFPS.Gameplay
 
         private bool HasClearLineOfSight(Vector3 origin, Vector3 dir, float distance)
         {
-            Transform towerRoot = transform.parent;
-            RaycastHit[] hits = Physics.RaycastAll(origin, dir, distance, sightMask, QueryTriggerInteraction.Ignore);
+            Transform ignoredRoot = ResolveTowerRoot();
+            RaycastHit[] hits = Physics.RaycastAll(origin, dir, distance, sightMask & ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             for (int i = 0; i < hits.Length; i++)
             {
                 Collider col = hits[i].collider;
                 if (!col) continue;
                 if (col.transform.IsChildOf(transform)) continue;
-                if (towerRoot && col.transform.IsChildOf(towerRoot) && col.GetComponentInParent<PlayerMotor>() == null)
+                if (ignoredRoot && col.transform.IsChildOf(ignoredRoot) && col.GetComponentInParent<PlayerMotor>() == null)
                     continue;
                 if (_player && col.transform.IsChildOf(_player.transform))
                     return true;
@@ -291,28 +330,31 @@ namespace MobileTacticalFPS.Gameplay
 
             float maxDist = fireRange + 12f;
             Vector3 tracerEnd = origin + dir * maxDist;
-            Transform towerRoot = transform.parent;
-            RaycastHit[] hits = Physics.RaycastAll(origin, dir, maxDist, sightMask, QueryTriggerInteraction.Ignore);
+            Transform ignoredRoot = ResolveTowerRoot();
+            RaycastHit[] hits = Physics.RaycastAll(origin, dir, maxDist, sightMask & ~Physics.IgnoreRaycastLayer, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             for (int i = 0; i < hits.Length; i++)
             {
                 Collider col = hits[i].collider;
                 if (!col || col.transform.IsChildOf(transform)) continue;
-                if (towerRoot && col.transform.IsChildOf(towerRoot) && col.GetComponentInParent<PlayerMotor>() == null)
+                if (ignoredRoot && col.transform.IsChildOf(ignoredRoot) && col.GetComponentInParent<PlayerMotor>() == null)
                     continue;
                 tracerEnd = hits[i].point;
                 if (_player && col.transform.IsChildOf(_player.transform))
                 {
-                    _playerHealth?.TakeDamage(new DamageInfo
+                    if (_playerHealth)
                     {
-                        Amount = damagePerShot,
-                        Type = DamageType.Bullet,
-                        Source = gameObject,
-                        Victim = _player.gameObject,
-                        HitPoint = hits[i].point,
-                        HitNormal = hits[i].normal,
-                        Direction = dir
-                    });
+                        _playerHealth.TakeDamage(new DamageInfo
+                        {
+                            Amount = damagePerShot,
+                            Type = DamageType.Bullet,
+                            Source = gameObject,
+                            Victim = _player.gameObject,
+                            HitPoint = hits[i].point,
+                            HitNormal = hits[i].normal,
+                            Direction = dir
+                        });
+                    }
                 }
                 else
                 {
